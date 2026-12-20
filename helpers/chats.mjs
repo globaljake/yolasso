@@ -6,11 +6,11 @@
 // A chat is {app, id, file} and is read from a place (`at`) on: bytes in a file, or a time in OpenCode's database.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { placeFor, machineOf } from './places.mjs';
 
-const run = promisify(execFile), HOME = os.homedir(), TAIL = 512 * 1024;
+const run = promisify(execFile), HOME = os.homedir();
 export const NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', pi: 'Pi', 'qwen-code': 'Qwen Code' };
 const PROGRAMS = { claude: 'claude-code', codex: 'codex', opencode: 'opencode', gemini: 'gemini', pi: 'pi', qwen: 'qwen-code' };
 
@@ -99,47 +99,26 @@ export const conversation = (items) => {
 
 // ---- effects ---------------------------------------------------------------------------------------------------
 
-export const getTerminal = async (t) => JSON.parse((await run('hc', ['get', t, '--json'])).stdout);
-const ls = (d, o) => fs.promises.readdir(d, o).catch(() => []);
-const json = async (f) => { try { return JSON.parse(await fs.promises.readFile(f, 'utf8')); } catch { return null; } };
-const placeOf = (t) => ({ pid: t.foreground?.pid ?? t.pid, cwd: t.foreground?.cwd ?? t.cwd });
-async function startOf(pid) {
-  const m = (await run('ps', ['-o', 'etime=', '-p', String(pid)]).catch(() => ({ stdout: '' }))).stdout.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/);
-  return m ? Date.now() - 1000 * (+(m[1] ?? 0) * 86400 + +(m[2] ?? 0) * 3600 + +m[3] * 60 + +m[4]) : 0;
-}
-// The end of a file, from `from` on but never more than its last `most` bytes.
-export async function readEnd(file, from = 0, most = TAIL) {
-  const fh = await fs.promises.open(file);
-  try {
-    const { size } = await fh.stat(), start = Math.max(0, Math.min(from, size), size - most), buf = Buffer.alloc(size - start);
-    await fh.read(buf, 0, buf.length, start);
-    return { buf, start };
-  } finally { await fh.close(); }
-}
-async function head(file) { const fh = await fs.promises.open(file), b = Buffer.alloc(4096); try { return b.toString('utf8', 0, (await fh.read(b, 0, 4096, 0)).bytesRead); } finally { await fh.close(); } }
+export const getTerminal = async (t) => JSON.parse((await run('hc', ['get', t, '--json'], { timeout: 8000 })).stdout);
+const programOf = (t) => ({ pid: t.foreground?.pid ?? t.pid, cwd: t.foreground?.cwd ?? t.cwd });
 
+// Each looks in its own folder: (place, its home folder, cwd, start, pid) -> files.
 const FILES = {
-  async codex(cwd) {
-    const dir = path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'sessions');
-    return { files: (await ls(dir, { recursive: true })).map((f) => path.join(dir, f)), ours: (h) => h.includes(`"cwd":${JSON.stringify(cwd)}`) && !/"(thread_)?source":(\{"?subagent|"subagent)/.test(h) };
+  codex: async (p, home, cwd, start) => (await p.recent(path.join(p.env('CODEX_HOME') ?? path.join(home, '.codex'), 'sessions'), start, '.jsonl'))
+    .filter(({ head: h }) => h.includes(`"cwd":${JSON.stringify(cwd)}`) && !/"(thread_)?source":(\{"?subagent|"subagent)/.test(h)),
+  async gemini(p, home, cwd, start) {
+    const dir = path.join(p.env('GEMINI_CLI_HOME') ?? home, '.gemini'), slug = parse(await p.read(path.join(dir, 'projects.json')) ?? '')?.projects?.[cwd];
+    return slug ? p.recent(path.join(dir, 'tmp', slug, 'chats'), start, '.jsonl') : [];
   },
-  async gemini(cwd) {
-    const dir = path.join(process.env.GEMINI_CLI_HOME ?? HOME, '.gemini'), chats = path.join(dir, 'tmp', (await json(path.join(dir, 'projects.json')))?.projects?.[cwd] ?? '-', 'chats');
-    return { files: (await ls(chats)).map((f) => path.join(chats, f)) };
-  },
-  async pi(cwd) {
-    const dir = path.join(process.env.PI_CODING_AGENT_DIR ?? path.join(HOME, '.pi/agent'), 'sessions', `--${cwd.replace(/^\//, '').replace(/[/:]/g, '-')}--`);
-    return { files: (await ls(dir)).map((f) => path.join(dir, f)) };
-  },
+  pi: (p, home, cwd, start) => p.recent(path.join(p.env('PI_CODING_AGENT_DIR') ?? path.join(home, '.pi/agent'), 'sessions', `--${cwd.replace(/^\//, '').replace(/[/:]/g, '-')}--`), start, '.jsonl'),
   // Qwen notes which process has which chat.
-  async 'qwen-code'(cwd, pid) {
-    const dir = path.join(HOME, '.qwen/projects'), notes = (await ls(dir, { recursive: true })).filter((f) => f.endsWith('.runtime.json')).map((f) => path.join(dir, f));
-    const all = await Promise.all(notes.map(async (f) => ((await json(f))?.pid === pid ? f.replace(/\.runtime\.json$/, '.jsonl') : null)));
-    return { files: all.filter(Boolean) };
+  async 'qwen-code'(p, home, cwd, start, pid) {
+    const dir = path.join(home, '.qwen/projects'), notes = (await p.recent(dir, start, '.runtime.json')).filter((n) => parse(n.head).pid === pid).map((n) => n.file.replace(/\.runtime\.json$/, '.jsonl'));
+    return notes.length ? (await p.recent(dir, start, '.jsonl')).filter((f) => notes.includes(f.file)) : [];
   },
 };
 
-// OpenCode keeps everything in one database. `use` gets it and whether it's version 2's layout.
+// OpenCode keeps everything in one database, which can only be read on this computer. `use` gets it and whether it's version 2's layout.
 async function openCode(use) {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(process.env.OPENCODE_DB ?? path.join(process.env.XDG_DATA_HOME ?? path.join(HOME, '.local/share'), 'opencode/opencode.db'), { readOnly: true, timeout: 2000 });
@@ -155,36 +134,30 @@ const openCodeRead = (id, at) => openCode((db, two) => {
   return { at: Math.max(at, ...all.map((m) => m.t)), items: all.flatMap(READ.opencode) };
 });
 
-// The chats a terminal's agent may be writing to: [{app, id, file, title, began, touched}].
+// The chats a terminal's agent may be writing to: [{app, id, file, at, title, began, touched}]. `at`: the terminal, for where it is.
 export async function chatsOf(t) {
-  const app = appOf(t), { pid, cwd } = placeOf(t), start = (await startOf(pid)) - 5000;
-  if (app === 'opencode') return (await openCodeChats(cwd, start).catch(() => [])).map((c) => ({ app, ...c }));
+  const app = appOf(t), { pid, cwd } = programOf(t), p = placeFor(t.address), start = (await p.began(pid)) - 5000;
+  if (app === 'opencode') return machineOf(t.address) ? [] : (await openCodeChats(cwd, start).catch(() => [])).map((c) => ({ app, ...c }));
   if (!FILES[app]) return [];
-  const { files, ours } = await FILES[app](cwd, pid);
-  const all = await Promise.all(files.filter((f) => f.endsWith('.jsonl')).map(async (file) => {
-    try {
-      const s = await fs.promises.stat(file); if (s.mtimeMs < start) return null;
-      const h = await head(file); if (ours && !ours(h)) return null;
-      return { app, id: path.basename(file, '.jsonl'), file, began: Date.parse(h.match(/"(?:startTime|timestamp)":"([^"]+)"/)?.[1]) || s.birthtimeMs, touched: s.mtimeMs };
-    } catch { return null; }
-  }));
-  return all.filter(Boolean);
+  return (await FILES[app](p, await p.home(), cwd, start, pid)).map((f) => (
+    { app, id: path.basename(f.file, '.jsonl'), file: f.file, size: f.size, at: t.address, began: Date.parse(f.head.match(/"(?:startTime|timestamp)":"([^"]+)"/)?.[1]) || f.born, touched: f.touched }));
 }
 // The one it's in now, or null before its first message. `others`: every terminal, when the caller has them already.
 export async function chatOf(t, others) {
   const all = await chatsOf(t); if (all.length < 2) return all[0] ?? null;
   const named = t.status?.title && all.filter((c) => c.title === t.status.title); if (named?.length === 1) return named[0];
-  const { pid, cwd } = placeOf(t), peers = (others ?? await terminals()).filter((o) => appOf(o) === appOf(t) && placeOf(o).cwd === cwd);
-  return likeliest(all, await startOf(pid), peers.length < 2);
+  const { pid, cwd } = programOf(t), peers = (others ?? await terminals()).filter((o) => appOf(o) === appOf(t) && programOf(o).cwd === cwd && machineOf(o.address) === machineOf(t.address));
+  return likeliest(all, await placeFor(t.address).began(pid), peers.length < 2);
 }
-// What's new in a chat after `at`.
-export async function readChat(chat, at = 0, most = TAIL) {
-  if (chat.app === 'opencode') return openCodeRead(chat.id, at);
-  const { buf, start } = await readEnd(chat.file, at, most), end = buf.lastIndexOf(10) + 1;                 // only whole lines
+// What's new in a chat after `from`.
+export const TAIL = 512 * 1024;
+export async function readChat(chat, from = 0, most = TAIL) {
+  if (chat.app === 'opencode') return openCodeRead(chat.id, from);
+  const { buf, start } = await placeFor(chat.at).tail(chat.file, from, most), end = buf.lastIndexOf(10) + 1;                 // only whole lines
   return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { return READ[chat.app](JSON.parse(l)); } catch { return []; } }) };
 }
-// Every terminal that's running on this computer.
+// Every terminal that's running, here and on the other machines in this computer's Herdr.
 export async function terminals() {
-  const { terminals: all = [] } = JSON.parse((await run('hc', ['ls', '--json'], { maxBuffer: 1e7 })).stdout);
-  return (await Promise.all(all.filter((t) => t.state === 'live' && !t.address.includes('/')).map((t) => getTerminal(t.address).catch(() => null)))).filter(Boolean);
+  const { terminals: all = [] } = JSON.parse((await run('hc', ['ls', '--json'], { maxBuffer: 1e7, timeout: 8000 })).stdout);
+  return (await Promise.all(all.filter((t) => t.state === 'live').map((t) => getTerminal(t.address).catch(() => null)))).filter(Boolean);
 }

@@ -10,7 +10,8 @@ chat, and not a copy: the agent that knows everything you've been working on.
 - **The details stay put.** Everything the agent did is in its session, ready to dive into from your phone or back at your desk.
 - **Wherever you are.** Talk from your phone, out on a walk or pacing around the room, or hold a key at your Mac.
 
-Install it on each computer your agents run on. It talks only to the agents on that computer.
+It mirrors the Herdr on the computer you install it on. If that Herdr also has other machines, their agents are in the list too,
+with nothing to install on them.
 
 | | You get | You need |
 |---|---|---|
@@ -93,7 +94,7 @@ If the command isn't found, use `~/.local/bin/herdlasso`.
 4. Got a word wrong? Tap **Edit** while you talk, or tap the words, and fix them before you send. With conversation mode off, your
    words always go into the box first.
 
-To keep it handy, use **Share → Add to Home Screen**. With several computers, each has its own code and its own icon.
+To keep it handy, use **Share → Add to Home Screen**. If you install it on several computers, each has its own code and its own icon.
 
 ## What goes where
 
@@ -101,7 +102,7 @@ To keep it handy, use **Share → Add to Home Screen**. With several computers, 
 - **On your phone,** your phone's browser turns your voice into text, and may send the audio to Apple or Google for that.
 - Replies are read out by a voice that runs on your computer.
 - Your phone reaches the computer through Tailscale, which only your own devices can use. The link in the code also holds a
-  secret key. Anyone with both could talk to your agents, so don't share it.
+  secret key. Anyone with both could talk to every agent in that computer's Herdr, its other machines included, so don't share it.
 
 Herd Lasso is an independent project, not made by or connected with Herdr or Anthropic.
 

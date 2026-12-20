@@ -2,7 +2,7 @@
 //   node checks/chats.mjs
 import assert from 'node:assert/strict';
 import { READ, ALOUD, appOf, statusOf, titleOf, likeliest, conversation } from '../helpers/chats.mjs';
-import { watchItems } from '../helpers/agents.mjs';
+import { watchItems, inOrder } from '../helpers/agents.mjs';
 
 const ANSWER = 'All done. The folder has three files.', kinds = (app, lines) => lines.flatMap(READ[app]).map((i) => `${i.kind} ${i.text}`.trim());
 const expected = (tool) => ['you What is here?', 'say Let me look.', `do ${tool}`, 'out a\nb'];
@@ -56,4 +56,11 @@ const claude = [user('Typed at the desk'), says('A long answer'), end, cmd('Did 
   { type: 'attachment', attachment: { type: 'queued_command', prompt: '/lasso-converse And this?' } }, says('That too.'), user('<task-notification>x</task-notification>')].flatMap((e) => (e.kind ? [e] : watchItems(e)));
 assert.deepEqual(conversation(claude).map((i) => i.text), ['Did it work?', 'Yes, all of it.', 'Catch me up', 'All done.', 'Plain way', 'Sure.', 'And this?', 'That too.']);
 assert.deepEqual(conversation([msg('user', 'typed'), msg('assistant', 'long'), msg('user', `Hi\n\n${ALOUD}`), msg('assistant', 'Hello.')].flatMap(READ.codex)).map((i) => i.text), ['Hi', 'Hello.']);
+
+// The list is in the order of the Herdr window.
+const row = (terminal, machine, space, name) => ({ terminal, machine, space, name }), pane = (...t) => [{ terminals: t.map((terminal) => ({ terminal })) }];
+const mixed = [row('b/t2', 'b', 'x', 'a'), row('t9', '', 'two', 'no pane'), row('t1', '', 'one', 'z'), row('c/t1', 'c', '', 'other'), row('b/t1', 'b', 'old name', 'z'), row('t2', '', 'two', 'a'), row('t3', '', 'one', 'b')];
+const spaces = [{ name: 'two', machine: null, tabs: pane('t2') }, { name: 'one', machine: null, tabs: [...pane('t1'), ...pane('t3')] }, { name: 'x', machine: 'b', tabs: pane('b/t1', 'b/t2') }];
+assert.deepEqual(inOrder(mixed, spaces).map((a) => a.terminal), ['t2', 't9', 't1', 't3', 'b/t1', 'b/t2', 'c/t1']);
+assert.deepEqual(inOrder(mixed).map((a) => a.terminal), ['t3', 't1', 't2', 't9', 'b/t1', 'b/t2', 'c/t1']);
 console.log('ok');

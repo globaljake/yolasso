@@ -2,10 +2,12 @@ import Foundation
 
 struct Agent: Decodable, Equatable {
   var terminal: String, name: String
-  var app: String? = nil, space: String? = nil, status: String? = nil
+  var app: String? = nil, machine: String? = nil, space: String? = nil, status: String? = nil
+  // "server / api": its computer, if it isn't this one, and its workspace.
+  var place: String { [machine ?? "", space ?? ""].filter { !$0.isEmpty }.joined(separator: " / ") }
 }
 
-// Every agent on this Mac, from helpers/agents.mjs. Keeps the last good list.
+// Every agent in this Mac's Herdr, its other computers included, from helpers/agents.mjs. Keeps the last good list.
 @MainActor final class Agents {
   private(set) var list: [Agent] = []
   var changed: () -> Void = {}

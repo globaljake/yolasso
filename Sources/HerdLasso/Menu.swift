@@ -20,7 +20,7 @@ import AVFoundation
     m.removeAllItems(); m.autoenablesItems = false
     for fix in missing() { m.addItem(fix) }
     let target = talk.agents.target
-    m.addItem(sub("Talking to: \(target?.name ?? "nobody")", agents(target)))
+    m.addItem(sub("Talking to: \(target?.name ?? "nobody")\(target.map { $0.place.isEmpty ? "" : "   \($0.place)" } ?? "")", agents(target)))
     m.addItem(.separator())
     m.addItem(row("Conversation mode", on: Settings.speak) { [talk] in Settings.speak.toggle(); if !Settings.speak { talk.hush() } })
     m.addItem(sub("Voice: \(Settings.voice)", voices()))
@@ -55,7 +55,7 @@ import AVFoundation
   private func agents(_ target: Agent?) -> [NSMenuItem] {
     var out: [NSMenuItem] = [], place: String?
     for a in talk.agents.list {
-      let space = a.space ?? "no workspace"
+      let space = [a.machine ?? "", a.space ?? "no workspace"].filter { !$0.isEmpty }.joined(separator: " / ")
       if space != place { if place != nil { out.append(.separator()) }; place = space; out.append(label(space)) }
       let note = ["working": "   working…", "blocked": "   needs you"][a.status ?? ""] ?? ""
       let i = row(a.name + (a.app.map { "   \($0)" } ?? "") + note, on: a.terminal == target?.terminal) { [talk] in talk.agents.pick(a) }

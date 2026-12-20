@@ -57,7 +57,7 @@ const routes = {
     res.on('close', () => child.kill());   // the phone went away: stop following (the agent keeps working)
   },
 };
-function isTerminal(t) { return typeof t === 'string' && /^t[0-9a-z]+$/.test(t); }
+function isTerminal(t) { return typeof t === 'string' && /^([\w][\w.-]*\/)?t[0-9a-z]+$/.test(t); }
 function chat(get) {
   return async (q, res) => {
     if (!isTerminal(q('t')) || !/^(agent-[\w-]+)?$/.test(q('sub'))) return send(res, 400, 'text/plain', 'which terminal?');

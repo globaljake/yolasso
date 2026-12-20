@@ -121,7 +121,7 @@
       next: s.heard ? 'Continue' : 'Skip', hint: '' }),
     agent: (s) => ({
       html: `<h1>Who do you want to rope in?</h1><p>You can switch any time from the Herd Lasso icon in your menu bar.</p>` + (s.agents.length
-        ? `<div class="rows pick">${s.agents.map((a) => `<button class="row ${a.terminal === s.target ? 'sel' : ''}" data-act="pick" data-arg="${esc(a.terminal)}"><span class="loop"></span><div><b>${esc(a.name)}</b><small>${esc([a.app, a.space].filter(Boolean).join(' · '))}</small></div></button>`).join('')}</div>`
+        ? `<div class="rows pick">${s.agents.map((a) => `<button class="row ${a.terminal === s.target ? 'sel' : ''}" data-act="pick" data-arg="${esc(a.terminal)}"><span class="loop"></span><div><b>${esc(a.name)}</b><small>${esc([a.app, a.space, a.machine].filter(Boolean).join(' · '))}</small></div></button>`).join('')}</div>`
         : `<div class="rows"><div class="row"><div><b>No agents running yet</b><small>Start one in a Herdr terminal, like Claude Code or Codex, and it will show up here.</small></div></div></div>`),
       next: 'Continue', hint: '' }),
     voice: (s) => ({

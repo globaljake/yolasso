@@ -61,7 +61,7 @@ import WebKit
       "key": ["name": k.title, "symbol": k.symbol, "note": k.note], "choices": TalkKey.allCases.map(\.title).joined(separator: ", "),
       "capturing": capturing, "held": held, "heard": heard, "missed": missed,
       "target": talk.agents.target?.terminal ?? "",
-      "agents": talk.agents.list.map { ["terminal": $0.terminal, "name": $0.name, "app": $0.app ?? "", "space": $0.space ?? ""] },
+      "agents": talk.agents.list.map { ["terminal": $0.terminal, "name": $0.name, "app": $0.app ?? "", "space": $0.space ?? "", "machine": $0.machine ?? ""] },
     ]
     s["voices"] = Voice.all.map { ["name": $0.name, "about": $0.about] }; s["voice"] = Settings.voice
     s["speaking"] = talk.isSpeaking

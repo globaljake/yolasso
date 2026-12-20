@@ -1,6 +1,6 @@
 # Herd Lasso, version one
 
-A free, open-source Mac app for Herdr users, and a phone-only version for Linux servers. It controls the computer it's installed on, and only that one.
+A free, open-source Mac app for Herdr users, and a phone-only version for Linux servers. It mirrors the Herdr on the computer it's installed on: that computer's agents, and those on any machine added to its Herdr.
 
 1. [x] One app with no outside folders.
 2. [x] Setup window: welcome, permissions, your talk key, try it, pick an agent.
@@ -12,12 +12,14 @@ A free, open-source Mac app for Herdr users, and a phone-only version for Linux 
    [x] Any agent, not just Claude Code (helpers/chats.mjs). Tested with the real programs and a pretend model: Codex 0.179,
        OpenCode 1.19 and 2.6, Gemini CLI, Pi 1.10, Qwen Code 0.29. Checks: checks/chats.mjs. Known limits: two Codex, OpenCode 1,
        Pi or Gemini agents in one folder can be mixed up in Watch after one starts a new chat (talking to them can't).
+   [x] Agents on the other machines in your Herdr, in the order of its window (helpers/places.mjs). Tested with Claude Code on
+       Linux. OpenCode there gets your words, but its answer can only be read in its terminal.
 5. [ ] Try it on a Mac that has never had any of this.
 6. [ ] Go through Handy's code (MIT) and bug reports as a checklist of edge cases: Bluetooth and unplugged microphones,
        sleep and wake, other keyboards, two apps on one key.
 7. [ ] Release: name check, our license, Developer ID signing and notarizing, download page, updates.
 
-Not planned: several computers in one app or phone page. 
+
 
 ## To settle before release
 

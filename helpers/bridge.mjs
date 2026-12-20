@@ -12,15 +12,13 @@
 //
 // Shape: small pure functions (message building, matching, transcript line -> events) and a thin effectful shell
 // (hc calls, file tailing, stdout).
-import { spawn, execFileSync } from 'node:child_process';
-import { StringDecoder } from 'node:string_decoder';
-import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
-import os from 'node:os';
+import { claudeIn } from './agents.mjs';
+import { placeFor, machineOf } from './places.mjs';
 import { ALOUD, appOf, appName, statusOf, chatsOf, readChat, getTerminal } from './chats.mjs';
 
 const HC = 'hc';
-const CLAUDE = path.join(os.homedir(), '.claude');
 const MAX_MS = 15 * 60 * 1000;          // give up following a turn after this long
 const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the transcript, follow anyway
 
@@ -76,29 +74,18 @@ export function eventsFor(entry, seen) {
 
 const emit = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const fail = (msg) => { emit({ ev: 'error', text: msg }); process.exit(1); };
-const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const sessionOf = (pid) => readJson(path.join(CLAUDE, 'sessions', `${pid}.json`));
-const isBusy = (pid) => sessionOf(pid)?.status === 'busy';
-
-// Terminal -> Claude Code pid -> session -> transcript file.
-function locate(terminal) {
-  let info;
-  try { info = JSON.parse(execFileSync(HC, ['get', terminal, '--json'], { encoding: 'utf8' })); }
-  catch { return { err: `hc get ${terminal} failed` }; }
-  const pid = info?.foreground?.pid;
-  if (!pid) return { err: 'no program running in that terminal' };
-  const sess = sessionOf(pid);
-  if (!sess) return { err: 'not a Claude Code session' };
-  const file = fs.readdirSync(path.join(CLAUDE, 'projects'))
-    .map((d) => path.join(CLAUDE, 'projects', d, `${sess.sessionId}.jsonl`))
-    .find((f) => fs.existsSync(f));
-  return file ? { pid, file } : { err: 'transcript not found' };
+// Terminal -> Claude Code -> its chat's file.
+async function locate(terminal) {
+  const t = await getTerminal(terminal).catch(() => null);
+  if (!t) return { err: `hc get ${terminal} failed` };
+  const c = await claudeIn(t).catch(() => null);
+  return c?.file ? c : { err: 'no chat found' };
 }
 
 // Only our own skill counts, not someone's command with the same name.
-const hasSkill = () => { try { return /herd-lasso/.test(fs.readFileSync(path.join(CLAUDE, 'skills', 'lasso-converse', 'SKILL.md'), 'utf8')); } catch { return false; } };
+const hasSkill = async (p) => /herd-lasso/.test(await p.read(path.join(await p.home(), '.claude/skills/lasso-converse/SKILL.md')) ?? '');
 
 function send(terminal, text) {
   return new Promise((resolve) => {
@@ -109,33 +96,24 @@ function send(terminal, text) {
   });
 }
 
-// Follow the transcript from `offset`; call onEntry for each complete JSON line. Returns a stop function.
-function tail(file, offset, onEntry) {
-  const decoder = new StringDecoder('utf8');
-  let pos = offset, buf = '';
-  const timer = setInterval(() => {
-    let size;
-    try { size = fs.statSync(file).size; } catch { return; }
-    if (size <= pos) return;
-    const chunk = Buffer.alloc(size - pos);
-    const fd = fs.openSync(file, 'r');
-    try { fs.readSync(fd, chunk, 0, chunk.length, pos); } finally { fs.closeSync(fd); }
-    pos = size;
-    const lines = (buf + decoder.write(chunk)).split('\n');
-    buf = lines.pop();
-    for (const l of lines) {
-      if (!l.trim()) continue;
-      try { onEntry(JSON.parse(l)); } catch {}
+// Follow a chat's file from `pos` on; call onEntry for each whole line. Returns a stop function.
+function follow(place, file, pos, every, onEntry) {
+  let on = true;
+  (async () => {
+    for (; on; await sleep(every)) {
+      const got = await place.tail(file, pos, 8 * 1024 * 1024).catch(() => null); if (!on || !got) continue;
+      const end = got.buf.lastIndexOf(10) + 1; pos = got.start + end;
+      for (const l of got.buf.subarray(0, end).toString('utf8').split('\n')) { if (!on) return; let e; try { e = JSON.parse(l); } catch { continue; } onEntry(e); }
     }
-  }, 150);
-  return () => clearInterval(timer);
+  })();
+  return () => { on = false; };
 }
 
 // Any agent but Claude Code. We don't know which chat is this terminal's until our words show up in one, so look in all that
 // could be; then pass on what comes after, until it says it's done or Herdr says it stopped working.
 async function followOther(t, words) {
   const t0 = Date.now(), name = appName(appOf(t)), needle = needleFor(words), busy = statusOf(t) === 'working';
-  const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? fs.statSync(c.file).size : c.touched])));
+  const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? c.size : c.touched])));
   const err = await send(t.address, buildMessage({ words, speak: process.argv.includes('--speak') }));
   if (err) fail(err);
   emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
@@ -177,17 +155,17 @@ async function main() {
 
   const t = await getTerminal(terminal).catch(() => null);
   if (t && appOf(t) && appOf(t) !== 'claude-code') return followOther(t, words);
-  let loc = locate(terminal);
-  const busy = !loc.err && isBusy(loc.pid);
+  const place = placeFor(terminal), far = machineOf(terminal) !== '';
+  let [loc, skill] = await Promise.all([locate(terminal), speak && hasSkill(place).catch(() => false)]);
+  const busy = loc.status === 'busy';
   let offset = 0;
-  if (!loc.err) { try { offset = fs.statSync(loc.file).size; } catch {} }
+  if (!loc.err) { const { buf, start } = await place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 })); offset = start + buf.length; }
 
-  const skill = speak && hasSkill();
   const err = await send(terminal, buildMessage({ words, speak, skill }));
   if (err) fail(err);
   emit({ ev: 'sent' });
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
-  for (const until = Date.now() + 6000; loc.err && Date.now() < until;) { await sleep(250); loc = locate(terminal); }
+  for (const until = Date.now() + 6000; loc.err && Date.now() < until;) { await sleep(250); loc = await locate(terminal); }
   if (loc.err) { emit({ ev: 'error', text: `sent, but can't show the reply: ${loc.err}` }); process.exit(0); }
   if (busy) emit({ ev: 'queued' });
 
@@ -196,7 +174,7 @@ async function main() {
   const seen = new Set();
   const t0 = Date.now();
   let started = false, again = false;
-  const stop = tail(loc.file, offset, (entry) => {
+  const stop = follow(place, loc.file, offset, far ? 500 : 150, (entry) => {
     // An agent that was running before the skill was added may not know it yet, and drops the message: send it the plain way.
     if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, speak, skill: false })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
