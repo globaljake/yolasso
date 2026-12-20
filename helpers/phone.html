@@ -54,6 +54,9 @@
   .you { color: var(--dim); font-size: 15px; margin: 26px 0 6px; }
   .reply { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; }
   .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 14px ui-monospace, Menlo; }
+  /* hear it again: small, but easy to hit */
+  .again { position: relative; width: 16px; height: 16px; margin-left: 8px; vertical-align: -2px; color: var(--dim); opacity: .75; } .again::after { content: ''; position: absolute; inset: -14px; }
+  .again svg { display: block; width: 16px; height: 16px; } .saying .again { color: #b18cff; opacity: 1; }
   .err { color: #ff8b94; font-size: 14px; margin: 6px 0; }
   .old { opacity: .6; }
   .reply:not(.old) { font-size: 20px; line-height: 1.42; }
@@ -111,6 +114,7 @@
   .mac { font-size: 17px; font-weight: 650; margin: 20px 0 0; } .mac:first-child { margin-top: 10px; }
   .grp { color: var(--dim); font-size: 13px; margin: 12px 0 2px; }
   .row { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px; text-align: left; border-bottom: 1px solid var(--line); }
+  .pick { display: flex; gap: 10px; margin: 16px 0 6px; } .pick button { flex: 1; min-width: 0; color: #e8eaf0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row small { color: var(--dim); font-size: 13px; } .row.sel { color: #9db9ff; font-weight: 600; }
   .agent { display: block; padding: 11px 0; } .agent > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .agent small { flex: none; font-weight: 400; } .agent small.working { color: #7aa2ff; } .agent small.blocked { color: #ffc93c; font-weight: 600; } .agent small.done { color: #5fd39b; }
@@ -133,6 +137,7 @@
 <div id="sheet"><div id="panel"></div></div>
 <div id="peek"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="stream"></div></div>
 <script>
+__SYNC__
   const $ = (id) => document.getElementById(id);
   const KEY = new URLSearchParams(location.search).get('k');
   const api = (p) => `${p}${p.includes('?') ? '&' : '?'}k=${encodeURIComponent(KEY)}`;
@@ -149,14 +154,7 @@
   let lock = null;   // keeps the screen on until it's idle again
   const awake = async (on) => { try { if (on) lock ??= await navigator.wakeLock?.request('screen') ?? null; else { const l = lock; lock = null; await l?.release(); } } catch {} };
   const state = (s, txt) => { document.body.dataset.s = s; awake(s !== 'idle'); if (txt !== undefined) status(txt); };
-  // Conversation mode: each message sits in a lasso, like the logo: one rope that goes round the words and trails off below.
-  const rope = (d) => {
-    const w = d.offsetWidth, h = d.offsetHeight, r = Math.min(23, h / 2), k = r * .45, t = Math.min(r + 6, w / 2 - 4), long = (n) => (n > 2 * r + 12 ? 1.5 : 0);
-    const p = `M${t - 1} ${h - 1}C${t - 12} ${h - 2} 0 ${h - k} 0 ${h - r}Q${-long(h)} ${h / 2} 0 ${r}C0 ${k} ${k} 0 ${r} 0Q${w / 2} ${-long(w)} ${w - r} 0C${w - k} 0 ${w} ${k} ${w} ${r}Q${w + long(h)} ${h / 2} ${w} ${h - r}`
-      + `C${w} ${h - k} ${w - k} ${h} ${w - r} ${h}L${Math.min(t + 12, w - r)} ${h}C${t + 2} ${h} ${t + 4} ${h + 12} ${t - 13} ${h + 12}`;
-    d.querySelector('.rope')?.remove(); d.insertAdjacentHTML('beforeend', `<svg class="rope" aria-hidden="true"><path d="${p}" pathLength="1"/></svg>`);
-  };
-  addEventListener('resize', () => { if (speakOn) $('feed').querySelectorAll(':scope > .you, :scope > .reply').forEach(rope); });
+  addEventListener('resize', () => { if (speakOn) $('feed').querySelectorAll(':scope > .you, :scope > .reply').forEach((d) => rope(d)); });
   const add = (cls, html, still) => {
     if (cls === 'you') $('feed').querySelectorAll(':scope > *').forEach((e) => e.classList.add('old'));
     const d = document.createElement('div'); d.className = cls; d.innerHTML = html;
@@ -175,13 +173,20 @@
   const ago = (ms, now = Date.now()) => { const m = Math.floor((now - ms) / 60000); return !ms || m < 1 ? '' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
   const isDest = (x) => x.terminal === dest?.terminal;
   // Agents as computer > workspace > agent, the way Herdr shows them.
-  const rowHtml = (x) => `<button class="row agent ${isDest(x) ? 'sel' : ''}" data-t="${esc(x.terminal)}"><div><span>${esc(x.name)}</span><small class="${esc(x.status ?? '')}">${[x.app, NOTE[x.status], ago(x.since)].filter(Boolean).join(' · ')}</small></div>${x.last ? `<p>${esc(x.last)}</p>` : ''}</button>`;
+  const rowHtml = (x) => `<button class="row agent ${isDest(x) ? 'sel' : ''}" data-t="${esc(x.terminal)}"><div><span>${esc(x.name)}</span><small class="${esc(x.status ?? '')}">${esc([x.app, NOTE[x.status], ago(x.since)].filter(Boolean).join(' · '))}</small></div>${x.last ? `<p>${esc(x.last)}</p>` : ''}</button>`;
   const by = (list, f) => { const m = new Map(); for (const x of list) m.set(f(x), [...(m.get(f(x)) ?? []), x]); return [...m]; };
   const listHtml = () => (agents.length ? '' : `<div class="mac">${esc(computer)}</div><div class="grp">${reach === null ? 'Connecting…' : reach ? 'No agents running' : 'Offline'}</div>`)
     + by(agents, (x) => x.machine || computer).map(([m, on]) => `<div class="mac">${esc(m)}</div>` + by(on, (x) => x.space || 'no workspace').map(([w, rows]) => `<div class="grp">${esc(w)}</div>` + rows.map(rowHtml).join('')).join('')).join('');
   let panelHtml = '';
+  // The voices: tap one to hear it, then say who gets it. `trying`: the one you tapped.
+  let voices = [], general = '', inVoices = false, trying = '';
+  const own = () => agents.find(isDest)?.voice ?? '';
+  const voicesHtml = () => `<button class="row" data-back><span>‹ Voice</span><small>Tap one to hear it</small></button>`
+    + voices.map((v) => `<button class="row ${v.name === (trying || own() || general) ? 'sel' : ''}" data-try="${esc(v.name)}"><span>${esc(v.name)}</span><small>${esc(v.about)}</small></button>`).join('')
+    + `<div class="pick">${dest ? `<button class="side" data-use="one">For ${esc(dest.name)}</button>` : ''}<button class="side" data-use="all">For everyone</button></div>`
+    + (own() ? `<button class="row" data-use="general"><span>Back to the default voice</span><small>${esc(general)}</small></button>` : '');
   function drawPanel() {
-    const html = listHtml() + `<div class="mac">Settings</div><button class="row" data-fill><span>Say “still working on it”</span><small>${fillOn ? 'On' : 'Off'}</small></button>`;
+    const html = inVoices ? voicesHtml() : listHtml() + `<div class="mac">Settings</div><button class="row" data-voices><span>Voice</span><small>${esc(own() || general + ', the default')} ›</small></button><button class="row" data-fill><span>Say “still working on it”</span><small>${fillOn ? 'On' : 'Off'}</small></button>`;
     if (html !== panelHtml) $('panel').innerHTML = panelHtml = html;   // untouched when nothing changed, so a tap isn't lost
   }
   // PAGE: this page's version, filled in by the server. When you come back to a page that's out of date, it reloads itself
@@ -194,12 +199,14 @@
   const setDest = (a) => { dest = a && { terminal: a.terminal, name: a.name, machine: a.machine, space: a.space }; store('dest', dest ?? null); };
   // Your computer and your phone are always on the same agent: choosing here tells the computer, and the page follows it.
   let picks = 0;
-  const choose = async (a) => { const n = ++picks; setDest(a); drawWho(); drawPanel(); try { await fetch(api('/picked'), { method: 'POST', body: JSON.stringify(dest) }); } catch {} if (n === picks) picks++; };
+  const choose = async (a) => { const n = ++picks; setDest(a); nowVoice = own() || general; drawWho(); drawPanel(); try { await fetch(api('/picked'), { method: 'POST', body: JSON.stringify(dest) }); } catch {} if (n === picks) picks++; };
   const quiet = () => document.body.dataset.s === 'idle' && !$('t').value && !document.hidden && !$('peek').classList.contains('on');
   setInterval(async () => {
-    if (!quiet()) return; const n = picks;
+    if (!quiet()) return; if (dest && feedOf !== dest.terminal) show();      // you were moved, and cut in before the page followed
+    const n = picks;
     try {
-      const { picked: p } = await (await fetch(api('/picked'), { signal: AbortSignal.timeout(4000) })).json();
+      const { picked: p, voice } = await (await fetch(api('/picked'), { signal: AbortSignal.timeout(4000) })).json();
+      if (n === picks) nowVoice = voice ?? '';
       if (p && n === picks && quiet() && !isDest(p)) { setDest(p); drawWho(); drawPanel(); show(); }
     } catch {}
   }, 2000);
@@ -212,27 +219,36 @@
     const n = picks;
     try {
       const r = await fetch(api('/herd'), { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw 0;
-      let p; ({ machine: computer, agents, picked: p, page: newest } = await r.json()); reach = true;
+      let p; ({ machine: computer, agents, picked: p, page: newest, voices, voice: general } = await r.json()); reach = true;
       if (p && n === picks && document.body.dataset.s === 'idle') dest = p;
       // Only pick someone else when that agent is really gone. A computer that's asleep must not move you to another agent.
       const away = dest?.machine && !agents.some((a) => a.machine === dest.machine);
-      setDest(agents.find(isDest) ?? (away ? dest : agents[0]));
+      setDest(agents.find(isDest) ?? (away ? dest : agents[0])); nowVoice = own() || general;
     } catch { reach = false; agents = []; if (document.body.dataset.s === 'idle') status("Can't reach your computer. Is it awake, and is Tailscale on?"); }
     drawWho();
     drawPanel();
   }
   // While the list is open it keeps itself up to date.
   let watching;
-  const closeSheet = () => { clearInterval(watching); $('sheet').classList.remove('on'); };
-  $('who').onclick = () => { clearInterval(watching); loadAgents(); watching = setInterval(loadAgents, 5000); $('sheet').classList.add('on'); };
+  const closeSheet = () => { clearInterval(watching); if (inVoices) { inVoices = false; hush(); if (document.body.dataset.s === 'talk') state('idle', HINT); } $('sheet').classList.remove('on'); };
+  // Change who sounds like what, and look again.
+  async function useVoice(v, t = '') { trying = ''; try { await fetch(api(`/voice?v=${encodeURIComponent(v)}&t=${t}`), { method: 'POST' }); } catch {} loadAgents(); }
+  const tapVoice = (d) => {
+    if (d.voices !== undefined || d.back !== undefined) { inVoices = d.back === undefined; trying = ''; hush(); drawPanel(); $('panel').scrollTop = inVoices ? 0 : 1e9; }
+    else if (d.try) { trying = d.try; drawPanel(); if (!busy) { unlock(); hush(); const g = voiceGen; speak(`Howdy, I'm ${d.try}. All the tests passed, and nothing needs you.`, '', d.try); queue.then(() => { if (g === voiceGen && !busy && !rec) state('idle', HINT); }); } }
+    else if (d.use) useVoice(d.use === 'general' ? '' : trying || own() || general, d.use === 'all' ? '' : dest.terminal);
+    else return false;
+    return true;
+  };
+  $('who').onclick = () => { clearInterval(watching); inVoices = false; drawPanel(); loadAgents(); watching = setInterval(loadAgents, 5000); $('sheet').classList.add('on'); };
   $('sheet').onclick = (e) => {
-    const row = e.target.closest('.row');
+    const row = e.target.closest('.row'), button = e.target.closest('button'); if (button && tapVoice(button.dataset)) return;
     if (row?.dataset.fill !== undefined) { fillOn = !fillOn; localStorage.setItem('fill', fillOn ? '1' : '0'); if (fillOn) unlock(); return drawPanel(); }
     const a = row && agents.find((x) => x.terminal === row.dataset.t);
     if (a && !isDest(a)) {
       // Start clean: stop listening, speaking and following the last agent (it keeps working, you just leave the room).
       drop(); hush(); busy?.abort(); busy = null; state('idle', HINT);
-      choose(a); show(); if (speakOn) { unlock(); tell([a.hello]); }
+      if (speakOn) unlock(); choose(a); show(speakOn ? a.hello : null);
     }
     if (row || e.target === $('sheet')) closeSheet();
   };
@@ -305,24 +321,27 @@
     ctx.resume(); loadFillers();
     const b = ctx.createBufferSource(); b.buffer = ctx.createBuffer(1, 1, 22050); b.connect(ctx.destination); b.start(0);
   };
-  let voiceSet = Promise.resolve();      // a change of voice on its way to the computer: what's said next waits for it
-  const clip = async (text) => {
-    await voiceSet;
-    const r = await fetch(api('/tts?text=' + encodeURIComponent(text)));
+  // In the voice of that agent, or in `v`. The last few are kept, in this page only, to hear again.
+  const clips = new Map();
+  const clip = async (text, t = dest?.terminal, v = '') => {
+    const key = t + text, had = clips.get(key); if (had && !v && isDest({ terminal: t }) && had.voice === nowVoice) return had.sound;
+    const r = await fetch(api(`/tts?t=${t ?? ''}&v=${encodeURIComponent(v)}&text=` + encodeURIComponent(text)));
     if (!r.ok) throw new Error('no voice (' + r.status + ')');
-    return ctx.decodeAudioData(await r.arrayBuffer());
+    const voice = decodeURIComponent(r.headers.get('x-voice') ?? ''), sound = await ctx.decodeAudioData(await r.arrayBuffer());
+    if (!v) { clips.delete(key); clips.set(key, { voice, sound }); if (clips.size > 4) clips.delete(clips.keys().next().value); }
+    return sound;
   };
   // Short lines for long waits. Recorded once, then played instantly.
   const FILLERS = { queued: ["Got it. I'll get to that right after what I'm doing."],
                     still: ['Still working on it.', 'Still on it, almost there.', 'Hang on, still going.'] };
-  const fillers = {}; let fillersAsked = false;
-  function loadFillers() {
-    if (fillersAsked || !speakOn || !fillOn) return; fillersAsked = true;
-    for (const [k, lines] of Object.entries(FILLERS)) Promise.all(lines.map(clip)).then((b) => { fillers[k] = b; }, () => { fillersAsked = false; });
+  const fillers = {}; let nowVoice = '';      // by voice; `nowVoice`: the one your agent has now
+  function loadFillers(v = nowVoice) {
+    if (!v || fillers[v] || !speakOn || !fillOn) return; const mine = fillers[v] = {};
+    for (const [k, lines] of Object.entries(FILLERS)) Promise.all(lines.map((l) => clip(l, '', v))).then((b) => { mine[k] = b; }, () => { delete fillers[v]; });
   }
   // Replies are spoken in order as they arrive. hush() drops everything: bumping `voiceGen` makes older clips do nothing.
-  let voiceGen = 0, queue = Promise.resolve(), src = null, waiting = 0;
-  function hush() { voiceGen++; waiting = 0; queue = Promise.resolve(); try { src && src.stop(); } catch {} src = null; }
+  let saying = null, voiceGen = 0, queue = Promise.resolve(), src = null, waiting = 0;
+  function hush() { if (saying) speaking(saying, false); saying = null; voiceGen++; waiting = 0; queue = Promise.resolve(); try { src && src.stop(); } catch {} src = null; }
   function sound(buf, g) {
     return new Promise((ok) => {
       if (g !== voiceGen) return ok();
@@ -338,8 +357,8 @@
     $('orb').style.setProperty('--lvl', Math.min(1, rms * 5).toFixed(2));
     requestAnimationFrame(level);
   }
-  function speak(text) {
-    const g = voiceGen, made = clip(text); made.catch(() => {});   // start making it now, play it in turn
+  function speak(text, t, v) {
+    const g = voiceGen, made = clip(text, t, v); made.catch(() => {});   // start making it now, play it in turn
     waiting++;
     queue = queue.then(async () => {
       try { const b = await made; if (g !== voiceGen) return; state('talk', 'Tap to cut in'); await sound(b, g); }
@@ -348,39 +367,58 @@
     });
   }
 
+  // A reply once more, here only. A long one is read the way any is: its start, and that there's more on screen.
+  async function again(reply, text) {
+    if (rec) return; unlock(); const stop = saying === reply; hush(); if (stop) return state(busy ? 'work' : 'idle', busy ? 'Working…' : HINT);
+    const g = voiceGen; saying = reply; speaking(reply, true); speak(text, feedOf); await queue; if (g !== voiceGen) return;
+    speaking(reply, false); saying = null; if (!busy && !rec && !waiting) state('idle', HINT);
+  }
+  const addReply = (text, still, cls = 'reply') => { const d = speaker(add(cls, md(text), still), text, again); if (speakOn) rope(d); return d; };
+
   // ---- Conversation mode, on unless you turn it off -----------------------------------------------------------
   // The same session either way. On: only what you said in conversation mode and its answers, short and read out loud.
   // Off (chat): everything in that session as it happens, quiet.
   const ME = localStorage.getItem('me') ?? String(Math.random()).slice(2); localStorage.setItem('me', ME);
   let heard = null;   // { of, ids }: what this chat's agent has told you in turns of its own, e.g. when a helper finished
-  let shown = 0, feedOf = '', answer = null;   // answer: the reply on screen to what you just said; a later one takes its place
+  let shown = 0, feedOf = '', feedId = '', answer = null;   // answer: the reply on screen to what you just said; a later one takes its place
   function setMode(chat) {
-    speakOn = !chat; localStorage.setItem('speak', speakOn ? '1' : '0'); heard = null;
+    speakOn = !chat; localStorage.setItem('speak', speakOn ? '1' : '0'); heard = null; feedOf = '';
     document.body.classList.toggle('chat', chat); if (chat) hush();
     $('mode').setAttribute('aria-checked', !chat);
     show();
   }
-  const put = (i, still) => add(i.kind === 'say' ? 'reply' : i.kind, i.kind === 'say' ? md(i.text) : esc(i.text), still);
-  async function show() {
-    const n = ++shown, a = dest, box = $('feed'), alive = () => n === shown; answer = null; if (!a) return; if (feedOf !== a.terminal) box.innerHTML = ''; feedOf = a.terminal;
+  const put = (i, still) => (i.kind === 'say' ? addReply(i.text, still) : add(i.kind, esc(i.text), still));
+  // `hello`: you were moved to it, and hear this and then what it said last, once that's on screen.
+  async function show(hello = null) {
+    const g = voiceGen, greet = () => hello !== null && alive() && g === voiceGen && !busy && !rec;
+    const n = ++shown, a = dest, box = $('feed'), alive = () => n === shown; answer = null; if (!a) return; if (feedOf !== a.terminal) { box.innerHTML = ''; feedId = ''; } feedOf = a.terminal;
     const bottom = () => box.scrollTo({ top: 1e9, behavior: 'instant' });
     if (speakOn) {
-      let id = '', at = 0, drawn = false;
-      for (; alive(); await new Promise((r) => setTimeout(r, 3000))) {
-        if (drawn && !quiet()) continue;
+      // The same conversation on every device: what's in the agent's log, wherever you said it.
+      let id = '', at = 0, drawn = false, late = [];
+      if (hello) setTimeout(() => { if (greet() && hello) { tell([hello], a.terminal); hello = ''; } }, 4000);      // a slow computer: who it is, for now
+      for (; alive(); await new Promise((r) => setTimeout(r, a.machine ? 2000 : 1500))) {
+        if (busy || (drawn && (document.hidden || $('peek').classList.contains('on')))) continue;
         let w; try { const r = await fetch(api(`/talk?t=${a.terminal}&id=${id}&at=${at}`), { signal: AbortSignal.timeout(15000) }); w = r.ok ? await r.json() : { items: [], none: true }; } catch { continue; }
-        const of = a.terminal + (w.id ?? ''), late = (w.items ?? []).filter((i) => i.late), mine = () => [of, a.terminal].includes(heard?.of);      // a.terminal: it had no chat yet
-        if (alive() && w.items && !w.none && !mine()) heard = { of, ids: new Set(late.map((i) => i.id)) };       // the first look: none of it is news
-        const news = mine() ? late.filter((i) => !heard.ids.has(i.id)) : [], aloud = news.length > 0 && w.last === ME && await canPlay();
-        if (!alive()) return; if (drawn ? !quiet() : busy) continue;      // you started something meanwhile: ask again after it
-        if (w.id) ({ id, at } = w); if (!w.items || (drawn && !w.id)) continue;
-        if (!w.none) heard = { of, ids: new Set(late.map((i) => i.id)) };
-        if (!drawn || news.length) {
-          box.innerHTML = ''; for (const i of w.items) put(i, !news.includes(i));
-          const last = agents.find(isDest)?.last; if (!w.items.length && last) add('reply old', esc(last), true);       // nothing yet: where that agent left off
-          bottom(); drawn = true;
+        if (!alive()) return; if (busy) continue;      // you said something meanwhile: ask again after it
+        const of = a.terminal + (w.id ?? ''), mine = [of, a.terminal].includes(heard?.of);      // a.terminal: it had no chat yet
+        if (w.id) ({ id, at } = w);
+        if (w.items && !(drawn && !w.id)) {
+          const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, first = !drawn; drawn = true;
+          if (feedId && w.id && feedId !== w.id) box.innerHTML = ''; feedId = w.id ?? '';
+          if (!w.items.length && w.said && !box.children.length) addReply(w.said, true, 'reply old left');       // nothing yet: where that agent left off
+          if (w.items.length) box.querySelector('.left')?.remove();
+          if (sync(box, w.items, (i) => put(i, first))) {
+            const all = [...box.children], you = all.findLastIndex((e) => e.k?.[0] === 'y'); all.forEach((e, n) => e.classList.toggle('old', n < you));
+            if (first || low) bottom();
+          }
+          late = w.items.filter((i) => i.late); if (!w.none && (!mine || hello !== null)) heard = { of, ids: new Set(late.map((i) => i.id)) };       // the first look: none of it is news
         }
-        if (aloud) await tell(news.map((i) => i.text));
+        if (hello !== null && drawn) { const text = [hello, w.said].filter(Boolean).join(' '); if (text && greet()) tell([text], a.terminal); hello = null; }
+        // What it said in a turn of its own is read out once you're not talking or typing, on the device you used last.
+        const news = late.filter((i) => !heard?.ids.has(i.id)); if (!news.length || (w.last === ME && !quiet())) continue;
+        const aloud = w.last === ME && await canPlay(); if (!alive()) return; if (aloud && !quiet()) continue;
+        heard = { of, ids: new Set(late.map((i) => i.id)) }; if (aloud) tell(news.map((i) => i.text), a.terminal);
       }
       return;
     }
@@ -396,9 +434,9 @@
   // The phone may not allow sound yet (no tap since the page opened): then news is only shown.
   const canPlay = async () => { await Promise.race([ctx?.resume().catch(() => {}), new Promise((r) => setTimeout(r, 500))]); return ctx?.state === 'running'; };
   // Read out something that isn't the reply to what you just said.
-  async function tell(texts) {
-    const g = voiceGen; texts.forEach(speak); await queue;
-    if (g === voiceGen && !busy && !rec) state('idle', HINT);
+  async function tell(texts, t) {
+    const g = voiceGen; texts.forEach((x) => speak(x, t)); await queue;
+    if (g === voiceGen && !busy && !rec && !waiting) state('idle', HINT);
   }
   $('feed').onclick = (e) => e.target.closest('.do, .out')?.classList.toggle('all');
   $('mode').onclick = () => setMode(speakOn);
@@ -408,32 +446,31 @@
   async function send(words) {
     words = words.trim(); if (!words) return;
     if (!dest) return state('idle', 'No agent to talk to');
-    if (feedOf && feedOf !== dest.terminal) { $('feed').innerHTML = ''; feedOf = dest.terminal; }
-    busy?.abort(); hush(); said(''); $('kb').textContent = 'Type';
-    const me = busy = new AbortController();
-    tick(); add(speakOn ? 'you' : 'you pend', esc(words)); answer = null; state('work', 'Sending…');
+    busy?.abort(); hush(); if (feedOf && feedOf !== dest.terminal) show(); said(''); $('kb').textContent = 'Type';
+    const me = busy = new AbortController(), to = dest.terminal;
+    tick(); const mine = add(speakOn ? 'you' : 'you pend', esc(words)); if (speakOn) mark(mine, 'you', words, true); answer = null; let out = false, elsewhere = false, moved = false; state('work', 'Sending…');
     let lastSound = Date.now(), nFill = 0, mode = null;
     const fill = (kind, after) => {
-      const list = fillers[kind];
-      if (!speakOn || !fillOn || !list || waiting || rec || src || Date.now() - lastSound < after) return;
+      const list = fillers[nowVoice]?.[kind];
+      if (elsewhere || !speakOn || !fillOn || !list || waiting || rec || src || Date.now() - lastSound < after) return;
       lastSound = Date.now(); sound(list[nFill++ % list.length], voiceGen);
     };
     const now = (s) => { if (!waiting && !rec) state('work', s); };   // don't cover "speaking", or you talking again
     const on = {
-      sent: () => now('Sent'),
+      sent: () => { out = true; now('Sent'); },
+      elsewhere: () => { elsewhere = true; },      // you've since talked on another device: only that one speaks
       queued: () => { now('Up next, after its current task'); fill('queued', 0); },
       thinking: () => { now('Thinking…'); fill('still', 12000); },
       tool: (e) => { now(e.text || 'Working…'); fill('still', 12000); },
-      text: (e) => { if (!e.text) return; if (speakOn) { answer?.remove(); answer = add('reply', md(e.text)); } lastSound = Date.now(); if (speakOn && ctx && !rec) speak(e.text); else now('Working…'); },
-      // The agent moved you to another one: what you say next goes there. The page follows once the reply has been read out.
-      switch: (e) => { choose(e.to); if (speakOn && ctx) speak(e.to.hello); },
+      text: (e) => { if (!e.text) return; if (speakOn) { answer?.remove(); answer = mark(addReply(e.text), 'say', e.text, true); } lastSound = Date.now(); if (speakOn && ctx && !rec && !elsewhere) speak(e.text, to); else now('Working…'); },
+      // The agent moved you to another one: you're there at once, and only then it speaks. The reply itself stays with the one you left.
+      switch: (e) => { moved = true; busy = null; if (!rec) { hush(); state('idle', HINT); } choose(e.to); show(speakOn && ctx && !rec && !elsewhere ? e.to.hello : null); },
       // Or changed a setting. Conversation mode ends once the reply has been read out.
       set: (e) => {
-        if (e.what === 'voice') voiceSet = fetch(api('/voice?v=' + e.to), { method: 'POST' }).catch(() => {});
         if (e.what === 'updates') { fillOn = e.to; localStorage.setItem('fill', fillOn ? '1' : '0'); drawPanel(); }
-        if (e.what === 'conversation') mode = e.to;
+        if (e.what === 'conversation') { mode = e.to; if (moved && mode !== speakOn) setMode(!mode); }
       },
-      error: (e) => add('err', esc(e.text || 'Something went wrong')),
+      error: (e) => { if (!out) delete mine.k; add('err', esc(e.text || 'Something went wrong')); },      // it never left: not in the log
     };
     try {
       const res = await fetch(api('/send'), { method: 'POST', signal: me.signal, body: JSON.stringify({ terminal: dest.terminal, words, speak: speakOn, from: ME }) });
@@ -445,7 +482,7 @@
         for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
           const line = buf.slice(0, i).replace(/^data: /, ''); buf = buf.slice(i + 2);
           let e; try { e = JSON.parse(line); } catch { continue; }
-          if (busy === me) on[e.ev]?.(e);
+          if (busy === me || (moved && e.ev === 'set')) on[e.ev]?.(e);
         }
       }
     } catch (e) { if (busy === me) add('err', 'Lost the connection: ' + esc(e.message)); }

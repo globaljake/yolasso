@@ -8,7 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 const DIR = path.join(import.meta.dirname, 'voice'), PTTS = path.join(DIR, 'ptts');
-export const VOICES = fs.existsSync(path.join(DIR, 'voices')) ? fs.readdirSync(path.join(DIR, 'voices')).filter((f) => f.endsWith('.safetensors')).map((f) => f.slice(0, -12)).sort() : [];
+// Voices come with the app, and the ones you added are with your own files (voices.mjs). One you're only trying is in `trying`.
+const places = () => [path.join(DIR, 'voices'), ...(process.env.YOLASSO_DATA ? ['voices', 'trying'].map((d) => path.join(process.env.YOLASSO_DATA, d)) : [])];
+const inside = (d) => { try { return fs.readdirSync(d).filter((f) => f.endsWith('.safetensors')).map((f) => f.slice(0, -12)).sort(); } catch { return []; } };
+export const names = () => [...new Set(places().slice(0, 2).flatMap(inside))];
+const fileOf = (voice) => places().map((d) => path.join(d, voice + '.safetensors')).find((f) => fs.existsSync(f));
 
 // ---- pure: a reply as it should be said -----------------------------------------------------------------------
 
@@ -34,7 +38,8 @@ export const spoken = (text) => {
   for (const [from, to] of SOUNDS) t = t.replace(from, to);
   t = t.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/[,;]+$/, '')).map((l) => (/[.!?:]$/.test(l) ? l : l + '.')).join(' ').replace(/\s+/g, ' ').trim();
   if (t.split(' ').length <= MAX_WORDS) return t;
-  return (t.match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? [t.split(' ').slice(0, MAX_WORDS).join(' ') + '.']).slice(0, 3).join('').trim() + " There's more on screen.";
+  const start = (t.match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? [t]).slice(0, 3).join('').trim().split(' ');      // a "sentence" can go on for pages
+  return (start.length > 2 * MAX_WORDS ? start.slice(0, MAX_WORDS).join(' ') + '.' : start.join(' ')) + " There's more on screen.";
 };
 
 // ---- effects ---------------------------------------------------------------------------------------------------
@@ -46,7 +51,7 @@ async function withWav(text, voice, use) {
   const t = spoken(text); if (!t) return null;
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'yolasso-')), wav = path.join(dir, 'say.wav');
   try {
-    await run(PTTS, ['--device', 'cpu', '--threads', '4', '--lang', 'en', '--quant', 'q8', '-m', DIR, '--voice', path.join(DIR, 'voices', (VOICES.includes(voice) ? voice : VOICES[0]) + '.safetensors'), '-o', wav, '--', t]);
+    await run(PTTS, ['--device', 'cpu', '--threads', '4', '--lang', 'en', '--quant', 'q8', '-m', DIR, '--voice', (/^[^/\\]+$/.test(voice) && fileOf(voice)) || fileOf('Harper'), '-o', wav, '--', t]);
     return await use(wav);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

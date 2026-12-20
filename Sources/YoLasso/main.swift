@@ -7,9 +7,10 @@
 //   Voice  reads replies out loud               Skill   (helpers/skill) teaches agents to answer that way
 //   Talk   the conversation: press, release, send     Menu    the menu-bar icon
 //   Setup  the first-launch window (Resources/setup.html)   Model  downloads the speech model
+//   SettingsWindow  everything you can change (Resources/settings.html), with Voices for its voices
+//   Look   the kind of window both of those are: a page (Resources/look.css and look.js)
 //   Phone  the phone page, while it's turned on
 import AppKit
-import ServiceManagement
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
@@ -20,12 +21,13 @@ app.run()
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
   var talk: Talk!, menu: Menu!, demo: Demo?
   let phone = Phone(), model = Model()
-  var setup: Setup!
+  var setup: Setup!, settings: SettingsWindow!
   func applicationDidFinishLaunching(_: Notification) {
     talk = Talk()
     setup = Setup(talk, model, phone)
     if Settings.ready { Voice.teach() }      // keeps the skill up to date with the app
-    menu = Menu(talk, phone, setup)
+    settings = SettingsWindow(talk, phone, setup)
+    menu = Menu(talk, phone, setup, settings); NSApp.mainMenu = menu.keys()
     if let i = CommandLine.arguments.firstIndex(of: "--demo") { demo = Demo(talk, Array(CommandLine.arguments[(i + 1)...])) }
     else if CommandLine.arguments.contains("--get-model") {   // only the download, then quit
       model.changed = { [model] in print(model.text); if model.state == .ready { exit(0) }; if case .failed = model.state { exit(1) } }
@@ -35,14 +37,8 @@ app.run()
     else {
       if Settings.ready, model.state == .ready { talk.listenForKeys() } else { setup.open() }
       if Settings.phone { phone.start() }
-      if Bundle.main.bundlePath.contains("/Applications/") { openAtLogin() }
+      if Bundle.main.bundlePath.contains("/Applications/") { Login.first() }
     }
   }
   func applicationWillTerminate(_: Notification) { phone.stop(); talk.ears.unload() }
-  // Once: if you turn it off in System Settings, it stays off.
-  private func openAtLogin() {
-    guard !Settings.store.bool(forKey: "loginAsked") else { return }
-    do { try SMAppService.mainApp.register(); Settings.store.set(true, forKey: "loginAsked"); log("opens at login") }
-    catch { log("open at login: \(error.localizedDescription)") }
-  }
 }

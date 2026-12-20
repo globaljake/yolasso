@@ -1,3 +1,4 @@
+import Accessibility
 import AppKit
 import Carbon.HIToolbox
 
@@ -48,7 +49,8 @@ enum TalkKey: String, CaseIterable {
                 NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { seen($0); return $0 } as Any]
   }
 
-  private func see(_ e: NSEvent) {
+  func see(_ e: NSEvent) {
+    if KeyPick.busy { if held { held = false; shortcut() }; return }      // you're choosing a key, not talking
     if e.type == .keyDown { if held { held = false; shortcut() }; return }
     guard e.keyCode == key.code else { return }
     let isDown = e.modifierFlags.rawValue & key.bit != 0
@@ -60,4 +62,53 @@ enum TalkKey: String, CaseIterable {
       RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x4C41_5353, id: 1), GetApplicationEventTarget(), 0, &esc)
     } else if !on, let e = esc { UnregisterEventHotKey(e); esc = nil }
   }
+}
+
+// Choosing another talk key by pressing it, in Settings and in setup. It sees the keys pressed while its window is in front,
+// which needs no permission. Esc, or the window closing or going to the back, keeps the key you had.
+@MainActor final class KeyPick {
+  static private(set) var busy = false      // the talk key doesn't listen meanwhile
+  private static var turn = 0
+  private(set) var on = false, wrong = false
+  private let changed: () -> Void, picked: () -> Void
+  private var monitor: Any?, gone: [NSObjectProtocol] = []
+
+  init(changed: @escaping () -> Void, picked: @escaping () -> Void) { self.changed = changed; self.picked = picked }
+
+  static let keys = { let all = TalkKey.allCases.map { $0.title.replacingOccurrences(of: " ", with: "\u{A0}") }; return all.dropLast().joined(separator: ", ") + " or " + all.last! }()      // each name stays on one line
+  var says: String { wrong ? "That won’t work. Press one of these, on its own: \(Self.keys)." : "It can be \(Self.keys). Esc keeps \(Settings.key.title)." }
+
+  func start(in window: NSWindow?) {
+    guard !on else { return }
+    on = true; wrong = false; Self.busy = true; Self.turn += 1
+    monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] e in MainActor.assumeIsolated { self?.saw(e) ?? false } ? nil : e }
+    gone = [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification].map { n in
+      NotificationCenter.default.addObserver(forName: n, object: window, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.cancel() } }
+    }
+    changed(); say("Press a key. \(says)")
+  }
+  func cancel() { if on { stop(); changed() } }
+  private func stop() {
+    on = false; wrong = false; if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil
+    gone.forEach(NotificationCenter.default.removeObserver); gone = []
+    // Not before this press has gone everywhere, or the new key would start listening with it.
+    let turn = Self.turn; DispatchQueue.main.async { MainActor.assumeIsolated { if turn == Self.turn { Self.busy = false } } }
+  }
+
+  // Whether the key stops here, so it does nothing else in the window.
+  private func saw(_ e: NSEvent) -> Bool {
+    if e.type == .keyDown {
+      if e.keyCode == kVK_Escape { cancel(); say("Still \(Settings.key.title)") } else if !e.isARepeat { no() }      // a repeat: the Space or Return that got you here
+      return true
+    }
+    let flags = e.modifierFlags.rawValue, all = TalkKey.allCases.reduce(0x2 | 0x8) { $0 | $1.bit }      // with left Shift and left Command
+    if let k = TalkKey.allCases.first(where: { $0.code == e.keyCode }) {
+      guard flags & k.bit != 0 else { return false }      // let go
+      if flags & all & ~k.bit != 0 { no(); return false }
+      Settings.key = k; stop(); picked(); changed(); say("Talk key: \(k.title)")
+    } else if flags & (Int(e.keyCode) == kVK_Shift ? 0x2 : Int(e.keyCode) == kVK_Command ? 0x8 : 0) != 0 || Int(e.keyCode) == kVK_CapsLock { no() }
+    return false
+  }
+  private func no() { wrong = true; changed(); say(says) }
+  private func say(_ s: String) { AccessibilityNotification.Announcement(s).post() }      // for VoiceOver
 }

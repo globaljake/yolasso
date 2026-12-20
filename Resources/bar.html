@@ -24,83 +24,134 @@
   #t { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: 0; color: #fff; font: 15px -apple-system, system-ui; text-overflow: ellipsis; }
   #t::placeholder { color: var(--dim); }
   #t:read-only { caret-color: transparent; cursor: inherit; }
-  #who { flex: none; max-width: 150px; color: #6d7689; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+  /* who you're talking to: a click opens the list of agents. It only shows that when you point at it. */
+  #who { flex: none; max-width: 150px; color: #6d7689; font-size: 12px; line-height: 44px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; cursor: pointer; transition: color .15s; }
+  #who:hover { color: #a3abbb; }
 
-  #feed { display: none; padding: 0 18px 14px 51px; overflow-y: auto; max-height: 520px; }
-  #feed.on { display: block; }
-  .you  { color: var(--dim); font-size: 12.5px; margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .you:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-  .step { color: var(--dim); font-size: 12px; margin: 3px 0; display: flex; gap: 6px; align-items: center; }
-  .step::before { content: "›"; color: #5b6475; }
-  .step.err { color: #ff8b94; }
-  .reply { margin: 6px 0 0; white-space: pre-wrap; }
-  .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 12.5px ui-monospace, Menlo; }
+  /* The conversation, in the phone page's lassos (rope in sync.js), smaller. At a glance: what you said last and the newest
+     answer. A click on it opens all of it, to scroll through. Left alone, it's a glance again. */
+  #feed { display: none; position: relative; box-sizing: border-box; padding: 4px 20px 20px; max-height: 236px; overflow: hidden; cursor: pointer; }
+  #feed.on { display: flex; flex-direction: column; }
+  #feed.cut { -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent); }
+  #feed > .past, #feed > .mid { display: none; }
+  .open #feed { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; cursor: auto; }
+  .open #feed > .past { display: block; opacity: .5; } .open #feed > .mid { display: block; }
+  .open #feed.cut { padding-top: 16px; -webkit-mask: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+  .open #feed::-webkit-scrollbar { width: 0; }
+  #feed { -webkit-user-select: none; user-select: none; }
+  .you, .reply { position: relative; flex: none; max-width: 84%; box-sizing: border-box; margin-top: 17px; padding: 7px 13px; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .you:not(.past) { margin-top: 0; } .you.past:first-child, .reply:first-child { margin-top: 0; } .open .past ~ .you:not(.past) { margin-top: 19px; }
+  .you { align-self: flex-end; --rope: #ffc93c; } .reply { align-self: flex-start; --rope: #8a93a6; }
+  .rope { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--rope); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .you .rope { transform: scaleX(-1); }
+  body:not(.open) .you span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .thrown .rope { animation: settle .6s ease-out; } .thrown .rope path { stroke-dasharray: 1; animation: throw .45s ease-out both; }
+  @keyframes throw { from { stroke-dashoffset: 1; } }
+  @keyframes settle { from { rotate: -2deg; scale: 1.04; } }
+  .err { flex: none; margin-top: 12px; color: #ff8b94; font-size: 12.5px; }
+  .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 12px ui-monospace, Menlo; }
   .reply b { color: #fff; }
-  .you, .step, .reply { animation: rise .2s ease-out; }
-  @keyframes rise { from { opacity: 0; transform: translateY(5px); } }
-  /* minimal view: only this exchange, your words and the newest reply. The top line already says what is happening. */
-  #feed.compact > * { display: none; }
-  #feed.compact > .now { display: block; margin-top: 0; padding-top: 0; border-top: 0; }
-  #feed.compact > .you.now { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  #feed.compact > .reply.now { margin-top: 6px; }
+  .again { position: relative; width: 14px; height: 14px; margin-left: 7px; padding: 0; border: 0; background: none; color: var(--dim); vertical-align: -2px; opacity: .7; cursor: pointer; } .again::after { content: ''; position: absolute; inset: -6px; }
+  .again svg { display: block; width: 14px; height: 14px; } .again:hover { color: #fff; opacity: 1; } .saying .again { color: #b18cff; opacity: 1; }
+
+  /* The x on the corner, while the mouse is on the bar, and always when the conversation is open. Bar.swift says where the
+     mouse is (a page only knows that in the app you're using), and takes the clicks on the x and the lasso. */
+  #x { position: absolute; left: 17px; top: 17px; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; background: #2a2e39; border: 1px solid rgba(255,255,255,.16); box-shadow: 0 1px 4px rgba(0,0,0,.4); color: #aab2c2; opacity: 0; transition: opacity .16s; pointer-events: none; }
+  #x svg { display: block; width: 8px; height: 8px; margin: 5px; } .over #x, .open #x { opacity: 1; } .onx #x { background: #3a3f4d; color: #fff; } .away ~ #x { opacity: 0 !important; }
+  #dot { transition: color .2s, filter .16s; } .onlasso #dot { filter: brightness(1.12) drop-shadow(0 0 5px color-mix(in srgb, currentColor 55%, transparent)); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style></head>
 <body>
 <div id="card" class="away">
   <div id="row">
     <svg id="dot" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 42C12 38 8 32 8 25C8 14 18 6 32 6S56 14 56 25S46 44 32 44C22 44 24 58 10 58"/><path class="b" d="M22 22V28"/><path class="b" d="M32 17V33"/><path class="b" d="M42 22V28"/></g></svg>
     <input id="t" placeholder="One moment…" autofocus>
-    <div id="who"></div>
+    <div id="who" role="button" aria-haspopup="menu" aria-label="Switch agent"></div>
   </div>
   <div id="feed"></div>
 </div>
+<div id="x" aria-hidden="true"><svg viewBox="0 0 8 8"><path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
 <script>
-  const INIT = __INIT__;   // { compact, hint }, filled in by Bar.swift
+__SYNC__
+  const INIT = __INIT__;   // { hint }, filled in by Bar.swift
   const $ = (id) => document.getElementById(id);
   const post = (m) => window.webkit?.messageHandlers?.voice?.postMessage(m);
   const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
   let HINT = INIT.hint;
 
-  const resize = () => requestAnimationFrame(() => {
-    const f = $('feed'); f.scrollTop = f.scrollHeight;
-    post({ h: $('card').offsetHeight });
-  });
+  // What shows, and how tall that is. At a glance that's your last words, the newest answer, and an error after it.
+  let isOpen = false, low = true;      // low: the open conversation is at its end, and stays there when something is added
+  const layout = () => {
+    const f = $('feed'), all = [...f.children], you = all.findLastIndex((e) => e.matches('.you')), say = all.findLastIndex((e) => e.matches('.reply')), from = you < 0 ? say : you;
+    f.classList.toggle('on', all.length > 0);
+    all.forEach((e, i) => { e.classList.toggle('past', i < from); e.classList.toggle('mid', i > from && i < say); });
+    for (const e of all) if (!e.matches('.err') && e.offsetWidth && e.size !== `${e.offsetWidth} ${e.offsetHeight}`) { e.size = `${e.offsetWidth} ${e.offsetHeight}`; rope(e, .72); }
+    f.classList.remove('cut'); f.classList.toggle('cut', f.scrollHeight > f.clientHeight + 1);
+    if (!isOpen) f.scrollTop = 0; else if (low) f.scrollTop = f.scrollHeight;
+  };
+  const resize = () => requestAnimationFrame(() => { layout(); post({ h: $('card').offsetHeight }); });
+  // The open conversation becomes the glance again, and the bar's window goes along with it.
+  let shrinking = [];
+  const settle = () => { shrinking.forEach((a) => a.cancel()); shrinking = []; };
+  const shrink = () => {
+    const c = $('card'), from = c.offsetHeight; ui.glance(); layout(); const to = c.offsetHeight;
+    if (from <= to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const how = { duration: 280, easing: 'cubic-bezier(.3,0,.2,1)' }, mine = shrinking = [c.animate([{ height: `${from - 2}px` }, { height: `${to - 2}px` }], how), $('feed').animate([{ opacity: 0 }, { opacity: 1 }], how)];      // 2: its border
+    const step = () => { if (shrinking !== mine) return; post({ h: c.offsetHeight }); requestAnimationFrame(step); }; step();
+    setTimeout(() => { if (shrinking === mine) { settle(); resize(); } }, 300);
+  };
   // The top line when you're not talking: a dot colour and what is happening.
   const say = (dot, txt) => { $('dot').setAttribute('class', dot); $('t').placeholder = txt; };
-  // Add a line to the conversation. `now` marks what the minimal view shows: your last words and the newest reply.
-  const add = (cls, txt, html) => {
-    const d = document.createElement('div'); d.className = cls;
-    if (html) d.innerHTML = md(txt); else d.textContent = txt;
-    const old = cls === 'you' ? '.now' : '.now:not(.you)';
-    if (cls !== 'step') { $('feed').querySelectorAll(old).forEach((e) => e.classList.remove('now')); d.classList.add('now'); }
-    $('feed').classList.add('on'); $('feed').appendChild(d);
+  // Add to the conversation. `still`: it was there already, so its rope isn't thrown.
+  const add = (cls, txt, still) => {
+    const d = document.createElement('div'); d.className = cls + (still ? '' : ' thrown');
+    if (cls === 'reply') { d.innerHTML = md(txt); speaker(d, txt, again); } else d.appendChild(document.createElement('span')).textContent = txt;
+    $('feed').appendChild(d); return d;
   };
+  // Hear a reply again: the app says it, and calls ui.again(false) when it's over.
+  let saying = null;
+  const again = (reply, text) => { const stop = saying === reply; ui.again(false); if (!stop) { saying = reply; speaking(reply, true); } clearTimeout(restTimer); post({ again: stop ? '' : text }); };
+  // Your words, or its newest answer, until they're in the agent's log (sync.js).
+  let of = null, mine = null, answer = null;
+  const say1 = (text) => { answer?.remove(); answer = mark(add('reply', text), 'say', text, true); };      // a later one takes its place
 
   // Going quiet: after `ms` ask the app to put the bar away. It may say "not yet" (mouse on it, still talking),
   // by calling ui.rest again. Anything new cancels the wait.
   const READ_MS = (txt) => Math.min(30000, Math.max(8000, txt.split(/\s+/).length * 300));   // time to read a reply
-  let restTimer = null, lastReply = '', thinking = false, typed = '';
+  let restTimer = null, lastReply = '', typed = '';
   const wake = () => { clearTimeout(restTimer); $('card').classList.remove('away'); };
-  const rest = (ms) => { clearTimeout(restTimer); restTimer = setTimeout(() => post({ rest: true, focused: document.hasFocus() }), ms); };
-  const ready = () => { wake(); typed = $('t').value.trim(); thinking = false; $('t').readOnly = false; say('', 'One moment…'); $('t').focus(); resize(); };
-  const closed = () => { $('t').value = ''; $('t').readOnly = true; };
+  const rest = (ms) => { wake(); restTimer = setTimeout(() => post({ rest: true, focused: document.hasFocus() }), ms); };
+  const editable = (on) => { $('t').readOnly = !on; post({ editable: on }); };      // only then a click on it may take the keyboard
+  const ready = () => { wake(); typed = $('t').value.trim(); editable(true); say('', 'One moment…'); $('t').focus(); resize(); };
+  const closed = () => { $('t').value = ''; editable(false); };
 
   window.ui = {   // called by Talk.swift
     rest,
     hint(s) { HINT = s; },
     away() { $('card').classList.add('away'); },
-    who(m) { $('who').textContent = m.name; },
-    compact(m) { $('feed').classList.toggle('compact', m.on); resize(); },
-    reset() { $('feed').innerHTML = ''; $('feed').classList.remove('on'); $('t').value = ''; ready(); },
+    who(m) { $('who').textContent = m.name; $('who').setAttribute('aria-label', `Talking to ${m.name}. Switch agent`); post({ name: $('who').offsetWidth }); },
+    // Where the mouse is: {bar, lasso, x}.
+    over(m) { for (const [k, on] of [['over', m.bar], ['onlasso', m.lasso], ['onx', m.x]]) document.body.classList.toggle(k, on); },
+    glance() { settle(); isOpen = false; document.body.classList.remove('open'); resize(); },
+    shrink() { shrink(); rest(8000); },      // left alone for a while
+    reset() { of = answer = null; $('feed').innerHTML = ''; $('t').value = ''; ready(); },
     listen() { if ($('t').readOnly) $('t').value = ''; ready(); },   // keep words not sent yet: new ones go after them
     words(w) {        // what you have said so far, after anything you had typed
       const t = $('t'); t.value = [typed, w].filter(Boolean).join(' '); t.scrollLeft = t.scrollWidth;
     },
     type() { say('', 'Type a message, then Enter'); },
     live() { $('t').placeholder = 'Listening…'; },
-    idle() { closed(); say('idle', "Didn't catch that"); rest(2500); },
-    you(m) { wake(); lastReply = ''; closed(); add('you', m.text); say('sent', 'Sending…'); resize(); },
-    news(m) { wake(); closed(); lastReply = m.text; add('reply', m.text, true); resize(); },   // said by the agent on its own
+    idle(m) { closed(); say('idle', m?.stopped ? HINT : "Didn't catch that"); rest(2500); },
+    you(m) { wake(); lastReply = ''; closed(); of ??= m.of; answer = null; mine = mark(add('you', m.text), 'you', m.text, true); say('sent', 'Sending…'); resize(); },
+    news(m) { wake(); closed(); lastReply = m.text; resize(); },   // said by the agent on its own; `chat` has shown it
+    // The conversation in the agent's log, with what you said on your phone. `of`: its terminal and which chat.
+    chat(m) {
+      if (of && !m.of.startsWith(of)) { $('feed').innerHTML = ''; low = true; resize(); } of = m.of; answer = null; const first = !$('feed').childElementCount;
+      if (!sync($('feed'), m.items, (i) => add(i.kind === 'say' ? 'reply' : 'you', i.text, first))) return;
+      const t = $('feed').lastElementChild.textContent; if ($('t').readOnly && restTimer) rest(READ_MS(t)); resize();
+    },
+    again() { if (saying) speaking(saying, false); saying = null; },
     speaking() { wake(); say('talk', 'Speaking…'); },
     spoken() { say('idle', HINT); rest(8000); },
     value() { return $('t').value; },
@@ -109,37 +160,40 @@
       // While you're already talking again, the top line is yours: only the conversation below updates.
       const now = (dot, txt) => { if ($('t').readOnly) say(dot, txt); };
       switch (e.ev) {
-        case 'sent': now('sent', 'Sent'); break;
+        case 'sent': mine = null; now('sent', 'Sent'); break;
         case 'interrupted': now('sent', 'Interrupted, sending'); break;
         case 'queued': now('sent', 'Sent, up next after the current task'); break;
-        case 'thinking': now('work', 'Thinking…'); if (!thinking) add('step', 'Thinking…'); thinking = true; break;
-        case 'tool': thinking = false; now('work', e.text.replace(/^\w+: /, '')); add('step', e.text); break;
-        case 'text': thinking = false; now('work', 'Replying…'); lastReply = e.text; add('reply', e.text, true); break;
+        case 'thinking': now('work', 'Thinking…'); break;
+        case 'tool': now('work', e.text.replace(/^\w+: /, '')); break;
+        case 'text': now('work', 'Replying…'); lastReply = e.text; say1(e.text); break;
         case 'done': now('idle', HINT); if ($('t').readOnly) rest(READ_MS(lastReply)); break;
-        case 'error': now('idle', 'Something went wrong'); add('step err now', e.text); if ($('t').readOnly) rest(12000); break;
+        case 'error': if (mine) delete mine.k; now('idle', 'Something went wrong');      // it never left: not in the log
+          add('err', e.text); if ($('t').readOnly) rest(12000); break;
       }
       resize();
     },
   };
 
-  // Drag the bar by its top line (your words stay selectable while you type). The app moves it and saves the spot.
-  let drag = null;
-  $('row').addEventListener('mousedown', (e) => {
-    if (e.target === $('t') && !$('t').readOnly) return;
-    e.preventDefault(); drag = { x: e.screenX, y: e.screenY };
+  // Pressing and moving drags the bar from anywhere (Bar.swift), but not from a speaker, or from your words while you type.
+  window.addEventListener('mousedown', (e) => {
+    if (e.target.closest?.('.again') || (e.target === $('t') && !$('t').readOnly && document.hasFocus())) return post({ still: true });
+    e.preventDefault();
   });
-  window.addEventListener('mousemove', (e) => {
-    if (!drag) return;
-    const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
-    if (dx || dy) { post({ drag: { dx, dy } }); drag = { x: e.screenX, y: e.screenY }; }
+  $('who').addEventListener('click', () => { const r = $('who').getBoundingClientRect(); post({ agents: true, right: r.right, bottom: r.bottom - 8 }); });
+  // A click on the conversation opens it. Not one that stops a replay.
+  $('feed').addEventListener('click', (e) => {
+    if (isOpen || e.target.closest('.again')) return;
+    settle(); isOpen = low = true; document.body.classList.add('open'); wake(); post({ opened: true }); resize();
   });
-  window.addEventListener('mouseup', () => { if (drag) { drag = null; post({ dragEnd: true }); } });
+  $('feed').addEventListener('scroll', () => { const f = $('feed'); if (isOpen) low = f.scrollHeight - f.scrollTop - f.clientHeight < 24; });
   // Two-finger swipe, any direction: the bar follows your fingers. Past SWIPE_OUT px, or on a quick flick, it flies off
-  // that way at the speed of your swipe, fading, and closes. A short, slow swipe springs back. Up/down over a reply long enough to scroll still scrolls it.
+  // that way at the speed of your swipe, fading, and closes. A short, slow swipe springs back.
+  // An open conversation only scrolls.
   const SWIPE_OUT = 120, SWIPE_START = 6, FLICK = 0.9, FLICK_MIN = 30;   // px, px, px per ms, px
-  let sw = null;   // { x, y, mode: undefined | 'swipe' | 'scroll' | 'gone' }, one per gesture
+  let sw = null;   // { x, y, mode: undefined | 'swipe' | 'gone' }, one per gesture
   const swipeEnd = () => { if (sw.mode === 'swipe') post({ swipe: 'back' }); sw = null; };
   window.addEventListener('wheel', (e) => {
+    if (isOpen) { if (!$('feed').contains(e.target)) e.preventDefault(); return; }
     sw ??= { x: 0, y: 0 };
     clearTimeout(sw.quiet); sw.quiet = setTimeout(swipeEnd, 140);   // no more movement: the gesture is over
     const dir = e.webkitDirectionInvertedFromDevice === false ? 1 : -1;   // follow the fingers with either scroll setting
@@ -148,12 +202,8 @@
     const t = performance.now();
     sw.trail = [...(sw.trail ?? [{ t: t - 16, x: 0, y: 0 }]), { t, x: sw.x, y: sw.y }].filter((p, i, all) => t - p.t < 60 || i >= all.length - 2);
     const p0 = sw.trail[0], dt = Math.max(8, t - p0.t), vx = (sw.x - p0.x) / dt, vy = (sw.y - p0.y) / dt, speed = Math.hypot(vx, vy);
-    const far = Math.hypot(sw.x, sw.y), f = $('feed');
-    if (!sw.mode && far > SWIPE_START) {
-      const scrolls = f.contains(e.target) && f.scrollHeight > f.clientHeight + 1;
-      sw.mode = scrolls && Math.abs(sw.y) > Math.abs(sw.x) ? 'scroll' : 'swipe';
-    }
-    if (sw.mode === 'scroll') return;
+    const far = Math.hypot(sw.x, sw.y);
+    if (far > SWIPE_START) sw.mode ??= 'swipe';
     e.preventDefault();
     if (sw.mode !== 'swipe') return;
     const outward = vx * sw.x + vy * sw.y > 0;   // still moving away from its spot, not being pulled back
@@ -162,9 +212,8 @@
   }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !$('t').readOnly && $('t').value.trim()) { e.preventDefault(); post({ submit: $('t').value.trim() }); }
-    if (e.key === 'Escape') { e.preventDefault(); post({ close: true }); }
+    if (e.key === 'Escape') { e.preventDefault(); post({ escape: true }); }
   });
-  $('feed').classList.toggle('compact', !!INIT.compact);
   resize();
 </script>
 </body></html>

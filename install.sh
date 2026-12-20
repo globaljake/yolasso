@@ -11,6 +11,7 @@ command -v hc >/dev/null || command -v rex >/dev/null || { echo "Neither Herdr n
 systemctl --user show-environment >/dev/null 2>&1 || { echo "Yo Lasso needs systemd, to keep its phone page running, and it isn't available to $(whoami) here."; exit 1; }
 
 ./fetch.sh
+.build/voice/ptts --help >/dev/null 2>&1 || { echo "The voice can't run here. It needs glibc 2.35 or later (Ubuntu 22.04, Debian 12) and, on Intel or AMD, a processor with AVX2."; exit 1; }
 app=~/.local/share/yolasso new=~/.local/share/yolasso.new
 rm -rf $new; mkdir -p $new ~/.local/bin
 cp -R helpers server $new/; cp -R .build/voice $new/helpers/voice

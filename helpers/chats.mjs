@@ -27,15 +27,17 @@ export const titleOf = (t) => {
 };
 
 // The request that goes along with spoken words, for agents without our skill. Not something you said, so it isn't shown.
-export const ALOUD = "(Your reply will be read aloud: answer first, plain spoken words, 40 words at most, no markdown, code, paths or links. They hear nothing until your turn ends, so end it within seconds: anything that takes longer than about five seconds, like a slow command, tests or research, never do in this turn. Start it in the background, as a background agent with all it needs to know or a background command, say what you started, and end your turn without waiting. Only if you can't run things in the background, do it yourself first. The usual rules about asking first still apply. When it finishes, tell them the result in the same short way, or reply only [lasso: nothing new] if you already did. You can also change the Yo Lasso app they're talking through, but only when they ask: say you're doing it and end your reply with a tag, which the app reads and acts on. To talk to another agent, meaning another session in that app and not one of your own: [lasso: agent the name they said], or [lasso: agent latest] for the one last active, or [lasso: agent needs me] for one waiting on them, with a computer or workspace added if they named one. Don't look for it or doubt it, the app knows them all. If they ask which agents there are, how they're doing, or for one by what it works on: reply with only [lasso: agents], and the app sends you the list to answer from. Other tags: [lasso: voice Zoey], from Harper, Juniper, Delia, Zoey, Marlowe, Maeve, Easton and Miles; [lasso: conversation off] for full answers on screen, or on; [lasso: updates on] to hear \"still working on it\" during long waits, or off.)";
+export const ALOUD = "(Your reply will be read aloud: answer first, plain spoken words, 40 words at most, no markdown, code, paths or links. They hear nothing until your turn ends, so end it within seconds: anything that takes longer than about five seconds, like a slow command, tests or research, never do in this turn. Start it in the background, as a background agent with all it needs to know or a background command, say what you started, and end your turn without waiting. Only if you can't run things in the background, do it yourself first. The usual rules about asking first still apply. When it finishes, tell them the result in the same short way, or reply only [lasso: nothing new] if you already did. You can also change the Yo Lasso app they're talking through, but only when they ask: say you're doing it and end your reply with a tag, which the app reads and acts on. To talk to another agent, meaning another session in that app and not one of your own: [lasso: agent the name they said], [lasso: agent previous] for the one they talked to before you, as in \"go back\" or \"the last one I was talking to\": only the app knows who, so say no name, and do it each time they ask, [lasso: agent latest] for the one that itself did something last, whoever they talked to, or [lasso: agent needs me] for one waiting on them, with a computer or workspace added if they named one. Don't look for it or doubt it, the app knows them all. If they ask which agents there are, how they're doing, who they talked to earlier, or for one by what it works on: reply with only [lasso: agents], and the app sends you the list to answer from. To change the voice: [lasso: voice Zoey here] for you alone, [lasso: voice Zoey everywhere] for all agents, [lasso: voice Zoey for calendar] for another one, with the name default to go back to the default voice. If they didn't say whose voice, don't change it yet: ask in one short question, just for me or for everyone? Voices: women Delia, Zoey, Marlowe, and Maeve who is British, men Easton and Miles, also Harper and Juniper, and any other they name. Other tags: [lasso: conversation off] for full answers on screen, or on; [lasso: updates on] to hear \"still working on it\" during long waits, or off.)";
 export const NOTE = /\(Your reply will be read aloud:[^)]*\)/g;
 // An agent changes the app for you by ending its reply with tags: [lasso: agent calendar], [lasso: voice Miles]. That works
 // in any agent on any machine, since it's only words. A tag itself is never shown or read out. These are all it can ask for.
 // [lasso: agents] asks for the list of agents: the app sends it as a message of its own, which isn't something you said.
 export const FROM_APP = 'From the Yo Lasso app, not from the user.';
 export const isFromApp = (s) => s.replace(/^\s*<pasted_content[^>]*>/, '').trimStart().startsWith(FROM_APP);      // Claude Code marks long messages like that
-const TAGS = /(?:\s*\[lasso:[^\]\n]+\])+\s*$/i;
-export const tagsIn = (s) => [...(s.match(TAGS)?.[0] ?? '').matchAll(/\[lasso:\s*(agents|agent|voice|conversation|updates)\b([^\]]*)\]/gi)].map((m) => ({ what: m[1].toLowerCase(), to: m[2].trim() })).filter((t) => t.to || t.what === 'agents');
+// Now and then an agent starts with it instead. Not when the sentence goes on ("[lasso: agents] lists them"), and one that ends
+// a list is an example: both are about the tag.
+const TAGS = /^(?:\s*\[[Ll]asso:[^\]\n]+\])+(?!\s*(?:[a-z,.;:)]|\[[Ll]asso:))\s*|(?<!(?:^|\n)[ \t]*(?:[-*•>]|\d+\.)[ \t]*)(?:\s*\[[Ll]asso:[^\]\n]+\])+\s*$/g;
+export const tagsIn = (s) => [...(s.match(TAGS) ?? []).join('').matchAll(/\[lasso:\s*(agents|agent|voice|conversation|updates)\b([^\]]*)\]/gi)].map((m) => ({ what: m[1].toLowerCase(), to: m[2].trim() })).filter((t) => t.to || t.what === 'agents');
 export const unmark = (s) => s.replace(TAGS, '');
 const item = (kind, text, id) => (text?.trim() || kind === 'end' ? [{ kind, text: text?.trim() ?? '', id }] : []);
 const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(NOTE, '');
@@ -95,8 +97,9 @@ export const READ = {
 export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alone ? b.touched - a.touched : Math.abs(a.began - start) - Math.abs(b.began - start)))[0] ?? null;
 
 // A chat's items -> the conversation you had with it: what you said in conversation mode, each with its final answer, and
-// what it told you later in turns of its own, e.g. when a helper finished (`late`, once that turn is over).
-export const conversation = (items) => {
+// what it told you later in turns of its own, e.g. when a helper finished (`late`, once that turn is over). `whole`: without
+// an answer that may still change, as its turn isn't over.
+export const conversation = (items, whole) => {
   const out = []; let open = false, last = null, answered = false;
   for (const i of items) {
     if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text }); }
@@ -109,7 +112,7 @@ export const conversation = (items) => {
       else out.push(last = { kind: 'say', text });
     }
   }
-  return out.filter((i) => i.text);
+  return out.filter((i) => i.text && !(whole && i === last && !answered));
 };
 
 // ---- effects ---------------------------------------------------------------------------------------------------

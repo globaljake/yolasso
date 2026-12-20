@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import ServiceManagement
 
 // Settings live in this app's own defaults.
 enum Settings {
@@ -6,7 +8,6 @@ enum Settings {
   private static func value(_ key: String) -> Any? { store.object(forKey: key) }
 
   static var speak: Bool { get { value("speak") as? Bool ?? true } set { store.set(newValue, forKey: "speak") } }
-  static var compact: Bool { get { value("compact") as? Bool ?? true } set { store.set(newValue, forKey: "compact") } }
   // In a file the phone page's server shares, so the voice is the same everywhere.
   static var voice: String {
     get { (try? String(contentsOfFile: Paths.data + "/voice", encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 } ?? "Harper" }
@@ -31,6 +32,32 @@ enum Settings {
   }
   static var step: String? { get { value("step") as? String } set { store.set(newValue, forKey: "step") } }      // where you were in setup, if you left it
   static var ready: Bool { get { value("ready") as? Bool ?? false } set { store.set(newValue, forKey: "ready") } }   // the setup window has been finished
+}
+
+// What macOS has to allow.
+enum Permission {
+  case mic, keys
+  var ok: Bool { self == .mic ? AVCaptureDevice.authorizationStatus(for: .audio) == .authorized : AXIsProcessTrusted() }
+  // Asks, or opens the right place in System Settings when macOS won't ask again.
+  func ask() {
+    if self == .mic, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { return AVCaptureDevice.requestAccess(for: .audio) { _ in } }
+    if self == .keys { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+    openSettings()
+  }
+  func openSettings() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(self == .mic ? "Privacy_Microphone" : "Privacy_Accessibility")")!) }
+}
+
+// Opening at login, as macOS has it: you can also change it in System Settings.
+enum Login {
+  enum State { case off, on, waiting; var on: Bool { self != .off } }      // waiting: for your OK in System Settings
+  static var state: State { switch SMAppService.mainApp.status { case .enabled: .on; case .requiresApproval: .waiting; default: .off } }
+  static func set(_ on: Bool) {
+    do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; Settings.store.set(true, forKey: "loginAsked"); log("opens at login: \(on)") }
+    catch { log("open at login: \(error.localizedDescription)") }
+  }
+  // On by default, once: if you turn it off, it stays off.
+  static func first() { if !Settings.store.bool(forKey: "loginAsked") { set(true) } }
+  static func openSettings() { SMAppService.openSystemSettingsLoginItems() }
 }
 
 enum Paths {

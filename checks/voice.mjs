@@ -13,4 +13,5 @@ const cases = {
 let bad = 0;
 for (const [i, want] of Object.entries(cases)) { const got = spoken(i); if (got !== want) { bad++; console.log(`FAIL ${JSON.stringify(i)}\n  got  ${got}\n  want ${want}`); } }
 const long = spoken('This is one sentence of ten words in all, friend. '.repeat(12)); if (!/more on screen\.$/.test(long) || long.split(' ').length > 40) { bad++; console.log('FAIL long:', long); }
+for (const pages of ['a '.repeat(5000), 'one, two and '.repeat(3000) + 'done. Ok.']) { const n = spoken(pages).split(' ').length; if (n > 80) { bad++; console.log('FAIL endless sentence:', n, 'words'); } }
 console.log(bad ? `${bad} failed` : 'ok', inWords(1000212));

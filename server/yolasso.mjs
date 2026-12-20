@@ -6,14 +6,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import qrcode from './qrcode.mjs';
-import { VOICES } from '../helpers/voice.mjs';
+import { names } from '../helpers/voice.mjs';
 
 const HELP = `Yo Lasso: talk to the agents you run in Herdr or Rex, from your phone.
 
   yolasso setup          set everything up, or finish setting up
   yolasso qr             show the code to scan with your phone
   yolasso status         what's running
-  yolasso voice [name]   the voices, or pick one
+  yolasso voice [name]   the voices, or pick the default one
   yolasso reset          make a new code; phones with the old one are signed out
   yolasso uninstall      remove Yo Lasso from this computer`;
 
@@ -123,11 +123,12 @@ const commands = {
     const { ours: at } = served();
     console.log(`Phone page   ${(await answers()) ? 'running' : 'not running'}\nAddress      ${at ? link(at, '…') : 'none yet'}\nVoice        ${read(VOICE) || 'Harper'}`);
   },
-  voice(name) {
-    const v = VOICES.find((x) => x.toLowerCase() === name?.toLowerCase());
+  voice(...words) {
+    const VOICES = names(), name = words.join(' ');
+    const v = VOICES.find((x) => x.toLowerCase() === name.toLowerCase());
     if (name && !v) stop(`No voice called ${name}. There are: ${VOICES.join(', ')}`);
     if (v) fs.writeFileSync(VOICE, v);
-    console.log(v ? `✓ ${v} reads your replies now` : VOICES.map((x) => `${x === (read(VOICE) || 'Harper') ? '●' : ' '} ${x}`).join('\n'));
+    console.log(v ? `✓ ${v} reads your replies now, except for agents with a voice of their own` : VOICES.map((x) => `${x === (read(VOICE) || 'Harper') ? '●' : ' '} ${x}`).join('\n'));
   },
   async reset() { fs.rmSync(KEY, { force: true }); await page(); show(); },
   uninstall() {
@@ -139,6 +140,6 @@ const commands = {
   },
 };
 if (import.meta.main) {
-  const [name, arg] = process.argv.slice(2), run = Object.hasOwn(commands, name ?? '') ? commands[name] : null;
-  if (run) await run(arg); else console.log(HELP);
+  const [name, ...args] = process.argv.slice(2), run = Object.hasOwn(commands, name ?? '') ? commands[name] : null;
+  if (run) await run(...args); else console.log(HELP);
 }

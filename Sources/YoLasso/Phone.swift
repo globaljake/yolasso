@@ -7,6 +7,18 @@ import CoreImage.CIFilterBuiltins
 @MainActor final class Phone {
   enum State: Equatable { case noTailscale, signedOut, off, working, approve(String), on(String), failed(String) }
   static let port = 8791
+  // For the pages that show it: setup and Settings.
+  static func json(_ s: State, qr: Bool) -> [String: Any] {
+    switch s {
+    case .noTailscale: ["at": "get"]
+    case .signedOut: ["at": "signin"]
+    case .off: ["at": "off"]
+    case .working: ["at": "working"]
+    case .approve: ["at": "approve"]
+    case .failed(let why): ["at": "failed", "why": why]
+    case .on(let link): ["at": "on", "qr": qr ? png(link) ?? "" : ""]
+    }
+  }
   private(set) var state: State = .off { didSet { if state != oldValue { changed() } } }
   var changed: () -> Void = {}
   var link: String? { if case .on(let l) = state { l } else { nil } }
@@ -32,7 +44,7 @@ import CoreImage.CIFilterBuiltins
   }
   func stop() { gen += 1; server?.stop(); server = nil; opening?.stop(); opening = nil; awake?.stop(); awake = nil }
   // A new key: every phone that has the old link is out.
-  func reset() { stop(); try? FileManager.default.removeItem(atPath: key); start() }
+  func reset() { stop(); try? FileManager.default.removeItem(atPath: key); state = .working; connecting = Date() + 15; start() }
 
   // While plugged in, with the lid open: macOS always sleeps a closed laptop that has no screen attached.
   func keepAwake() {
@@ -110,15 +122,14 @@ import CoreImage.CIFilterBuiltins
 
   // ---- the code to scan ----
 
-  func picture() -> NSImage? {
-    guard let link else { return nil }
+  static func picture(_ link: String) -> NSImage? {
     let f = CIFilter.qrCodeGenerator(); f.message = Data(link.utf8); f.correctionLevel = "M"
     guard let qr = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)) else { return nil }
-    let edge = qr.extent.insetBy(dx: -36, dy: -36)     // white edge, so it also scans on a dark menu
+    let edge = qr.extent.insetBy(dx: -36, dy: -36)     // white edge, so it also scans in dark mode
     let i = NSImage(size: NSSize(width: 220, height: 220)), r = NSCIImageRep(ciImage: qr.composited(over: CIImage(color: .white).cropped(to: edge)))
     r.size = i.size; i.addRepresentation(r); return i
   }
-  func png() -> String? {
-    picture()?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }.map { "data:image/png;base64," + $0.base64EncodedString() }
+  static func png(_ link: String) -> String? {
+    picture(link)?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }.map { "data:image/png;base64," + $0.base64EncodedString() }
   }
 }

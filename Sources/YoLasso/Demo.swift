@@ -34,7 +34,7 @@ import AppKit
   let base: [String: Any] = ["still": true, "voice": "Harper", "speak": true, "phone": ["at": "off"], "found": true, "mic": "ask", "keys": false, "agents": agents, "target": "t2", "model": ["state": "loading", "percent": 41, "text": "Getting the speech model: 300 of 731 MB"], "key": ["name": "Right Option", "symbol": "⌥", "note": ""]]
   let shots: [(String, String, [String: Any])] = [
     ("1-welcome", "welcome", [:]), ("1-no-herdr", "welcome", ["found": false]), ("2-allow", "allow", ["mic": "yes", "keysAsked": true]), ("3-key", "key", [:]),
-    ("3-pressed", "key", ["held": true]), ("3-capture", "key", ["capturing": true]), ("4-try", "try", [:]), ("4-heard", "try", ["heard": "Howdy, can you hear me?", "model": ["state": "ready"]]),
+    ("3-pressed", "key", ["held": true]), ("3-capture", "key", ["capturing": true]), ("3-wrong", "key", ["capturing": true, "wrong": true, "says": "That won’t work. Press one of these, on its own: \(KeyPick.keys)."]), ("4-try", "try", [:]), ("4-heard", "try", ["heard": "Howdy, can you hear me?", "model": ["state": "ready"]]),
     ("5-voice", "voice", [:]),
     ("6-agent", "agent", [:]), ("6-none", "agent", ["agents": [[String: Any]]()]),
     ("7-get", "phone", ["phone": ["at": "get"]]), ("7-connect", "phone", ["phone": ["at": "off"]]), ("7-allow", "phone", ["phone": ["at": "approve"]]), ("7-scan", "phone", ["phone": ["at": "on", "qr": ""]]),

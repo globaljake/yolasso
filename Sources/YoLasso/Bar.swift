@@ -1,7 +1,48 @@
 import AppKit
 import WebKit
 
-private final class Panel: NSPanel { override var canBecomeKey: Bool { true } }
+// The bar moves with the mouse from wherever you press on it, also in another app: here and not in the page, so it's never
+// behind. A press that ends where it began is a click, and goes on to what's there. Neither takes the keyboard.
+private final class Panel: NSPanel {
+  static let still = 3.0      // px: less is a click
+  var mouse = { NSEvent.mouseLocation }, grabs: (NSPoint) -> Bool = { _ in false }, dropped: (NSPoint, Bool) -> Void = { _, _ in }
+  var grab: (from: CGPoint, corner: CGPoint, moved: Bool)?, allowed = false      // corner: the window's top left one
+  override var canBecomeKey: Bool { allowed }
+  override func sendEvent(_ e: NSEvent) {
+    switch e.type {
+    case .leftMouseDown: allowed = isKeyWindow; grab = grabs(e.locationInWindow) ? (mouse(), .init(x: frame.minX, y: frame.maxY), false) : nil
+    case .rightMouseDown: allowed = isKeyWindow
+    case .leftMouseDragged:
+      guard let g = grab else { break }
+      let m = mouse(), d = CGPoint(x: m.x - g.from.x, y: m.y - g.from.y)
+      if hypot(d.x, d.y) > Panel.still { grab?.moved = true }
+      return setFrameTopLeftPoint(.init(x: g.corner.x + d.x, y: g.corner.y + d.y))
+    case .leftMouseUp:
+      guard let g = grab else { break }
+      grab = nil
+      // After a drag the button comes up somewhere else, so nothing is clicked.
+      let up = g.moved ? NSEvent.mouseEvent(with: .leftMouseUp, location: .init(x: -999, y: -999), modifierFlags: [], timestamp: e.timestamp, windowNumber: windowNumber, context: nil, eventNumber: e.eventNumber, clickCount: 0, pressure: 0) : e
+      super.sendEvent(up ?? e); return dropped(e.locationInWindow, g.moved)
+    case .scrollWheel where grab != nil: return      // a finger that slips while you drag isn't a swipe
+    default: break
+    }
+    super.sendEvent(e)
+  }
+}
+// The lasso and the x, which the page only draws. A view of its own has a tooltip and a name for VoiceOver in any app, and a
+// click on it doesn't take the keyboard.
+private final class Spot: NSView {
+  var click: () -> Void = {}
+  var name = "" { didSet { toolTip = name; setAccessibilityLabel(name) } }
+  convenience init(_ frame: NSRect, _ name: String, _ click: @escaping () -> Void) {
+    self.init(frame: frame); self.click = click; defer { self.name = name }
+    setAccessibilityElement(true); setAccessibilityRole(.button)
+  }
+  override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+  override func mouseDown(with _: NSEvent) {}
+  override func mouseUp(with e: NSEvent) { if e.clickCount < 2, bounds.contains(convert(e.locationInWindow, from: nil)) { click() } }      // a double click is one click
+  override func accessibilityPerformPress() -> Bool { click(); return true }
+}
 private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true } }
 
 // The floating bar: one window, made once and kept hidden, showing Resources/bar.html. It never takes the keyboard from
@@ -10,11 +51,14 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
   var message: ([String: Any]) -> Void = { _ in }, swipedAway: () -> Void = {}
   private(set) var visible = false
   var hasKeyboard: Bool { panel.isKeyWindow }
-  private let panel: NSPanel, page: WKWebView
+  private let panel: Panel, page: WKWebView
   private var height = 46.0, swipe: Swipe?
 
   private let width = 460.0, margin = 12.0
   private let pad = 24.0      // clear space around the card for its shadow (same number in bar.html)
+  private var lasso: Spot!, x: Spot!, editable = false, nameWidth = 0.0
+  var mouse: () -> CGPoint { get { panel.mouse } set { panel.mouse = newValue } }
+  private(set) var opened = false      // you clicked the conversation: it stays until you click the x, or leave it alone (Talk.swift)
 
   override init() {
     panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -28,9 +72,25 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
     panel.hidesOnDeactivate = false; panel.becomesKeyOnlyIfNeeded = true; panel.isReleasedWhenClosed = false
     panel.level = .popUpMenu
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-    let first = ["compact": Settings.compact, "hint": "Hold \(Settings.key.title) to talk"] as [String: Any]
+    panel.allowsToolTipsWhenApplicationIsInactive = true
+    panel.grabs = { [weak self] p in self.map { $0.swipe == nil && $0.card.contains(p) && ($0.x.isHidden || !$0.x.convert($0.x.bounds, to: nil).contains(p)) } ?? false }
+    panel.dropped = { [weak self] p, moved in
+      guard let self else { return }
+      if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) } else { place() }
+      // A click on words you can edit: then you want to type.
+      if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - 44, p.x > card.minX + 51, p.x < card.maxX - nameWidth { takeKeyboard() }
+    }
+    let first = ["hint": "Hold \(Settings.key.title) to talk"] as [String: Any]
     let html = (try? String(contentsOf: Bundle.main.url(forResource: "bar", withExtension: "html")!, encoding: .utf8)) ?? ""
-    page.loadHTMLString(html.replacingOccurrences(of: "__INIT__", with: Bar.json(first)), baseURL: nil)
+    let sync = (try? String(contentsOfFile: Paths.helper("sync.js"), encoding: .utf8)) ?? ""
+    page.loadHTMLString(html.replacingOccurrences(of: "__SYNC__", with: sync).replacingOccurrences(of: "__INIT__", with: Bar.json(first)), baseURL: nil)
+    // Where bar.html draws them, from the top left.
+    let spot = { [page] (x: Double, y: Double, size: Double, name: String, click: @escaping () -> Void) in
+      let s = Spot(.init(x: x, y: page.isFlipped ? y : page.bounds.height - y - size, width: size, height: size), name, click)
+      s.autoresizingMask = page.isFlipped ? .maxYMargin : .minYMargin; page.addSubview(s); return s
+    }
+    lasso = spot(36, 30, 32, "Talk") { [weak self] in self?.message(["talk": true]) }
+    x = spot(15, 15, 24, "Close") { [weak self] in self?.message(["close": true]) }; x.isHidden = true
     place()
   }
 
@@ -38,8 +98,10 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
     guard let b = m.body as? [String: Any] else { return }
     func num(_ k: String, _ d: [String: Any]? = nil) -> Double { ((d ?? b)[k] as? NSNumber)?.doubleValue ?? 0 }
     if b["h"] != nil { height = num("h"); place() }
-    if let d = b["drag"] as? [String: Any] { panel.setFrameOrigin(.init(x: panel.frame.minX + num("dx", d), y: panel.frame.minY - num("dy", d))) }
-    if b["dragEnd"] != nil { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) }
+    if let on = b["editable"] as? Bool { editable = on }
+    if b["name"] != nil { nameWidth = num("name") }
+    if b["still"] != nil, panel.grab?.moved == false { panel.grab = nil; place() }      // pressed on something that doesn't drag
+    if b["opened"] != nil { opened = true; x.isHidden = false }
     switch b["swipe"] as? String {
     case "move": moveSwipe(.init(x: num("x"), y: num("y")))
     case "out": endSwipe(out: .init(x: num("vx"), y: num("vy")))
@@ -64,15 +126,54 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
   private func place() {
     guard swipe == nil, let screen = NSScreen.screens.first else { return }   // mid-swipe it is off its spot; it lands at the new size
     let h = min(max(44, height), 620), v = screen.visibleFrame
-    let p = Settings.pos ?? CGPoint(x: v.maxX - width - margin, y: top - v.maxY + margin)
-    panel.setFrame(.init(x: p.x - pad, y: top - p.y - h - pad, width: width + 2 * pad, height: h + 2 * pad), display: true)
+    if panel.grab != nil { return panel.setFrame(.init(x: panel.frame.minX, y: panel.frame.maxY - h - 2 * pad, width: width + 2 * pad, height: h + 2 * pad), display: true) }      // it's in your hand
+    let p = Settings.pos.flatMap(seen) ?? CGPoint(x: v.maxX - width - margin, y: top - v.maxY + margin)
+    // Low on the screen a conversation goes up a little, instead of off the bottom.
+    var y = top - p.y - h
+    if h > 44, let s = NSScreen.screens.first(where: { $0.frame.contains(.init(x: p.x + width / 2, y: top - p.y - 1)) }) { y = max(y, min(top - p.y - 44, s.visibleFrame.minY + margin)) }
+    panel.setFrame(.init(x: p.x - pad, y: y - pad, width: width + 2 * pad, height: h + 2 * pad), display: true)
   }
-  func show() { cancelSwipe(); panel.alphaValue = 1; panel.orderFrontRegardless(); visible = true }
-  func hide() { panel.orderOut(nil); visible = false }
-  func takeKeyboard() { panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(page) }
+  // Where you put it, unless that's on a screen that's gone: enough of its top line has to be in sight to grab it. It's back there with the screen.
+  var screens = { NSScreen.screens.map(\.frame) }
+  func seen(_ p: CGPoint) -> CGPoint? {
+    let line = NSRect(x: p.x, y: top - p.y - 44, width: width, height: 44)
+    return screens().contains { let r = $0.intersection(line); return r.width >= 60 && r.height >= 20 } ? p : nil
+  }
+  func show() {
+    cancelSwipe(); place(); panel.alphaValue = 1; panel.orderFrontRegardless(); visible = true; look(mouse())
+    guard watch == nil else { return }
+    let see = { [weak self] in MainActor.assumeIsolated { if let self { self.look(self.mouse(), pressed: NSEvent.pressedMouseButtons != 0) } } }
+    let t = Timer(timeInterval: 1 / 30, repeats: true) { _ in see() }
+    RunLoop.main.add(t, forMode: .common); watch = t
+    moves = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { _ in see() }      // at once when it comes onto the bar, so a quick press isn't lost
+  }
+  func shrink() { opened = false; x.isHidden = !spots[0]; ui("shrink") }
+  func hide() { panel.orderOut(nil); visible = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") } }
+
+  // ---- where the mouse is, also while you're in another app: only then does the x show, and only on the bar do clicks count ----
+
+  private var watch: Timer?, moves: Any?, spots = [false, false, false]
+  private var card: NSRect { NSRect(origin: .zero, size: panel.frame.size).insetBy(dx: pad, dy: pad) }      // in the window
+  func look(_ mouse: CGPoint?, pressed: Bool = false) {
+    guard !pressed, swipe == nil else { return }      // in the middle of a drag or a swipe, all stays as it is
+    let p = mouse.map(panel.convertPoint(fromScreen:)), on = { (s: Spot) in p.map { s.convert(s.bounds, to: nil).contains($0) } ?? false }
+    let overX = on(x) && (spots[0] || opened), over = p.map(card.contains) == true || overX, now = [over, on(lasso) && !overX, overX]
+    // Clicks beside the bar, in its clear edge, go to what's under it.
+    let beside = !over && p.map(NSRect(origin: .zero, size: panel.frame.size).contains) == true; if panel.ignoresMouseEvents != beside { panel.ignoresMouseEvents = beside }
+    guard now != spots else { return }
+    spots = now; x.isHidden = !(over || opened); ui("over", ["bar": now[0], "lasso": now[1], "x": now[2]])
+  }
+  func listening(_ on: Bool) { lasso.name = on ? "Send" : "Talk" }
+  // A menu under a spot in the page, its right edge there. Waits until it's closed; the bar stays meanwhile.
+  private(set) var menuOpen = false
+  func open(_ m: NSMenu, right: Double, bottom: Double) {
+    menuOpen = true; defer { menuOpen = false }
+    m.popUp(positioning: nil, at: .init(x: max(0, right - m.size.width), y: page.isFlipped ? bottom : page.bounds.height - bottom), in: page)
+  }
+  func takeKeyboard() { panel.allowed = true; panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(page) }
   // Hiding the window for an instant hands the keyboard back to the app you were in.
   func giveKeyboardBack() { if panel.isKeyWindow { panel.orderOut(nil); if visible { panel.orderFrontRegardless() } } }
-  var mouseOver: Bool { panel.frame.insetBy(dx: pad, dy: pad).contains(NSEvent.mouseLocation) }
+  var mouseOver: Bool { panel.frame.insetBy(dx: pad, dy: pad).contains(mouse()) || spots[0] }
 
   // ---- two-finger swipe: the window follows the fingers, then flies off at their speed or springs back ----
 

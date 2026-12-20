@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { READ, ALOUD, NOTE, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud } from '../helpers/chats.mjs';
 import { entry, watchItems, inOrder, meant, find, listFor } from '../helpers/agents.mjs';
+import { spoken } from '../helpers/voice.mjs';
 import { computers, placeOf, shape } from '../helpers/rex.mjs';
 import { isTerminal, machineOf } from '../helpers/terminals.mjs';
 
@@ -60,6 +61,14 @@ assert.deepEqual(conversation(claude).map((i) => i.text), ['Did it work?', 'Yes,
 assert.deepEqual(conversation(claude).map((i) => !!i.late).indexOf(true), 2);
 assert.deepEqual(conversation([msg('user', 'typed'), msg('assistant', 'long'), msg('user', `Hi\n\n${ALOUD}`), msg('assistant', 'Hello.')].flatMap(READ.codex)).map((i) => i.text), ['Hi', 'Hello.']);
 
+// Hearing a reply again, from the log: the same words as the first time, without its tags.
+for (const t of ['Sure, moving you. [lasso: agent calendar] [lasso: voice Miles here]', 'One. Two.\n\n' + 'A long sentence about **the build**, which took 212 seconds. '.repeat(30)]) {
+  const [, again] = conversation([cmd('x'), says(t), end].flatMap((e) => (e.kind ? [e] : watchItems(e)))); assert.equal(spoken(again.text), spoken(unmark(t))); assert.ok(!/lasso:/.test(again.text));
+}
+// Not yet an answer that may still change; the answer to what you said before, and news from a turn that's over, do count.
+const whole = (...l) => conversation(l.flatMap((e) => (e.kind ? [e] : watchItems(e))), true).map((i) => i.text);
+assert.deepEqual(whole(cmd('One?'), says('Looking.')), ['One?']); assert.deepEqual(whole(cmd('One?'), says('1'), end, says('News so far')), ['One?', '1']); assert.deepEqual(whole(cmd('One?'), says('1'), cmd('Two?'), says('2'), end), ['One?', '1', 'Two?', '2']);
+
 // The list is in the order of the Herdr window.
 const row = (terminal, machine, space, name) => ({ terminal, machine, space, name }), pane = (...t) => [{ terminals: t.map((terminal) => ({ terminal })) }];
 const mixed = [row('b/t2', 'b', 'x', 'a'), row('t9', '', 'two', 'no pane'), row('t1', '', 'one', 'z'), row('c/t1', 'c', '', 'other'), row('b/t1', 'b', 'old name', 'z'), row('t2', '', 'two', 'a'), row('t3', '', 'one', 'b')];
@@ -69,7 +78,11 @@ assert.deepEqual(inOrder(mixed).map((a) => a.terminal), ['t3', 't1', 't2', 't9',
 
 // Moving to another agent.
 assert.deepEqual(tagsIn('Sure. [lasso: agent calendar on server] [lasso: voice Miles]'), [{ what: 'agent', to: 'calendar on server' }, { what: 'voice', to: 'Miles' }]);
+assert.deepEqual(tagsIn('[lasso: voice default here]\nBack to the default.'), [{ what: 'voice', to: 'default here' }]); assert.equal(unmark('[lasso: voice default here]\nBack to the default.'), 'Back to the default.'); assert.equal(tagsIn('[lasso: agents]').length, 1);
 assert.equal(unmark('Sure, moving you. [lasso: agent x]\n'), 'Sure, moving you.'); assert.deepEqual(tagsIn('Write [lasso: agent x] at the end.'), []); assert.deepEqual(tagsIn('No. [lasso: key F5]'), []);
+// Only written about, at the start of a sentence or in a list: shown as it is, and nothing happens.
+for (const t of ['[lasso: agents] lists your agents.', '[lasso: voice Miles] [lasso: updates on], for example.', 'The tags:\n- [lasso: agents]\n- [lasso: updates on]', 'Use `[lasso: updates on]`']) { assert.deepEqual(tagsIn(t), [], t); assert.equal(unmark(t), t); }
+assert.deepEqual(tagsIn('[lasso: voice Miles here] Sure.\n[lasso: updates on]').length, 2);
 assert.ok(isAloud(`hi\n\n${ALOUD}`)); assert.equal(`hi ${ALOUD} x`.replace(NOTE, ''), 'hi  x');
 const herd = [row('t1', '', 'main', 'trading'), row('t2', '', 'main', 'box main manager'), row('t3', '', 'main', 'site manager'), row('b/t1', 'server-1', 'main', 'notes apps'), row('b/t2', 'server-1', 'app', 'calendar'), row('b/t3', 'server-1', 'main', 'calendar'), row('b/t4', 'server-1', 'app', 'discovery cleanup')];
 for (const [want, got] of [['trading', 't1'], ['the notes app', 'b/t1'], ['Notes agent on server 1', 'b/t1'], ['calendar', 'b/t2 b/t3'], ['calendar in app', 'b/t2'], ['discovery clean up', 'b/t4'], ['discovery', 'b/t4'], ['manager', 't3'], ['box manager', 't2'], ['tradeing', 't1'], ['weather', ''], ['the agent', ''], ['main', 't2']])
@@ -80,7 +93,7 @@ const busy = [doing(herd[0], 'idle', 5, now - 60e3 * 5), doing(herd[3], 'blocked
 for (const [want, got] of [['latest', 't1'], ['the latest agent on server 1', 'b/t3'], ['most recent one', 't1'], ['needs me', 'b/t2'], ['whoever needs me in main', 'b/t1'], ['needs me on the mac', ''], ['latest on the moon', ''], ['trading', 't1']])
   assert.equal(find(busy, want).who.map((a) => a.terminal).join(), got, want);
 assert.equal(find(busy, 'needs me on the mac').none, 'Nobody needs you right now there.'); assert.equal(find([...busy, doing(herd[1], 'idle', 1, 1, 'latest')], 'latest').who[0].terminal, 't2');
-const list = listFor(busy, 't1', now); assert.match(list, /- trading \(you\) \| main, this app's computer \| idle \| 5 min ago\n- notes apps \| main, server-1 \| needs the user/);
+const list = listFor(busy, 't1', new Map([['t1', now - 60e3 * 2]]), now); assert.match(list, /- trading \(you\) \| main, this app's computer \| idle \| 5 min ago \| 2 min ago\n- notes apps \| main, server-1 \| needs the user \| .* \| not lately/);
 assert.deepEqual(tagsIn('[lasso: agents]'), [{ what: 'agents', to: '' }]);
 assert.deepEqual(conversation([cmd('Who is there?'), says('Let me look. [lasso: agents]'), end, user(`\n\n<pasted_content id="1">\n${list}\n</pasted_content>`), says('Three of them.'), end, says('And news.'), end].flatMap((e) => (e.kind ? [e] : watchItems(e)))).map((i) => i.text), ['Who is there?', 'Three of them.', 'And news.']);
 

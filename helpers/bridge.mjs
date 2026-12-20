@@ -4,7 +4,7 @@
 //   node bridge.mjs <terminal> <words> [--speak]
 //
 // Prints one JSON object per line on stdout:
-//   sent | queued | thinking | tool {text} | text {text} | switch {to: an agent} | set {what: voice | conversation | updates, to} | done | error {text}
+//   sent | queued | thinking | tool {text} | text {text} | switch {to: an agent} | set {what: conversation | updates, to} | done | error {text}
 //
 // --speak asks for an answer that sounds good read aloud.
 // If the agent is mid-task, the words wait in its queue and are answered after the current turn. Claude Code's chat is
@@ -13,11 +13,13 @@
 // Shape: small pure functions (message building, matching, transcript line -> events) and a thin effectful shell
 // (terminals, file tailing, stdout).
 import path from 'node:path';
-import { claudeIn, agents, meant, find, listFor } from './agents.mjs';
+import { claudeIn, agents, entry, meant, find, listFor } from './agents.mjs';
+import { before, remember, talked, times } from './history.mjs';
 import { placeFor } from './places.mjs';
 import { getTerminal, inRex, machineOf, send as type, sh } from './terminals.mjs';
-import { VOICES } from './voice.mjs';
-import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatsOf, readChat } from './chats.mjs';
+import { names } from './voice.mjs';
+import { catalog, wish, pick, pickAll, pickHeard, seen as settled } from './voices.mjs';
+import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat } from './chats.mjs';
 
 const MAX_MS = 15 * 60 * 1000;          // give up following a turn after this long
 const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the transcript, follow anyway
@@ -75,30 +77,49 @@ export function eventsFor(entry, seen) {
 const write = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 // Goes out in order. A reply that changes the app for you is looked at first.
 let line = Promise.resolve();
-const emit = (o) => { line = line.then(() => (o.ev === 'text' && unmark(o.text) !== o.text ? change(o.text) : write(o))).catch(() => {}); };
+const emit = (o) => { line = line.then(() => (o.ev === 'text' && unmark(o.text) !== o.text ? change(o.text).catch(() => write({ ...o, text: `${unmark(o.text).trim()} Sorry, that didn't work. Try again in a moment.`.trim() })) : write(o))).catch(() => {}); };
 const leave = (code) => line.then(() => process.exit(code)).then(() => new Promise(() => {}));      // await it: nothing after it runs
 let list = '';      // '' | 'asked' | 'sent': the agent asked which agents there are, once per message at most
+// The one agent that's meant, or what to say when there's none, or more.
+const only = (list, to) => {
+  const { who, none } = find(list, to), place = (a) => `${a.name} in ${[a.space, a.machine].filter(Boolean).join(' on ') || 'this computer'}`;
+  return who.length === 1 ? { it: who[0] } : { no: who.length ? `More than one agent fits ${to}: ${who.slice(0, 3).map(place).join(', or ')}. Which one?` : none };
+};
 async function change(text) {
-  const then = [], wrong = [], tags = tagsIn(text);
+  const then = [], wrong = [], tags = tagsIn(text), me = process.argv[2];
   if (tags.some((t) => t.what === 'agents') && list !== 'sent') { list = 'asked'; return; }
   for (const { what, to } of tags) {
-    if (what === 'agent') {
-      const { who, none } = find((await agents()).filter((a) => a.terminal !== process.argv[2]), to), place = (a) => `${a.name} in ${[a.space, a.machine].filter(Boolean).join(' on ') || 'this computer'}`;
-      if (who.length === 1) then.push({ ev: 'switch', to: who[0] });
-      else wrong.push(who.length ? `More than one agent fits ${to}: ${who.slice(0, 3).map(place).join(', or ')}. Which one?` : none);
+    if (what === 'agent' && /^(the )?previous\b/i.test(to)) {
+      const { it, gone, none } = before(talked(), await agents(), me);
+      if (it) then.push({ ev: 'switch', to: gone ? { ...it, hello: it.status === 'blocked' ? 'It needs you.' : '' } : it });      // the line below says who
+      if (gone || !it) wrong.push(none ? "I don't know of anyone you talked to before this." : it ? `I can't find ${gone} anymore, so I'm taking you back to ${it.name}.` : "I can't find anyone you talked to before this. They're all gone.");
+    } else if (what === 'agent') {
+      const { it, no } = only((await agents()).filter((a) => a.terminal !== me), to);
+      if (it) then.push({ ev: 'switch', to: it }); else wrong.push(no);
     } else if (what === 'voice') {
-      const [v, more] = meant(VOICES.map((name) => ({ name })), to);
-      if (v && !more) write({ ev: 'set', what, to: v.name }); else wrong.push(`I don't have a voice called ${to}. There's ${VOICES.slice(0, -1).join(', ')} and ${VOICES.at(-1)}.`);      // first, so the reply is in the new voice
+      // Done here and now, so the reply is in the new voice.
+      const have = names(), { name, where, who } = wish(to), [v, more] = name ? meant(have.map((name) => ({ name })), name) : [{ name: '' }];
+      if (!v || more) {
+        const [there] = meant(catalog, name), first = have.slice(0, 8), rest = have.length - first.length;
+        wrong.push(there && process.platform === 'darwin' ? `${there.name} isn't on this computer yet. You can add it in the app's settings, under Voices.` : `I don't have a voice called ${name}. There's ${first.join(', ')}${rest ? `, and ${rest} more` : ''}.`); continue;
+      }
+      const { it, no } = who ? only(await agents(), who) : {};
+      if (no) wrong.push(no); else if (where === 'everywhere') pickAll(v.name); else if (where || it) pick(it?.terminal ?? me, v.name); else pickHeard(me, v.name);
     } else if (what === 'agents') wrong.push("Sorry, I couldn't work that out.");
     else if (/^(mode )?(on|off)$/i.test(to)) then.push({ ev: 'set', what, to: /on$/i.test(to) });
   }
-  write({ ev: 'text', text: wrong.join(' ') || unmark(text).trim() || 'Done.' }); then.forEach(write);
+  // A move goes first, so nothing is read out before it. What you should know about it is said there too.
+  const move = then.findLast((e) => e.ev === 'switch');
+  if (move) write({ ...move, to: { ...move.to, hello: [...wrong, move.to.hello].filter(Boolean).join(' ') } });
+  write({ ev: 'text', text: wrong.join(' ') || unmark(text).trim() || 'Done.' }); then.filter((e) => e.ev !== 'switch').forEach(write);
 }
 // Its turn is over. If it asked for the agents, send them, and what it says next is the answer: true means keep following.
 const asksMore = async (terminal) => {
   await line; if (list !== 'asked') return false;
-  list = 'sent'; const err = await send(terminal, listFor(await agents(), terminal)); if (err) await fail(err); return true;
+  list = 'sent'; const all = await agents(), err = await send(terminal, listFor(all, terminal, times(talked(), all))); if (err) await fail(err); return true;
 };
+// You said something to this agent: who, and that it's the one in this pane now.
+const note = (t, chat) => { const { terminal, name, machine, run } = entry(t); remember({ terminal, chat, name, machine }); settled([{ terminal, chat, run }]); };
 const fail = (msg) => { emit({ ev: 'error', text: msg }); return leave(1); };
 const GONE = "That agent isn't running anymore. Pick another one.";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -139,6 +160,7 @@ async function followOther(t, words) {
   const err = await send(t.address, buildMessage({ words, speak: process.argv.includes('--speak') }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
+  note(t, (await chatOf(t).catch(() => null))?.id);
   const seen = new Set(), done = async () => {
     if (await asksMore(t.address)) { worked = said = false; found = Date.now(); quiet = 0; return; }
     emit({ ev: 'done' }); return leave(0); };
@@ -188,7 +210,7 @@ async function main() {
 
   const err = await send(terminal, buildMessage({ words, speak, skill }));
   if (err) await fail(err);
-  emit({ ev: 'sent' });
+  emit({ ev: 'sent' }); if (t) note(t, loc.id);
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
   for (const until = Date.now() + 6000; loc.err && Date.now() < until;) { await sleep(250); loc = await locate(terminal); }
   if (loc.err) {

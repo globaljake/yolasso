@@ -2,13 +2,6 @@ import AppKit
 import AVFoundation
 import WebKit
 
-// The top of the window, to drag it by: the page covers everything and would keep the mouse to itself.
-private final class Handle: NSView {
-  override var mouseDownCanMoveWindow: Bool { true }
-  override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
-  override func mouseDown(with e: NSEvent) { window?.performDrag(with: e) }
-}
-
 // The first-launch window, one thing per screen: welcome, permissions, your talk key, try it, pick a voice,
 // pick an agent, your phone.
 // This class owns the state and sends all of it to Resources/setup.html, which draws it and reports clicks.
@@ -17,13 +10,15 @@ private final class Handle: NSView {
   var fake: [String: Any]?            // pretend values, for pictures (see Demo.swift)
   private let talk: Talk, model: Model, phone: Phone
   private var window: NSWindow?, page: WKWebView?, timer: Timer?, monitor: Any?
-  private var step = "welcome", keysAsked = false, capturing = false, held = false, heard = "", missed = false
+  private var step = "welcome", keysAsked = false, held = false, heard = "", missed = false
 
-  init(_ talk: Talk, _ model: Model, _ phone: Phone) { self.talk = talk; self.model = model; self.phone = phone }
+  private lazy var pick = KeyPick(changed: { [weak self] in self?.draw() }, picked: { [weak self] in self?.held = true; self?.talk.keyChanged() })
+
+  init(_ talk: Talk, _ model: Model, _ phone: Phone) { self.talk = talk; self.model = model; self.phone = phone; super.init() }
 
   func open(_ at: String? = nil) {
     let new = window == nil; if new { build() }
-    if let at = at ?? (new && fake == nil ? Settings.step : nil), Self.steps.contains(at) { go(at) }
+    if let at = at ?? (fake != nil ? nil : new ? Settings.step : nil), Self.steps.contains(at) { go(at) }
     front()
   }
 
@@ -43,19 +38,10 @@ private final class Handle: NSView {
   }
 
   private func build() {
-    let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 560), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
-    w.title = "Set up Yo Lasso"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false
-    w.isMovableByWindowBackground = true; w.backgroundColor = NSColor(red: 0.059, green: 0.067, blue: 0.086, alpha: 1); w.appearance = NSAppearance(named: .darkAqua)
-    w.delegate = self; w.center()
-    let conf = WKWebViewConfiguration(); conf.userContentController.add(self, name: "setup")
-    let p = WKWebView(frame: .zero, configuration: conf); p.setValue(false, forKey: "drawsBackground")
-    w.contentView = p; window = w
-    let top = Handle(frame: NSRect(x: 0, y: p.isFlipped ? 0 : p.bounds.height - 64, width: p.bounds.width, height: 64))
-    top.autoresizingMask = [.width, p.isFlipped ? .maxYMargin : .minYMargin]; p.addSubview(top)
-    page = p; step = "welcome"; talk.deaf = true; before = []
-    p.loadHTMLString((try? String(contentsOf: Bundle.main.url(forResource: "setup", withExtension: "html")!, encoding: .utf8)) ?? "", baseURL: nil)
+    let (w, p) = Look.window("Set up Yo Lasso", .init(width: 660, height: 560), top: 64, page: "setup", self)
+    w.isMovableByWindowBackground = true; w.delegate = self
+    window = w; page = p; step = "welcome"; talk.deaf = true; before = []
     guard fake == nil else { return }
-    talk.tryOut = { [self] words in heard = words; missed = words.isEmpty; draw() }
     model.changed = { [self] in if model.state == .ready { talk.ears.load(Paths.model()) }; draw() }
     phone.changed = { [self] in draw() }
     monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in MainActor.assumeIsolated { self?.saw(e) }; return e }
@@ -64,13 +50,17 @@ private final class Handle: NSView {
 
   func windowWillClose(_: Notification) {
     timer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil
-    page?.configuration.userContentController.removeScriptMessageHandler(forName: "setup")
-    NSApp.setActivationPolicy(.accessory); talk.tryOut = nil; talk.deaf = false; window = nil; page = nil; capturing = false; held = false; heard = ""; missed = false
+    Look.forget(page)
+    NSApp.setActivationPolicy(.accessory); talk.tryOut = nil; talk.deaf = false; window = nil; page = nil; pick.cancel(); held = false; heard = ""; missed = false
   }
 
   // ---- the page ----
 
-  func go(_ to: String) { step = to; if fake == nil, !Settings.ready { Settings.step = to }; capturing = false; if to == "phone" { phone.check() }; if to == "voice", fake == nil { Voice.teach() }; if step != "voice" { talk.hush() }; talk.deaf = to != "try"; draw() }
+  func go(_ to: String) {
+    step = to
+    if fake == nil { talk.tryOut = { [self] words in heard = words; missed = words.isEmpty; draw() } }
+    if fake == nil, !Settings.ready { Settings.step = to }; pick.cancel(); if to == "phone" { phone.check() }; if to == "voice", fake == nil { Voice.teach() }; if step != "voice" { talk.hush() }; talk.deaf = to != "try"; draw()
+  }
   func draw() {
     let k = Settings.key
     let m: [String: Any] = switch model.state {
@@ -83,22 +73,13 @@ private final class Handle: NSView {
     var s: [String: Any] = [
       "step": step, "steps": Self.steps, "found": Paths.hasAgentsApp, "model": m,
       "mic": mic, "keys": AXIsProcessTrusted(), "keysAsked": keysAsked,
-      "key": ["name": k.title, "symbol": k.symbol, "note": k.note], "choices": TalkKey.allCases.map(\.title).joined(separator: ", "),
-      "capturing": capturing, "held": held, "heard": heard, "missed": missed,
+      "key": ["name": k.title, "symbol": k.symbol, "note": k.note],
+      "capturing": pick.on, "says": pick.says, "wrong": pick.wrong, "held": held, "heard": heard, "missed": missed,
       "target": talk.agents.target?.terminal ?? "",
       "agents": talk.agents.list.map { ["terminal": $0.terminal, "name": $0.name, "app": $0.app ?? "", "space": $0.space ?? "", "machine": $0.machine ?? ""] },
     ]
-    s["voices"] = Voice.all.map { ["name": $0.name, "about": $0.about] }; s["voice"] = Settings.voice
-    s["speaking"] = talk.isSpeaking
-    s["phone"] = switch phone.state {
-      case .noTailscale: ["at": "get"]
-      case .signedOut: ["at": "signin"]
-      case .off: ["at": "off"]
-      case .working: ["at": "working"]
-      case .approve: ["at": "approve"]
-      case .failed(let why): ["at": "failed", "why": why]
-      case .on: ["at": "on", "qr": step == "phone" ? phone.png() ?? "" : ""]
-    }
+    s["voices"] = Voice.all.filter { Voice.ours.contains($0.name) }.map { ["name": $0.name, "about": $0.about] }; s["voice"] = Voice.standard
+    s["phone"] = Phone.json(phone.state, qr: step == "phone")
     if let fake { s.merge(fake) { $1 } }
     page?.evaluateJavaScript("set(\(Bar.json(s)))")
   }
@@ -120,12 +101,12 @@ private final class Handle: NSView {
       if step == "welcome" { model.download() }
       if step == "allow" { talk.listenForKeys() }           // both are allowed by now
       if at + 1 < Self.steps.count { go(Self.steps[at + 1]) } else { Settings.ready = true; Settings.step = nil; window?.close() }
-    case "mic": mic == "ask" ? AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { self.draw(); self.comeBack() } } } : Menu.privacy("Privacy_Microphone")
+    case "mic": mic == "ask" ? AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { self.draw(); self.comeBack() } } } : Permission.mic.openSettings()
     case "keys":
-      if keysAsked { Menu.privacy("Privacy_Accessibility") } else { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+      if keysAsked { Permission.keys.openSettings() } else { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
       keysAsked = true; draw()
-    case "capture": capturing = true; draw()
-    case "voice": if let v = b["arg"] as? String { Voice.pick(v); talk.sample(); draw() }
+    case "capture": pick.on ? pick.cancel() : pick.start(in: window)
+    case "voice": if let v = b["arg"] as? String { Settings.voice = v; talk.sample(v); draw() }
     case "tailscale": switch phone.state {
       case .noTailscale: NSWorkspace.shared.open(URL(string: "https://tailscale.com/download/mac")!)
       case .signedOut: Phone.openTailscale()
@@ -144,9 +125,8 @@ private final class Handle: NSView {
   private func saw(_ e: NSEvent) {
     guard let k = TalkKey.allCases.first(where: { $0.code == e.keyCode }) else { return }
     let down = e.modifierFlags.rawValue & k.bit != 0
-    if capturing, down { Settings.key = k; capturing = false; talk.keyChanged() }
     if k == Settings.key { held = down; draw() }
   }
 
-  private func tick() { if step == "agent" || step == "welcome" { talk.agents.refresh() }; if step == "phone" { phone.check() }; draw(); comeBack() }
+  private func tick() { if ["agent", "welcome"].contains(step), !talk.agents.looking { talk.agents.refresh() }; if step == "phone" { phone.check() }; draw(); comeBack() }
 }

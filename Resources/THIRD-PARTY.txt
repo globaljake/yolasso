@@ -95,7 +95,7 @@ SOFTWARE.
 
 
 The voice: Phonon 31M and its voices, by Gradium, https://huggingface.co/gradium/phonon-31m-en, unchanged, under the Apache
-License 2.0. Its program, ptts, https://github.com/gradium-ai/xn-ptts, under the same license:
+License 2.0. Its program, ptts, https://github.com/gradium-ai/xn-ptts, under the same license. What ptts is built from: THIRD-PARTY-PTTS.txt. Node has its own list, NODE-LICENSE.txt:
 
                                  Apache License
                            Version 2.0, January 2004
