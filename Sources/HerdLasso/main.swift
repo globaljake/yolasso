@@ -1,4 +1,4 @@
-// Herd Lasso: rope one Claude agent out of the herd and talk to it.
+// Herd Lasso: rope one agent out of the herd and talk to it.
 // Hold the talk key, speak, let go. Your words go to an agent in a Herdr terminal; its steps and reply stream into a
 // floating bar and can be read aloud.
 //

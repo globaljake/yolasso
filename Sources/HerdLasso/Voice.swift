@@ -1,6 +1,7 @@
 import Foundation
 
-// The voice that reads replies (helpers/voice.mjs, with Phonon), and the skill that teaches agents to answer out loud.
+// The voice that reads replies (helpers/voice.mjs, with Phonon), and the skill that teaches
+// Claude Code to answer out loud. Other agents get a short note along with your words instead.
 @MainActor enum Voice {
   static let all: [(name: String, about: String)] = [
     ("Harper", "Clear and steady"), ("Juniper", "Clear and steady"), ("Delia", "Woman, American"), ("Zoey", "Woman, American"),
@@ -15,6 +16,7 @@ import Foundation
 
   private static let folder = Paths.home + "/.claude/skills/lasso", file = folder + "/SKILL.md"
   private static var theirs: String? { try? String(contentsOfFile: file, encoding: .utf8) }
+  static var hasClaude: Bool { FileManager.default.fileExists(atPath: Paths.home + "/.claude") }
   static var taught: Bool { theirs?.contains("herd-lasso") ?? false }
   static var blocked: Bool { theirs != nil && !taught }          // you have a /lasso skill of your own: leave it alone
   static func teach(_ on: Bool) {

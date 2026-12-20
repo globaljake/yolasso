@@ -104,7 +104,7 @@
     welcome: (s) => ({
       html: `<div id="herd"><div class="cow"><b></b><b></b><b></b></div><div class="cow"><b></b><b></b><b></b></div><div class="cow"><b></b><b></b><b></b></div>
         ${svg('', '0 0 420 176', rope('M210 142C160 142 140 122 140 96S164 50 210 50S280 70 280 96S258 142 210 142M262 62C300 30 340 34 420 -20', 7))}</div>
-        <h1>Talk to your agents</h1><p>Hold a key, say what you want, and let go. Herd Lasso sends it to a Claude Code agent in Herdr.</p>`,
+        <h1>Talk to your agents</h1><p>The same sessions you run in Herdr, as a conversation. You hear the short version, and the details stay in the session.</p>`,
       next: s.herdr ? 'Get started' : 'Get Herdr', act: s.herdr ? 'next' : 'herdr',
       hint: !s.herdr ? 'Herd Lasso needs Herdr on this Mac' : s.model.state === 'ready' ? '' : 'Downloads a 731 MB speech model' }),
     allow: (s) => ({
@@ -122,14 +122,14 @@
       next: s.heard ? 'Continue' : 'Skip', hint: '' }),
     agent: (s) => ({
       html: `<h1>Who do you want to rope in?</h1><p>You can switch any time from the Herd Lasso icon in your menu bar.</p>` + (s.agents.length
-        ? `<div class="rows pick">${s.agents.map((a) => `<button class="row ${a.terminal === s.target ? 'sel' : ''}" data-act="pick" data-arg="${esc(a.terminal)}"><span class="loop"></span><div><b>${esc(a.name)}</b><small>${esc(a.space)}</small></div></button>`).join('')}</div>`
-        : `<div class="rows"><div class="row"><div><b>No agents running yet</b><small>Start Claude Code in a Herdr terminal and it will show up here.</small></div></div></div>`),
+        ? `<div class="rows pick">${s.agents.map((a) => `<button class="row ${a.terminal === s.target ? 'sel' : ''}" data-act="pick" data-arg="${esc(a.terminal)}"><span class="loop"></span><div><b>${esc(a.name)}</b><small>${esc([a.app, a.space].filter(Boolean).join(' · '))}</small></div></button>`).join('')}</div>`
+        : `<div class="rows"><div class="row"><div><b>No agents running yet</b><small>Start one in a Herdr terminal, like Claude Code or Codex, and it will show up here.</small></div></div></div>`),
       next: 'Continue', hint: '' }),
     voice: (s) => ({
       html: `<h1>Pick a voice</h1><p>Tap one to hear it. It runs on this Mac, so nothing is sent anywhere.</p>
         <div id="voices">${s.voices.map((v) => `<button class="${v.name === s.voice ? 'sel' : ''}" data-act="voice" data-arg="${esc(v.name)}"><b>${esc(v.name)}</b><small>${esc(v.about)}</small></button>`).join('')}</div>
         <div class="rows tight"><button class="row" data-act="speak"><div><b>Read replies out loud</b></div><span class="switch ${s.speak ? 'on' : ''}"></span></button>
-        ${s.blocked ? '' : `<button class="row" data-act="teach"><div><b>Teach your agents to talk back</b><small>Adds a small “lasso” skill to Claude Code, so replies are short and sound natural.</small></div><span class="switch ${s.taught ? 'on' : ''}"></span></button>`}</div>`,
+        ${s.blocked ? '' : `<button class="row" data-act="teach"><div><b>Teach Claude Code to talk back</b><small>Adds a small “lasso” skill, so its replies are short and sound natural.</small></div><span class="switch ${s.taught ? 'on' : ''}"></span></button>`}</div>`,
       next: 'Continue', hint: '' }),
     phone: (s) => {
       const at = s.phone.at, n = { get: 0, signin: 1, off: 2, working: 2, failed: 2, approve: 2, on: 3 }[at];
@@ -153,6 +153,8 @@
     if (v.html !== drawn) {
       const list = $('.pick')?.scrollTop;
       $('main').innerHTML = drawn = v.html;
+      // macOS pauses animations in a window that's behind others, which would leave a new screen blank: show it regardless.
+      setTimeout(() => { for (const e of $('main').children) e.style.animation = 'none'; }, 700);
       if (step === s.step) { for (const e of $('main').children) e.style.animation = 'none'; document.querySelectorAll('main svg *').forEach((e) => (e.style.animation = 'none')); }   // the entrance plays once per screen
       if (list && $('.pick')) $('.pick').scrollTop = list;
     }

@@ -2,10 +2,10 @@ import Foundation
 
 struct Agent: Decodable, Equatable {
   var terminal: String, name: String
-  var space: String? = nil, status: String? = nil
+  var app: String? = nil, space: String? = nil, status: String? = nil
 }
 
-// Every Claude agent on this Mac, from helpers/agents.mjs. Keeps the last good list.
+// Every agent on this Mac, from helpers/agents.mjs. Keeps the last good list.
 @MainActor final class Agents {
   private(set) var list: [Agent] = []
   var changed: () -> Void = {}

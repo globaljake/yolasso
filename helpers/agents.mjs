@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The Claude agents on this computer, as JSON: [{terminal, name, space, status, since, last}].
+// The agents on this computer, as JSON: [{terminal, name, app, space, status, since, last}]. Claude Code's chats are read here,
+// everyone else's in chats.mjs.
 // One source for the bar and the phone page. Names live in Herdr, on the terminal itself, under our own
 // namespaced label `voice.name`:   hc label t1p voice.name="Trading"     (voice.name= removes it)
 // Without one: the name it was started with, then its conversation title, then its folder.
@@ -8,6 +9,7 @@ import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { ALOUD, appOf, appName, statusOf, titleOf, chatOf, readChat, readEnd, terminals, getTerminal } from './chats.mjs';
 const run = promisify(execFile);
 const HC = 'hc';   // Herdr's own command, found on the PATH the app sets
 const short = (s, n = 32) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
@@ -29,16 +31,11 @@ async function transcriptOf(pid) {
   const { sessionId } = JSON.parse(await fs.promises.readFile(path.join(CLAUDE, 'sessions', `${pid}.json`), 'utf8'));
   return fs.readdirSync(path.join(CLAUDE, 'projects')).map((d) => path.join(CLAUDE, 'projects', d, `${sessionId}.jsonl`)).find((f) => fs.existsSync(f));
 }
-// The file from `from` on, but never more than its last TAIL bytes.
-async function readEnd(file, from = 0) {
-  const fh = await fs.promises.open(file);
-  try {
-    const { size } = await fh.stat(), start = Math.max(0, Math.min(from, size), size - TAIL), buf = Buffer.alloc(size - start);
-    await fh.read(buf, 0, buf.length, start);
-    return { buf, start };
-  } finally { await fh.close(); }
-}
-async function lastOf(pid) {
+async function lastOf(t, all) {
+  if (appOf(t) !== 'claude-code') {
+    try { const c = await chatOf(t, all); return c ? short((await readChat(c)).items.findLast((i) => i.kind === 'say')?.text.replace(/[*`#|]/g, '').replace(/\s+/g, ' ') ?? '', 400) : ''; } catch { return ''; }
+  }
+  const pid = t.foreground?.pid;
   try { return lastSaid((await readEnd(await transcriptOf(pid))).buf.toString('utf8')); } catch { return ''; }
 }
 
@@ -49,7 +46,7 @@ export const watchItems = (e) => {
   const c = e.message?.content, item = (kind, text, n) => (text?.trim() ? [{ kind, text: short(text.trim(), n) }] : []);
   if (e.type === 'user' && typeof c === 'string') {
     if (/^<(local-command|task-notification|system)/.test(c)) return [];
-    return item('you', c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(/<[^>]+>/g, ' '), 600);
+    return item('you', c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(ALOUD, '').replace(/<[^>]+>/g, ' '), 600);
   }
   if (e.type === 'user') return (c || []).flatMap((b) => (b.type === 'tool_result' ? item('out', textOf(b.content), 400) : /^Base directory for this skill/.test(b.text) ? [] : item('you', b.text, 600)));
   if (e.type !== 'assistant') return [];
@@ -96,13 +93,21 @@ async function helpersOf(file, since) {
 // What happened in an agent's chat after byte `from` (0: the recent part), and what it has running. `at` is where to go on
 // from; `id` changes when the terminal moves to another conversation, and then it starts over. `sub`: one of its own agents.
 export async function watch(terminal, from = 0, id = '', sub = '') {
-  const t = JSON.parse((await run(HC, ['get', terminal, '--json'])).stdout), pid = t.foreground?.pid, main = await transcriptOf(pid);
+  const t = await getTerminal(terminal);
+  if (appOf(t) !== 'claude-code') return watchOther(t, from, id);
+  const pid = t.foreground?.pid, main = await transcriptOf(pid);
   const file = sub ? path.join(main.replace(/\.jsonl$/, ''), 'subagents', sub + '.jsonl') : main, now = path.basename(file, '.jsonl');
   const { buf, start } = await readEnd(file, id === now ? from : 0), end = buf.lastIndexOf(10) + 1;   // only whole lines
   const items = buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return watchItems(sub ? { ...e, isSidechain: false } : e); } catch { return []; } });
   const { startedAt = 0 } = JSON.parse(await fs.promises.readFile(path.join(CLAUDE, 'sessions', `${pid}.json`), 'utf8'));
   const running = [...await helpersOf(main, startedAt), ...scriptsIn((await readEnd(main)).buf.toString('utf8'), startedAt)];
   return { id: now, at: start + end, fresh: id !== now, status: t.status?.state, items: items.slice(-80), running };
+}
+const LONG = { say: 4000, you: 600 };
+async function watchOther(t, from, id) {
+  const chat = await chatOf(t); if (!chat) return { id: '', at: 0, fresh: id !== '', status: statusOf(t), items: [], running: [] };
+  const { at, items } = await readChat(chat, id === chat.id ? from : 0);
+  return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => i.kind !== 'end').slice(-80).map((i) => ({ kind: i.kind, text: short(i.text, LONG[i.kind] ?? 400) })), running: [] };
 }
 // The terminal's screen, exactly as it is.
 export async function screen(terminal) {
@@ -113,13 +118,11 @@ export async function screen(terminal) {
 // Pure: one `hc get` -> one entry. `since`: when its status last changed (ms).
 export const entry = (t, last = '') => {
   const space = (t.labels?.where || '').split(' / ')[0];
-  const name = (t.labels?.['voice.name'] || t.name || short(t.title || '') || path.basename(t.cwd || '') || t.address).toLowerCase();
-  return { terminal: t.address, name, space, status: t.status?.state, since: t.status_ms, last };
+  const name = (t.labels?.['voice.name'] || t.name || short(titleOf(t)) || path.basename(t.cwd || '') || t.address).toLowerCase();
+  return { terminal: t.address, name, app: appName(appOf(t)), space, status: statusOf(t), since: t.status_ms, last };
 };
 export async function agents() {
-  const { terminals = [] } = JSON.parse((await run(HC, ['ls', '--json'])).stdout);
-  const mine = terminals.filter((t) => t.agent === 'claude-code' && t.state === 'live' && !t.address.includes('/'));
-  const got = await Promise.all(mine.map((t) => run(HC, ['get', t.address, '--json']).then(async (r) => { const t = JSON.parse(r.stdout); return entry(t, await lastOf(t.foreground?.pid)); }).catch(() => null)));
-  return got.filter(Boolean).sort((a, b) => `${a.space} ${a.name}`.localeCompare(`${b.space} ${b.name}`));
+  const all = await terminals(), got = await Promise.all(all.filter(appOf).map(async (t) => entry(t, await lastOf(t, all))));
+  return got.sort((a, b) => `${a.space} ${a.name}`.localeCompare(`${b.space} ${b.name}`));
 }
 if (import.meta.main) console.log(JSON.stringify(await agents()));

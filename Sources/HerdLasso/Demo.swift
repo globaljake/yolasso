@@ -30,7 +30,7 @@ import AppKit
 
 // Pictures of every setup screen with made-up values: HerdLasso --setup-demo out-folder. Asks for nothing, downloads nothing.
 @MainActor func SetupDemo(_ setup: Setup, _ out: String) {
-  let agents = [["terminal": "t1", "name": "api", "space": "work"], ["terminal": "t2", "name": "docs", "space": "work"], ["terminal": "t3", "name": "garden planner", "space": "personal"]]
+  let agents = [["terminal": "t1", "name": "api", "app": "Claude Code", "space": "work"], ["terminal": "t2", "name": "docs", "app": "Codex", "space": "work"], ["terminal": "t3", "name": "garden planner", "app": "OpenCode", "space": "personal"]]
   let base: [String: Any] = ["still": true, "voice": "Harper", "speak": true, "taught": true, "blocked": false, "phone": ["at": "off"], "herdr": true, "mic": "ask", "keys": false, "agents": agents, "target": "t2", "model": ["state": "loading", "percent": 41, "text": "Getting the speech model: 300 of 731 MB"], "key": ["name": "Right Option", "symbol": "⌥", "note": ""]]
   let shots: [(String, String, [String: Any])] = [
     ("1-welcome", "welcome", [:]), ("1-no-herdr", "welcome", ["herdr": false]), ("2-allow", "allow", ["mic": "yes", "keysAsked": true]), ("3-key", "key", [:]),

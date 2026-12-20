@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Sends your words to a Claude Code agent in a Herdr terminal, then streams what it does.
+// Sends your words to an agent in a Herdr terminal, then streams what it does.
 //
 //   node bridge.mjs <terminal> <words> [--speak]
 //
@@ -7,7 +7,8 @@
 //   sent | queued | thinking | tool {text} | text {text} | done | error {text}
 //
 // --speak asks for an answer that sounds good read aloud.
-// If the agent is mid-task the words wait in Claude Code's queue and are answered after the current turn.
+// If the agent is mid-task, the words wait in its queue and are answered after the current turn. Claude Code's chat is
+// followed here; everyone else's through chats.mjs.
 //
 // Shape: small pure functions (message building, matching, transcript line -> events) and a thin effectful shell
 // (hc calls, file tailing, stdout).
@@ -16,12 +17,12 @@ import { StringDecoder } from 'node:string_decoder';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { ALOUD, appOf, appName, statusOf, chatsOf, readChat, getTerminal } from './chats.mjs';
 
 const HC = 'hc';
 const CLAUDE = path.join(os.homedir(), '.claude');
 const MAX_MS = 15 * 60 * 1000;          // give up following a turn after this long
 const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the transcript, follow anyway
-const ALOUD = '(Your reply will be read aloud: answer first, plain spoken words, 40 words at most, no markdown, code, paths or links.)';
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
@@ -124,12 +125,52 @@ function tail(file, offset, onEntry) {
   return () => clearInterval(timer);
 }
 
+// Any agent but Claude Code. We don't know which chat is this terminal's until our words show up in one, so look in all that
+// could be; then pass on what comes after, until it says it's done or Herdr says it stopped working.
+async function followOther(t, words) {
+  const t0 = Date.now(), name = appName(appOf(t)), needle = needleFor(words), busy = statusOf(t) === 'working';
+  const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? fs.statSync(c.file).size : c.touched])));
+  const err = await send(t.address, buildMessage({ words, speak: process.argv.includes('--speak') }));
+  if (err) fail(`send failed: ${err}`);
+  emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
+  const seen = new Set(), done = () => { emit({ ev: 'done' }); process.exit(0); };
+  let chat = null, at = 0, worked = false, said = false, asked = false, quiet = 0, found = 0;
+  for (; Date.now() - t0 < MAX_MS; await sleep(300)) {
+    const now = await getTerminal(t.address).catch(() => null); if (!now || now.state !== 'live') fail('that agent is gone');
+    const state = statusOf(now); worked ||= state === 'working'; let items = [];
+    if (chat) ({ at, items } = await readChat(chat, at));
+    else for (const c of await chatsOf(now)) {
+      const r = await readChat(c, from.get(c.id) ?? 0), i = r.items.findIndex((x) => x.kind === 'you' && normalize(x.text).includes(needle));
+      if (i >= 0) { chat = c; at = r.at; items = r.items.slice(i + 1); found = Date.now(); emit({ ev: 'thinking' }); break; }
+    }
+    for (const x of items) {
+      if (x.kind === 'end') done();
+      if (!['say', 'do'].includes(x.kind) || seen.has(x.id)) continue;
+      seen.add(x.id); said ||= x.kind === 'say'; emit(x.kind === 'say' ? { ev: 'text', text: x.text } : { ev: 'tool', text: x.text.split('\n').slice(0, x.text.split('\n')[0].includes(': ') ? 1 : 2).join(': ') });
+    }
+    if (state === 'blocked' && !asked) { asked = true; emit({ ev: 'text', text: `${name} needs your OK. Look at its terminal.` }); }
+    if (state === 'working') asked = false;
+    if (state === 'error') fail(`${name} stopped with an error. Look at its terminal.`);
+    // No longer working, and nothing more being written: that was it. (A status can be a moment behind the chat.)
+    const over = (chat || (!busy && Date.now() - t0 > 4000)) && state !== 'working' && state !== 'blocked' && !items.length && (worked || said || Date.now() - (found || t0) > 10000);
+    quiet = over ? quiet || Date.now() : 0;
+    // Without a status: OpenCode writes down when it's done, so wait for that; Gemini doesn't, so a long silence has to do.
+    if (quiet && Date.now() - quiet > (state ? 1200 : appOf(t) === 'opencode' ? MAX_MS : 20000)) {
+      if (!said) emit({ ev: 'text', text: `${name} is done. Its answer is in its terminal.` });
+      done();
+    }
+  }
+  done();
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const speak = args.includes('--speak');
   const [terminal, words] = args.filter((a) => a !== '--speak');
   if (!terminal || !words) fail('usage: bridge.mjs <terminal> <words> [--speak]');
 
+  const t = await getTerminal(terminal).catch(() => null);
+  if (t && appOf(t) && appOf(t) !== 'claude-code') return followOther(t, words);
   let loc = locate(terminal);
   const busy = !loc.err && isBusy(loc.pid);
   let offset = 0;

@@ -58,16 +58,16 @@ import AVFoundation
       let space = a.space ?? "no workspace"
       if space != place { if place != nil { out.append(.separator()) }; place = space; out.append(label(space)) }
       let note = ["working": "   working…", "blocked": "   needs you"][a.status ?? ""] ?? ""
-      let i = row(a.name + note, on: a.terminal == target?.terminal) { [talk] in talk.agents.pick(a) }
+      let i = row(a.name + (a.app.map { "   \($0)" } ?? "") + note, on: a.terminal == target?.terminal) { [talk] in talk.agents.pick(a) }
       i.indentationLevel = 1; out.append(i)
     }
-    return out.isEmpty ? [label("No Claude agents found")] : out
+    return out.isEmpty ? [label("No agents found")] : out
   }
 
   private func voices() -> [NSMenuItem] {
     Voice.all.map { v in row("\(v.name)   \(v.about)", on: v.name == Settings.voice) { [talk] in Voice.pick(v.name); talk.sample() } }
       + [.separator(), row("Say “still working on it”", on: Settings.fill) { Settings.fill.toggle() }]
-      + [Voice.blocked ? label("You have your own /lasso skill") : row("Teach agents to talk back", on: Voice.taught) { Voice.teach(!Voice.taught) }]
+      + (!Voice.hasClaude ? [] : [Voice.blocked ? label("You have your own /lasso skill") : row("Teach Claude Code to talk back", on: Voice.taught) { Voice.teach(!Voice.taught) }])
   }
 
   // The phone page and its QR code. The link holds a secret key.

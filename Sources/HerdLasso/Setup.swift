@@ -61,10 +61,10 @@ import WebKit
       "key": ["name": k.title, "symbol": k.symbol, "note": k.note], "choices": TalkKey.allCases.map(\.title).joined(separator: ", "),
       "capturing": capturing, "held": held, "heard": heard, "missed": missed,
       "target": talk.agents.target?.terminal ?? "",
-      "agents": talk.agents.list.map { ["terminal": $0.terminal, "name": $0.name, "space": $0.space ?? ""] },
+      "agents": talk.agents.list.map { ["terminal": $0.terminal, "name": $0.name, "app": $0.app ?? "", "space": $0.space ?? ""] },
     ]
     s["voices"] = Voice.all.map { ["name": $0.name, "about": $0.about] }; s["voice"] = Settings.voice
-    s["speak"] = Settings.speak; s["taught"] = Voice.taught; s["blocked"] = Voice.blocked; s["speaking"] = talk.isSpeaking
+    s["speak"] = Settings.speak; s["taught"] = Voice.taught; s["blocked"] = Voice.blocked || !Voice.hasClaude; s["speaking"] = talk.isSpeaking
     s["phone"] = switch phone.state {
       case .noTailscale: ["at": "get"]
       case .signedOut: ["at": "signin"]

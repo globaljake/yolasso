@@ -1,7 +1,14 @@
 # Herd Lasso
 
-Talk to your Claude Code agents in [Herdr](https://herdr.dev), from your Mac or your phone. Say what you want, and the
-agent's steps and reply show on screen and are read out loud.
+**Talk with the agents you already have running.**
+
+Some work needs you at the computer, deep in a session. Some of it is a conversation: what did you find, what's left, try it
+the other way. Herd Lasso gives you that conversation with the same sessions you run in [Herdr](https://herdr.dev). Not a new
+chat, and not a copy: the agent that knows everything you've been working on.
+
+- **You hear the short version.** Agents answer in a sentence or two, made for listening. Ask for more when you want it.
+- **The details stay put.** Everything the agent did is in its session, ready to dive into from your phone or back at your desk.
+- **Wherever you are.** Talk from your phone, out on a walk or pacing around the room, or hold a key at your Mac.
 
 Install it on each computer your agents run on. It talks only to the agents on that computer.
 
@@ -12,6 +19,15 @@ Install it on each computer your agents run on. It talks only to the agents on t
 
 The phone page also needs [Tailscale](https://tailscale.com) on the computer and on your phone, signed in to the same account.
 It's free for personal use, and setup walks you through it.
+
+## Which agents
+
+Any agent that runs in Herdr, with any model.
+
+| Agent | What you get |
+|---|---|
+| Claude Code, Codex, OpenCode, Gemini CLI, Pi, Qwen Code | Its steps and replies, shown and read out loud |
+| Any other agent that tells Herdr its status | It gets your words, and you hear when it's done or needs you. You read its answer in its terminal, also from your phone |
 
 ## On a Mac
 
@@ -28,7 +44,7 @@ Then hold your key, talk, and let go. Everything else is in the lasso icon in yo
 
 **Remove:**
 
-1. In the lasso menu, turn off **Voice → Teach agents to talk back** and **turn off the phone page**, if you use them.
+1. In the lasso menu, turn off **Voice → Teach Claude Code to talk back** and **turn off the phone page**, if you use them.
 2. Quit Herd Lasso and drag it to the Trash.
 3. Delete the folder `~/Library/Application Support/Herd Lasso`.
 
@@ -50,7 +66,7 @@ or signed out, it tells you what to run. Everything stays in your home folder, a
 | `herdlasso qr` | Show the code again |
 | `herdlasso status` | See what's running |
 | `herdlasso voice Juniper` | Change the voice (`herdlasso voice` lists them) |
-| `herdlasso skill on` | Teach your agents to give short answers that sound natural |
+| `herdlasso skill on` | Teach Claude Code to give short answers that sound natural. Other agents are asked to each time |
 | `herdlasso reset` | Make a new code and sign out every phone |
 | `herdlasso uninstall` | Remove it all |
 
@@ -80,11 +96,11 @@ Herd Lasso is an independent project, not made by or connected with Herdr or Ant
 
 - `Sources/HerdLasso`: the app (start at `main.swift`).
 - `Resources`: the bar (`bar.html`) and the setup window (`setup.html`).
-- `helpers`: scripts that both versions run with their own copy of Node. `agents.mjs` finds the agents, `bridge.mjs` sends your words and
-  follows the reply, `server.mjs` and `phone.html` are the phone page. They use Herdr's `hc` command and read Claude
-  Code's own transcript files.
+- `helpers`: scripts that both versions run with their own copy of Node. `agents.mjs` finds the agents, `chats.mjs` knows where each
+  kind keeps its chat (add a new kind there), `bridge.mjs` sends your words and
+  follows the reply, `server.mjs` and `phone.html` are the phone page. They use Herdr's `hc` command, and only read the agents' files.
 - `helpers/voice.mjs` reads replies aloud with [Phonon](https://huggingface.co/gradium/phonon-31m-en), and `helpers/skill` is the
-  small skill that teaches agents to answer in words that sound good. It goes into `~/.claude/skills/lasso` only if you turn it on.
+  small skill that teaches Claude Code to answer in words that sound good. It goes into `~/.claude/skills/lasso` only if you turn it on.
 - `install.sh` and `server`: the Linux version and its `herdlasso` command. `fetch.sh` downloads Node and the voice for both.
 - On your Mac: the speech model and the phone's secret key in `~/Library/Application Support/Herd Lasso`, a log without your
   words in `~/Library/Logs/HerdLasso.log`.

@@ -92,7 +92,7 @@ function teach(on) {
   if (read(SKILL) && !ours()) return console.log('  You already have a skill of your own called "lasso", so I left it alone.');
   if (on) { fs.mkdirSync(path.dirname(SKILL), { recursive: true }); fs.copyFileSync(path.join(APP, 'helpers/skill/SKILL.md'), SKILL); }
   else if (ours()) { fs.rmSync(SKILL); try { fs.rmdirSync(path.dirname(SKILL)); } catch {} }
-  console.log(on ? '✓ Your agents know how to talk back' : '✓ The skill is off');
+  console.log(on ? '✓ Claude Code knows how to talk back' : '✓ The skill is off');
 }
 
 function connect() {
@@ -119,7 +119,7 @@ const commands = {
   async setup() {
     await page();
     if (ours()) teach(true);       // keeps it up to date
-    else if (!read(SKILL) && await yes('Teach Claude Code to give short answers that sound natural? Adds a small skill to ~/.claude/skills.')) teach(true);
+    else if (fs.existsSync(path.join(HOME, '.claude')) && !read(SKILL) && await yes('Teach Claude Code to give short answers that sound natural? Adds a small skill to ~/.claude/skills.')) teach(true);
     connect(); console.log('✓ Connected with Tailscale'); show();
   },
   qr: show,

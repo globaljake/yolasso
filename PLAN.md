@@ -9,6 +9,9 @@ A free, open-source Mac app for Herdr users, and a phone-only version for Linux 
 4. [x] Talk-back skill (helpers/skill, /lasso), added only when switched on. An agent that doesn't know it yet gets the words again.
    [x] Phone setup with Tailscale, in the setup window and the menu. Not tested: a Tailscale account that has never used Serve.
    [x] Linux: install.sh and the `herdlasso` command. Tested on Ubuntu 24.04 (x64, WSL); not on ARM, or where Tailscale is missing.
+   [x] Any agent, not just Claude Code (helpers/chats.mjs). Tested with the real programs and a pretend model: Codex 0.179,
+       OpenCode 1.19 and 2.6, Gemini CLI, Pi 1.10, Qwen Code 0.29. Checks: checks/chats.mjs. Known limits: two Codex, OpenCode 1,
+       Pi or Gemini agents in one folder can be mixed up in Watch after one starts a new chat (talking to them can't).
 5. [ ] Try it on a Mac that has never had any of this.
 6. [ ] Go through Handy's code (MIT) and bug reports as a checklist of edge cases: Bluetooth and unplugged microphones,
        sleep and wake, other keyboards, two apps on one key.

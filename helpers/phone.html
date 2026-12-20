@@ -136,7 +136,7 @@
   const ago = (ms, now = Date.now()) => { const m = Math.floor((now - ms) / 60000); return !ms || m < 1 ? '' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
   const isDest = (x) => x.terminal === dest?.terminal;
   // Agents as workspace > agent, the way Herdr shows them.
-  const rowHtml = (x) => `<button class="row agent ${isDest(x) ? 'sel' : ''}" data-t="${esc(x.terminal)}"><div><span>${esc(x.name)}</span><small class="${esc(x.status ?? '')}">${[NOTE[x.status], ago(x.since)].filter(Boolean).join(' · ')}</small></div>${x.last ? `<p>${esc(x.last)}</p>` : ''}</button>`;
+  const rowHtml = (x) => `<button class="row agent ${isDest(x) ? 'sel' : ''}" data-t="${esc(x.terminal)}"><div><span>${esc(x.name)}</span><small class="${esc(x.status ?? '')}">${[x.app, NOTE[x.status], ago(x.since)].filter(Boolean).join(' · ')}</small></div>${x.last ? `<p>${esc(x.last)}</p>` : ''}</button>`;
   const by = (list, f) => { const m = new Map(); for (const x of list) m.set(f(x), [...(m.get(f(x)) ?? []), x]); return [...m]; };
   const listHtml = () => `<div class="mac">${esc(computer)}</div>` + (agents.length ? '' : `<div class="grp">${reach === null ? 'Connecting…' : reach ? 'No agents running' : 'Offline'}</div>`)
     + by(agents, (x) => x.space || 'no workspace').map(([w, rows]) => `<div class="grp">${esc(w)}</div>` + rows.map(rowHtml).join('')).join('');
