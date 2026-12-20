@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The phone page's server: the page, and what it asks for. The app starts it:
+// The phone page's server: the page, and what it asks for. The app starts it (on Linux, systemd does):
 //   node server.mjs <port> <key file>
 // It only listens on this computer; Tailscale passes the phone's requests on to it. Every route needs ?k=<key>:
 //   GET / (the page), /icon.png, /herd (this computer's name and its agents), /watch?t=<terminal>&at=&id=&sub= (an agent's
@@ -66,7 +66,7 @@ function chat(get) {
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), q = (k) => url.searchParams.get(k) || '';
-  if (!same(url.searchParams.get('k'))) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code in the Herd Lasso menu again.');
+  if (!same(url.searchParams.get('k'))) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code on your computer again.');
   const route = routes[`${req.method} ${url.pathname}`];
   if (!route) return send(res, 404, 'text/plain', 'not found');
   try { await route(q, res, req); } catch { if (!res.headersSent) send(res, 500, 'text/plain', 'something went wrong'); else res.end(); }
