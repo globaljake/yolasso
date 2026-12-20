@@ -66,7 +66,6 @@
   #voices { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 20px; }
   #voices button { padding: 13px 8px 11px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); } #voices button:hover { border-color: rgba(255,255,255,.28); }
   #voices .sel { border-color: var(--rope); } #voices b { display: block; font-weight: 600; } #voices small { display: block; color: var(--dim); font-size: 12px; line-height: 1.35; } #voices .sel b { color: var(--rope); }
-  .switch { flex: none; width: 44px; height: 26px; border-radius: 13px; background: #3a4152; position: relative; transition: background .15s; }
   .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; } .switch.on { background: var(--rope); } .switch.on::after { transform: translateX(18px); }
   .rows.tight { margin-top: 14px; } .tight .row { padding: 12px 20px; }
   /* 7: the phone */
@@ -128,8 +127,7 @@
     voice: (s) => ({
       html: `<h1>Pick a voice</h1><p>Tap one to hear it. It runs on this Mac, so nothing is sent anywhere.</p>
         <div id="voices">${s.voices.map((v) => `<button class="${v.name === s.voice ? 'sel' : ''}" data-act="voice" data-arg="${esc(v.name)}"><b>${esc(v.name)}</b><small>${esc(v.about)}</small></button>`).join('')}</div>
-        <div class="rows tight"><button class="row" data-act="speak"><div><b>Read replies out loud</b></div><span class="switch ${s.speak ? 'on' : ''}"></span></button>
-        ${s.blocked ? '' : `<button class="row" data-act="teach"><div><b>Teach Claude Code to talk back</b><small>Adds a small “lasso” skill, so its replies are short and sound natural.</small></div><span class="switch ${s.taught ? 'on' : ''}"></span></button>`}</div>`,
+        <div class="rows tight"><div class="row"><div><b>Conversation mode</b><small>Talk back and forth: your agents answer in a sentence or two, out loud, and the details stay in their session. Want it quiet, with the full answers? Turn it off any time in the lasso menu or on your phone.</small></div></div></div>`,
       next: 'Continue', hint: '' }),
     phone: (s) => {
       const at = s.phone.at, n = { get: 0, signin: 1, off: 2, working: 2, failed: 2, approve: 2, on: 3 }[at];

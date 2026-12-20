@@ -19,6 +19,21 @@
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #who::after { content: ' ▾'; color: var(--dim); }
 
+  #mode { flex: none; align-self: center; display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 12px; color: var(--dim); font-size: 14px; }
+  #mode i { width: 36px; height: 22px; padding: 2px; border-radius: 11px; background: #2e3443; transition: background .2s; } #mode i::after { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  #mode[aria-checked=true] { color: #e8eaf0; } #mode[aria-checked=true] i { background: #ffc93c; } #mode[aria-checked=true] i::after { transform: translateX(14px); }
+
+  /* Chat: the full answers, to read. The talk button steps back and typing is always there. */
+  .chat #feed { -webkit-user-select: text; user-select: text; padding: 12px 18px 20px; } .chat .old { opacity: 1; }
+  .chat #feed .reply { font-size: 16px; line-height: 1.5; } .chat #feed .you { align-self: flex-end; max-width: 84%; margin: 18px 0 8px auto; width: fit-content; padding: 9px 15px; border-radius: 18px; background: #2a3142; color: #fff; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat #type { display: flex; padding-top: 4px; } .chat #kb { visibility: hidden; } .chat footer { padding: 8px 24px 10px; }
+  .chat #orb { width: 62px; height: 62px; } .chat #orb::after { inset: 6px; } .chat #orb svg { inset: 18px; width: 26px; height: 26px; }
+  .do, .out { margin: 0 0 8px; font: 12.5px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .do { color: #ffc93c; } .out { color: var(--dim); padding-left: 10px; border-left: 2px solid var(--line); }
+  #feed .do, #feed .out { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } #feed .all { display: block; }   /* tap for all of it */
+  .chat #feed .pend { opacity: .55; }
+  .reply pre { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; }
+
   #feed { flex: 1; overflow-y: auto; padding: 16px 24px 28px; -webkit-overflow-scrolling: touch;
           -webkit-mask: linear-gradient(transparent, #000 20px, #000 calc(100% - 28px), transparent); }
   #feed > :first-child { margin-top: auto; }
@@ -26,7 +41,7 @@
   .reply { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; }
   .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 14px ui-monospace, Menlo; }
   .err { color: #ff8b94; font-size: 14px; margin: 6px 0; }
-  .old { opacity: .45; }
+  .old { opacity: .6; }
   .reply:not(.old) { font-size: 20px; line-height: 1.42; }
   .you, .reply, .err { animation: rise .25s ease-out; transition: opacity .3s; }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -57,9 +72,9 @@
 
   #type { display: none; gap: 8px; padding: 10px 14px 0; flex: none; }
   body.typing #type { display: flex; }
-  #t { flex: 1; min-width: 0; height: 46px; background: var(--card); color: #fff; border: 1px solid var(--line); border-radius: 23px; padding: 0 18px;
-       font: 16px -apple-system, system-ui; outline: 0; -webkit-user-select: text; user-select: text; }
-  #go { width: 46px; height: 46px; border-radius: 50%; background: #7aa2ff; color: #0b1020; font-size: 20px; font-weight: 700; }
+  #t { flex: 1; min-width: 0; height: 46px; background: var(--card); color: #fff; border: 1px solid var(--line); border-radius: 23px; padding: 11px 18px; resize: none; max-height: 34vh;
+       font: 16px/22px -apple-system, system-ui; outline: 0; -webkit-user-select: text; user-select: text; }
+  #type { align-items: flex-end; } #go { flex: none; width: 46px; height: 46px; border-radius: 50%; background: #7aa2ff; color: #0b1020; font-size: 20px; font-weight: 700; }
 
   #sheet { position: fixed; inset: 0; z-index: 2; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .2s; display: flex; align-items: flex-end; }
   #sheet.on { opacity: 1; pointer-events: auto; }
@@ -73,14 +88,13 @@
   #peekhead small { flex: 1; color: var(--dim); font-size: 13px; }
   #tabs { flex: none; display: flex; gap: 22px; padding: 0 20px; border-bottom: 1px solid var(--line); }
   #tabs button { height: 40px; color: var(--dim); font-size: 15px; border-bottom: 2px solid transparent; } #tabs .sel { color: #fff; border-color: var(--c); }
-  #running { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 10px 20px; } #running:empty { display: none; }
-  #running button { flex: none; max-width: 260px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #running small { color: #7aa2ff; margin-right: 7px; font-size: 12px; } #running .fin { color: var(--dim); } #running .fin small { color: #5fd39b; }
+  .running { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 10px 20px; } .running:empty { display: none; } body:not(.chat) #live { display: none; }
+  .running button { flex: none; max-width: 260px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .running small { color: #7aa2ff; margin-right: 7px; font-size: 12px; } .running .fin { color: var(--dim); } .running .fin small { color: #5fd39b; }
   #stream.term { padding: 10px 12px; overflow-x: auto; } #stream pre { margin: 0; font-family: ui-monospace, Menlo, monospace; line-height: 1.25; white-space: pre; color: #d6dae3; }
   #stream { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 20px calc(24px + env(safe-area-inset-bottom)); }
   #stream > div { margin: 0 0 10px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
   #stream .you { color: #9db9ff; margin-top: 20px; } #stream .do, #stream .out { font: 12.5px/1.45 ui-monospace, Menlo, monospace; }
-  #stream .do { color: #ffc93c; } #stream .out { color: var(--dim); padding-left: 10px; border-left: 2px solid var(--line); }
   * { touch-action: manipulation; }   /* no double-tap zoom (#orb has its own) */
   .mac { font-size: 17px; font-weight: 650; margin: 20px 0 0; } .mac:first-child { margin-top: 10px; }
   .grp { color: var(--dim); font-size: 13px; margin: 12px 0 2px; }
@@ -93,23 +107,27 @@
 </head>
 <body data-s="idle">
 <header><button id="who">…</button></header>
+<button id="mode" role="switch" aria-checked="true">Conversation mode<i></i></button>
+<div id="live" class="running"></div>
 <div id="feed"></div>
 <div id="said"></div>
 <div id="line"><span id="status"></span><button id="watch">Watch</button></div>
-<form id="type"><input id="t" placeholder="Type a message" enterkeyhint="send" autocomplete="off"><button id="go" aria-label="Send">↑</button></form>
+<form id="type"><textarea id="t" rows="1" placeholder="Type a message" enterkeyhint="send" autocomplete="off"></textarea><button id="go" aria-label="Send">↑</button></form>
 <footer>
   <button id="kb" class="side">Type</button>
   <button id="orb" aria-label="Talk"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 42C12 38 8 32 8 25C8 14 18 6 32 6S56 14 56 25S46 44 32 44C22 44 24 58 10 58"/><path class="b" d="M22 22V28"/><path class="b" d="M32 17V33"/><path class="b" d="M42 22V28"/></g></svg></button>
   <button id="end" class="side">Stop</button>
 </footer>
 <div id="sheet"><div id="panel"></div></div>
-<div id="peek"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="tabs"><button data-view="chat">Chat</button><button data-view="term">Terminal</button></div><div id="running"></div><div id="stream"></div></div>
+<div id="peek"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="tabs"><button data-view="chat">Chat</button><button data-view="term">Terminal</button></div><div id="running" class="running"></div><div id="stream"></div></div>
 <script>
   const $ = (id) => document.getElementById(id);
   const KEY = new URLSearchParams(location.search).get('k');
   const api = (p) => `${p}${p.includes('?') ? '&' : '?'}k=${encodeURIComponent(KEY)}`;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  const inline = (s) => esc(s).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1').replace(/^#{1,6} +(.+)$/gm, '<b>$1</b>').replace(/^( *)[-*] +/gm, '$1• ');
+  const md = (s) => blocks(s).replace(/\n*(<pre>[\s\S]*?<\/pre>)\n*/g, '$1');      // code and tables bring their own space
+  const blocks = (s) => s.split(/^(```[^\n]*\n[\s\S]*?(?:\n```|$(?![\s\S])))/m).map((p) => (p.startsWith('```') ? `<pre>${esc(p.replace(/^```[^\n]*\n/, '').replace(/\n```$/, ''))}</pre>` : /^ *\|.*\|/m.test(p) ? p.split(/((?:^ *\|.*\| *\n?)+)/m).map((x) => (/^ *\|/.test(x) ? `<pre>${esc(x.trimEnd())}</pre>` : inline(x))).join('') : inline(p))).join('');
   // Home-screen icon. Added here because the address needs the key.
   for (const rel of ['apple-touch-icon', 'icon']) document.head.append(Object.assign(document.createElement('link'), { rel, href: api('/icon.png') }));
   const HINT = 'Tap to talk, or hold';
@@ -122,7 +140,7 @@
   const add = (cls, html) => {
     if (cls === 'you') $('feed').querySelectorAll(':scope > *').forEach((e) => e.classList.add('old'));
     const d = document.createElement('div'); d.className = cls; d.innerHTML = html;
-    $('feed').appendChild(d); $('feed').scrollTo({ top: 1e9, behavior: 'smooth' });
+    $('feed').appendChild(d); if (speakOn || cls !== 'reply' && !['you', 'do', 'out'].includes(cls)) $('feed').scrollTo({ top: 1e9, behavior: 'smooth' }); return d;      // the live chat scrolls itself
   };
   const said = (s) => { $('said').textContent = s; $('said').scrollTop = 1e9; };
 
@@ -142,7 +160,7 @@
     + by(agents, (x) => x.space || 'no workspace').map(([w, rows]) => `<div class="grp">${esc(w)}</div>` + rows.map(rowHtml).join('')).join('');
   let panelHtml = '';
   function drawPanel() {
-    const html = listHtml() + `<div class="mac">Settings</div><button class="row" data-speak><span>Speak replies</span><small>${speakOn ? 'On' : 'Off'}</small></button><button class="row" data-fill><span>Say “still working on it”</span><small>${fillOn ? 'On' : 'Off'}</small></button>`;
+    const html = listHtml() + `<div class="mac">Settings</div><button class="row" data-fill><span>Say “still working on it”</span><small>${fillOn ? 'On' : 'Off'}</small></button>`;
     if (html !== panelHtml) $('panel').innerHTML = panelHtml = html;   // untouched when nothing changed, so a tap isn't lost
   }
   // PAGE: this page's version, filled in by the server. When you come back to a page that's out of date, it reloads itself
@@ -169,60 +187,60 @@
   $('who').onclick = () => { clearInterval(watching); loadAgents(); watching = setInterval(loadAgents, 5000); $('sheet').classList.add('on'); };
   $('sheet').onclick = (e) => {
     const row = e.target.closest('.row');
-    if (row?.dataset.speak !== undefined) { speakOn = !speakOn; localStorage.setItem('speak', speakOn ? '1' : '0'); if (!speakOn) hush(); return drawPanel(); }
     if (row?.dataset.fill !== undefined) { fillOn = !fillOn; localStorage.setItem('fill', fillOn ? '1' : '0'); if (fillOn) unlock(); return drawPanel(); }
     const a = row && agents.find((x) => x.terminal === row.dataset.t);
     if (a && !isDest(a)) {
       // Start clean: stop listening, speaking and following the last agent (it keeps working, you just leave the room).
       drop(); hush(); busy?.abort(); busy = null; state('idle', HINT);
       setDest(a); $('who').textContent = a.name; drawPanel();
-      add('you', esc(a.name)); if (a.last) add('reply', esc(a.last));       // where that agent left off
+      show();
     }
     if (row || e.target === $('sheet')) closeSheet();
   };
 
   // ---- Watching: what the agent is doing right now, as it happens -------------------------------------------------
   // Three views: its chat, the chat of an agent it started (sub), or its terminal exactly as it looks.
-  let watchGen = 0, runHtml = '';
-  const every = (g, route, draw) => (async () => {
-    while (g === watchGen) {
+  let watchGen = 0;
+  // Once a second, as long as alive(): get what's new, draw it in `box`, and say how the agent is doing.
+  const every = (alive, box, note, route, draw) => (async () => {
+    while (alive()) {
       try {
-        if (!document.hidden) {
-          const r = await fetch(api(route()), { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw 0;
-          const w = await r.json(); if (g !== watchGen) return;
-          const box = $('stream'), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;   // follow along, unless you scrolled up
+        if (!document.hidden && (box.id === 'stream' || !$('peek').classList.contains('on'))) {
+          const r = await fetch(api(route()), { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw r.status;
+          const w = await r.json(); if (!alive()) return;
+          const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;   // follow along, unless you scrolled up
           if (draw(w, box) && low) box.scrollTop = 1e9;
-          $('peekst').textContent = NOTE[w.status] ?? '';
+          note(NOTE[w.status] ?? '');
         }
-      } catch { if (g === watchGen) $('peekst').textContent = "Can't reach it, trying again"; }
+      } catch (e) { if (alive()) note(e === 404 ? 'No messages yet' : "Can't reach it, trying again"); }
       await new Promise((r) => setTimeout(r, 1000));
     }
   })();
-  const drawRunning = (list) => {
+  const drawRunning = (list, box = $('running')) => {
     const html = list.map((x) => `<button class="${x.done ? 'fin' : ''}" data-kind="${x.kind}" data-id="${esc(x.id)}" data-text="${esc(x.text)}" data-detail="${esc(x.detail ?? '')}"><small>${x.done ? 'done' : x.kind}</small>${esc(x.text)}</button>`).join('');
-    if (html !== runHtml) $('running').innerHTML = runHtml = html;
+    if (html !== box.was) box.innerHTML = box.was = html;
   };
   function watchAgent(view = 'chat', sub = null) {
-    const g = ++watchGen, a = dest; if (!a) return;
+    const g = ++watchGen, a = dest, alive = () => g === watchGen, note = (s) => { $('peekst').textContent = s; }; if (!a) return;
     $('peekwho').textContent = sub ? sub.text : a.name; $('peekst').textContent = 'Connecting…';
     $('stream').innerHTML = ''; $('stream').className = view; $('peek').classList.add('on');
     for (const b of $('tabs').children) b.classList.toggle('sel', b.dataset.view === view && !sub);
-    if (view === 'term') return every(g, () => `/screen?t=${a.terminal}`, (w, box) => {
+    if (view === 'term') return every(alive, $('stream'), note, () => `/screen?t=${a.terminal}`, (w, box) => {
       const pre = box.firstChild ?? box.appendChild(document.createElement('pre')); if (pre.textContent === w.text) return false;
       pre.style.fontSize = Math.max(8, Math.min(14, (box.clientWidth - 24) / ((w.cols || 80) * 0.603))) + 'px';   // the whole width fits, down to 8px; then it scrolls sideways
       pre.textContent = w.text; return true;
     });
     let at = 0, id = '';
-    every(g, () => `/watch?t=${a.terminal}&at=${at}&id=${id}&sub=${sub?.id ?? ''}`, (w, box) => {
+    every(alive, $('stream'), note, () => `/watch?t=${a.terminal}&at=${at}&id=${id}&sub=${sub?.id ?? ''}`, (w, box) => {
       if (w.fresh) box.innerHTML = '';
       for (const i of w.items) { const d = document.createElement('div'); d.className = i.kind; d.innerHTML = i.kind === 'say' ? md(i.text) : esc(i.text); box.append(d); }
       while (box.children.length > 300) box.firstChild.remove();
       ({ at, id } = w); drawRunning(w.running ?? []); return w.items.length > 0;
     });
   }
-  $('watch').onclick = () => { drawRunning([]); watchAgent(); };
+  $('watch').onclick = () => { drawRunning([]); watchAgent(speakOn ? 'chat' : 'term'); };
   $('tabs').onclick = (e) => { const v = e.target.closest('button')?.dataset.view; if (v) watchAgent(v); };
-  $('running').onclick = (e) => {
+  $('live').onclick = $('running').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.kind === 'agent') watchAgent('chat', { id: b.dataset.id, text: b.dataset.text }); else alert(b.dataset.detail);
   };
@@ -291,14 +309,47 @@
     });
   }
 
+  // ---- Conversation mode, on unless you turn it off -----------------------------------------------------------
+  // The same session either way. On: only what you said in conversation mode and its answers, short and read out loud.
+  // Off (chat): everything in that session as it happens, quiet.
+  let shown = 0, answer = null;   // answer: the reply on screen to what you just said; a later one takes its place
+  function setMode(chat) {
+    speakOn = !chat; localStorage.setItem('speak', speakOn ? '1' : '0');
+    document.body.classList.toggle('chat', chat); if (chat) hush();
+    $('mode').setAttribute('aria-checked', !chat); $('watch').textContent = chat ? 'Terminal' : 'Watch';
+    show();
+  }
+  const put = (i) => add(i.kind === 'say' ? 'reply' : i.kind, i.kind === 'say' ? md(i.text) : esc(i.text));
+  async function show() {
+    const n = ++shown, a = dest, box = $('feed'), alive = () => n === shown; answer = null; if (!a) return;
+    const bottom = () => box.scrollTo({ top: 1e9, behavior: 'instant' });
+    if (speakOn) {
+      let items; try { const r = await fetch(api('/talk?t=' + a.terminal)); items = r.ok ? (await r.json()).items : []; } catch { return; }
+      if (!alive()) return;
+      box.innerHTML = ''; items.forEach(put);
+      const last = agents.find(isDest)?.last; if (!items.length && last) add('reply old', esc(last));       // nothing yet: where that agent left off
+      return bottom();
+    }
+    let at = 0, id = '', was = null; box.innerHTML = ''; drawRunning([], $('live'));
+    every(alive, box, (s) => { if (s !== was && document.body.dataset.s === 'idle' && !$('t').value) status(s ? s[0].toUpperCase() + s.slice(1) : HINT); was = s; }, () => `/watch?t=${a.terminal}&at=${at}&id=${id}`, (w) => {
+      if (w.fresh) box.querySelectorAll(':scope > :not(.pend)').forEach((e) => e.remove());
+      for (const i of w.items) { if (i.kind === 'you') box.querySelector('.pend')?.remove(); put(i); }
+      for (const p of box.querySelectorAll('.pend')) box.append(p);         // not read by the agent yet: stays last
+      while (box.children.length > 300) box.firstChild.remove();
+      ({ at, id } = w); drawRunning(w.running ?? [], $('live')); if (w.fresh) bottom(); return w.items.length > 0;
+    });
+  }
+  $('feed').onclick = (e) => e.target.closest('.do, .out')?.classList.toggle('all');
+  $('mode').onclick = () => setMode(speakOn);
+
   // ---- Sending ------------------------------------------------------------------------------------------------
   let busy = null;   // the AbortController of the message being answered
   async function send(words) {
     words = words.trim(); if (!words) return;
     if (!dest) return state('idle', 'No agent to talk to');
-    busy?.abort(); hush(); said('');
+    busy?.abort(); hush(); said(''); $('kb').textContent = 'Type';
     const me = busy = new AbortController();
-    tick(); add('you', esc(words)); state('work', 'Sending…');
+    tick(); add(speakOn ? 'you' : 'you pend', esc(words)); answer = null; state('work', 'Sending…');
     let lastSound = Date.now(), nFill = 0;
     const fill = (kind, after) => {
       const list = fillers[kind];
@@ -311,7 +362,7 @@
       queued: () => { now('Up next, after its current task'); fill('queued', 0); },
       thinking: () => { now('Thinking…'); fill('still', 12000); },
       tool: (e) => { now(e.text || 'Working…'); fill('still', 12000); },
-      text: (e) => { if (!e.text) return; add('reply', md(e.text)); lastSound = Date.now(); if (speakOn && ctx && !rec) speak(e.text); else now('Working…'); },
+      text: (e) => { if (!e.text) return; if (speakOn) { answer?.remove(); answer = add('reply', md(e.text)); } lastSound = Date.now(); if (speakOn && ctx && !rec) speak(e.text); else now('Working…'); },
       error: (e) => add('err', esc(e.text || 'Something went wrong')),
     };
     try {
@@ -370,7 +421,8 @@
     turn.settle = () => {
       if (rec !== turn) return;
       rec = null;
-      if (words.trim()) send(words);
+      if (words.trim() && !speakOn) fix();          // in Chat, what you say goes in the box first
+      else if (words.trim()) send(words);
       else if (turn.blocked) state('idle', turn.blocked);
       else if (busy) state('work', 'Working…');
       else state('idle', HINT);
@@ -381,7 +433,7 @@
       r.onresult = (e) => {
         if (rec !== turn || turn.r !== r) return;
         words = [turn.carry, joinHeard(Array.from(e.results, (x) => x[0].transcript))].filter(Boolean).join(' ');
-        said(words);
+        said(words); $('kb').textContent = 'Edit';
       };
       r.onerror = (e) => { if (rec === turn) turn.blocked ||= NO_EARS[e.error] ?? ''; };
       r.onend = () => {
@@ -393,9 +445,16 @@
     };
     turn.open();
     if (rec !== turn) return;
-    state('listen', 'Listening, let go to send');
+    state('listen', speakOn ? 'Listening, let go to send' : 'Listening, let go when done');
   }
-  const drop = () => { const r = rec; rec = null; try { r?.r?.abort(); } catch {} said(''); };
+  const drop = () => { const r = rec; rec = null; try { r?.r?.abort(); } catch {} said(''); $('kb').textContent = 'Type'; };
+  // Your words so far, in the box, to fix before you send them. What you say next is added to them.
+  function fix(open) {
+    const all = [$('t').value.trim(), words.trim()].filter(Boolean).join(' '); words = ''; drop();
+    document.body.classList.add('typing'); $('t').value = all; grow(); if (open) { $('t').focus(); $('t').setSelectionRange(all.length, all.length); }
+    state(busy ? 'work' : 'idle', 'Fix anything, then send');
+  }
+  const grow = () => { const t = $('t'); t.style.height = 'auto'; t.style.height = Math.max(46, t.scrollHeight + 2) + 'px'; t.scrollTop = 1e9; };
 
   let held = null;   // { t, was }: when the button went down, and whether it was already listening
   $('orb').addEventListener('pointerdown', (e) => {
@@ -409,19 +468,21 @@
     const h = held; held = null; $('orb').classList.remove('down'); if (speakOn) unlock();
     if (Date.now() - h.t > 350) return finish();      // held: send
     if (h.was) { if (words.trim()) finish(); else end(); return; }   // tapped while listening: send now, or stop
-    if (rec) { tapped = true; status('Listening, tap to send'); }
+    if (rec) { tapped = true; status(speakOn ? 'Listening, tap to send' : 'Listening, tap when done'); }
   };
   $('orb').addEventListener('pointerup', up);
   $('orb').addEventListener('pointercancel', up);
-  document.addEventListener('contextmenu', (e) => { if (e.target !== $('t')) e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => { if (e.target !== $('t') && !(document.body.classList.contains('chat') && e.target.closest('#feed'))) e.preventDefault(); });
   function end() { drop(); hush(); if (busy) state('work', 'Working…'); else state('idle', HINT); }
   $('end').onclick = end;
 
   // ---- Typing -------------------------------------------------------------------------------------------------
-  $('kb').onclick = () => { if (document.body.classList.toggle('typing')) $('t').focus(); else $('t').blur(); };
-  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; if (speakOn) unlock(); drop(); send(v); };
+  $('said').onclick = () => { if (rec && words.trim()) fix(true); };
+  $('kb').onclick = () => { if (rec && words.trim()) return fix(true); if (document.body.classList.toggle('typing')) $('t').focus(); else $('t').blur(); };
+  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; if (!v.trim()) return; $('t').value = ''; grow(); $('t').blur(); document.body.classList.remove('typing'); if (speakOn) unlock(); drop(); send(v); };
+  $('t').oninput = grow; $('t').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('type').requestSubmit(); } };
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAgents().then(update); if (document.body.dataset.s !== 'idle') { lock = null; awake(true); } } });
-  state('idle', HINT); loadAgents().then(update);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAgents().then(update).then(() => { if (speakOn && !busy && !rec) show(); }); if (document.body.dataset.s !== 'idle') { lock = null; awake(true); } } });
+  state('idle', HINT); setMode(!speakOn); loadAgents().then(update).then(show);
 </script>
 </body></html>

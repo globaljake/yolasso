@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { ALOUD, appOf, appName, statusOf, titleOf, chatOf, readChat, readEnd, terminals, getTerminal } from './chats.mjs';
+import { ALOUD, isAloud, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, readEnd, terminals, getTerminal } from './chats.mjs';
 const run = promisify(execFile);
 const HC = 'hc';   // Herdr's own command, found on the PATH the app sets
 const short = (s, n = 32) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
@@ -40,14 +40,20 @@ async function lastOf(t, all) {
 }
 
 // Pure: one transcript entry -> what to show when watching: [{kind: you | say | do | out, text}].
+const yours = (c) => {
+  const aloud = isAloud(c), said = c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(ALOUD, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' ');
+  const text = aloud ? said.trim().replace(/^\/lasso-converse\b\s*/, '') || 'Catch me up' : said.trim();
+  return text ? [{ kind: 'you', text: short(text, 600), ...(aloud && { aloud }) }] : [];
+};
 const textOf = (c) => (typeof c === 'string' ? c : (c || []).map((b) => b.text ?? '').join('\n'));
 export const watchItems = (e) => {
   if (e.isSidechain || e.isMeta) return [];
   const c = e.message?.content, item = (kind, text, n) => (text?.trim() ? [{ kind, text: short(text.trim(), n) }] : []);
   if (e.type === 'user' && typeof c === 'string') {
     if (/^<(local-command|task-notification|system)/.test(c)) return [];
-    return item('you', c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(ALOUD, '').replace(/<[^>]+>/g, ' '), 600);
+    return yours(c);
   }
+  if (e.type === 'attachment') return e.attachment?.type === 'queued_command' && typeof e.attachment.prompt === 'string' && !/^</.test(e.attachment.prompt) ? yours(e.attachment.prompt) : [];      // sent while it was busy
   if (e.type === 'user') return (c || []).flatMap((b) => (b.type === 'tool_result' ? item('out', textOf(b.content), 400) : /^Base directory for this skill/.test(b.text) ? [] : item('you', b.text, 600)));
   if (e.type !== 'assistant') return [];
   return (c || []).flatMap((b) => {
@@ -108,6 +114,14 @@ async function watchOther(t, from, id) {
   const chat = await chatOf(t); if (!chat) return { id: '', at: 0, fresh: id !== '', status: statusOf(t), items: [], running: [] };
   const { at, items } = await readChat(chat, id === chat.id ? from : 0);
   return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => i.kind !== 'end').slice(-80).map((i) => ({ kind: i.kind, text: short(i.text, LONG[i.kind] ?? 400) })), running: [] };
+}
+// The conversation you've had with an agent in conversation mode, in the chat it's in now (its last 8 MB).
+export async function talk(terminal) {
+  const t = await getTerminal(terminal), most = 8 * 1024 * 1024;
+  if (appOf(t) !== 'claude-code') { const c = await chatOf(t); return { items: c ? conversation((await readChat(c, 0, most)).items).slice(-60) : [] }; }
+  const { buf } = await readEnd(await transcriptOf(t.foreground?.pid), 0, most);
+  const items = buf.toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : watchItems(e); } catch { return []; } });
+  return { items: conversation(items).slice(-60) };
 }
 // The terminal's screen, exactly as it is.
 export async function screen(terminal) {

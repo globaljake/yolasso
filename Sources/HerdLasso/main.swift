@@ -25,7 +25,7 @@ app.run()
     talk = Talk()
     setup = Setup(talk, model, phone)
     Voice.share()
-    if Voice.taught { Voice.teach(true) }      // keeps the skill up to date with the app
+    if Settings.ready { Voice.teach() }      // keeps the skill up to date with the app
     menu = Menu(talk, phone, setup)
     if let i = CommandLine.arguments.firstIndex(of: "--demo") { demo = Demo(talk, Array(CommandLine.arguments[(i + 1)...])) }
     else if CommandLine.arguments.contains("--get-model") {   // only the download, then quit

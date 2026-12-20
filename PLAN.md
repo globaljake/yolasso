@@ -6,7 +6,7 @@ A free, open-source Mac app for Herdr users, and a phone-only version for Linux 
 2. [x] Setup window: welcome, permissions, your talk key, try it, pick an agent.
 3. [x] Voice: Phonon 31M (Gradium, Apache 2.0) inside the app, 8 voices, "Pick a voice" screen. Chosen by a test
        (checks/voice-sentences.txt): Harper and Juniper clearest. checks/voice.mjs tests how replies are put into words.
-4. [x] Talk-back skill (helpers/skill, /lasso), added only when switched on. An agent that doesn't know it yet gets the words again.
+4. [x] Talk-back skill (helpers/skill, lasso-converse), always on: conversation is the point. An agent that doesn't know it yet gets the words again.
    [x] Phone setup with Tailscale, in the setup window and the menu. Not tested: a Tailscale account that has never used Serve.
    [x] Linux: install.sh and the `herdlasso` command. Tested on Ubuntu 24.04 (x64, WSL); not on ARM, or where Tailscale is missing.
    [x] Any agent, not just Claude Code (helpers/chats.mjs). Tested with the real programs and a pretend model: Codex 0.179,

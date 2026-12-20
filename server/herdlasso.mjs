@@ -5,7 +5,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import qrcode from './qrcode.mjs';
 import { VOICES } from '../helpers/voice.mjs';
 
@@ -15,14 +14,13 @@ const HELP = `Herd Lasso: talk to the agents you run in Herdr, from your phone.
   herdlasso qr             show the code to scan with your phone
   herdlasso status         what's running
   herdlasso voice [name]   the voices, or pick one
-  herdlasso skill on|off   teach Claude Code to give short answers that sound natural
   herdlasso reset          make a new code; phones with the old one are signed out
   herdlasso uninstall      remove Herd Lasso from this computer`;
 
 const PORT = 8791, HOME = os.homedir();
 const APP = path.join(HOME, '.local/share/herdlasso'), DATA = path.join(HOME, '.config/herdlasso'), COMMAND = path.join(HOME, '.local/bin/herdlasso');
 const KEY = path.join(DATA, 'phone.key'), VOICE = path.join(DATA, 'voice'), UNIT = path.join(HOME, '.config/systemd/user/herdlasso.service');
-const SKILL = path.join(HOME, '.claude/skills/lasso/SKILL.md');
+const SKILLS = ['.claude', '.agents'].map((d) => path.join(HOME, d, 'skills/lasso-converse/SKILL.md'));      // Claude Code's folder, and the one other agents share
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
@@ -67,11 +65,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const which = (cmd) => quiet('sh', '-c', `command -v ${cmd}`)?.trim();
 const answers = () => fetch(`http://127.0.0.1:${PORT}/icon.png?k=${read(KEY)}`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
 const served = () => addresses(parse(quiet('tailscale', 'serve', 'status', '--json')));
-async function yes(question) {
-  if (!process.stdin.isTTY) return false;
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  try { return !/^n/i.test(await rl.question(`${question} [Y/n] `)); } finally { rl.close(); }
-}
 
 async function page() {
   const hc = which('hc'); if (!hc) stop('Herdr isn\'t installed for this user. Get it at https://herdr.dev, then run: herdlasso setup');
@@ -87,12 +80,12 @@ async function page() {
     console.log(`  To keep it running when you're logged out: sudo loginctl enable-linger ${me}`);
 }
 
-const ours = () => /herd-lasso/.test(read(SKILL));
-function teach(on) {
-  if (read(SKILL) && !ours()) return console.log('  You already have a skill of your own called "lasso", so I left it alone.');
-  if (on) { fs.mkdirSync(path.dirname(SKILL), { recursive: true }); fs.copyFileSync(path.join(APP, 'helpers/skill/SKILL.md'), SKILL); }
-  else if (ours()) { fs.rmSync(SKILL); try { fs.rmdirSync(path.dirname(SKILL)); } catch {} }
-  console.log(on ? '✓ Claude Code knows how to talk back' : '✓ The skill is off');
+const ours = (f) => /herd-lasso/.test(read(f)), has = (d) => fs.existsSync(path.join(HOME, d));
+// The skill, for the agents you have. A file with that name that isn't ours stays as it is.
+function teach() {
+  const want = [has('.claude'), ['.agents', '.codex', '.gemini', '.pi', '.qwen', '.config/opencode'].some(has)];
+  for (const f of SKILLS.filter((f, i) => want[i] && (!read(f) || ours(f)))) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.copyFileSync(path.join(APP, 'helpers/skill/SKILL.md'), f); }
+  console.log('✓ Your agents know conversation mode');
 }
 
 function connect() {
@@ -118,14 +111,13 @@ function show() {
 const commands = {
   async setup() {
     await page();
-    if (ours()) teach(true);       // keeps it up to date
-    else if (fs.existsSync(path.join(HOME, '.claude')) && !read(SKILL) && await yes('Teach Claude Code to give short answers that sound natural? Adds a small skill to ~/.claude/skills.')) teach(true);
+    teach();
     connect(); console.log('✓ Connected with Tailscale'); show();
   },
   qr: show,
   async status() {
     const { ours: at } = served();
-    console.log(`Phone page   ${(await answers()) ? 'running' : 'not running'}\nAddress      ${at ? link(at, '…') : 'none yet'}\nVoice        ${read(VOICE) || 'Harper'}\nSkill        ${ours() ? 'on' : 'off'}`);
+    console.log(`Phone page   ${(await answers()) ? 'running' : 'not running'}\nAddress      ${at ? link(at, '…') : 'none yet'}\nVoice        ${read(VOICE) || 'Harper'}`);
   },
   voice(name) {
     const v = VOICES.find((x) => x.toLowerCase() === name?.toLowerCase());
@@ -133,12 +125,11 @@ const commands = {
     if (v) fs.writeFileSync(VOICE, v);
     console.log(v ? `✓ ${v} reads your replies now` : VOICES.map((x) => `${x === (read(VOICE) || 'Harper') ? '●' : ' '} ${x}`).join('\n'));
   },
-  skill(on) { if (!['on', 'off'].includes(on)) stop('Use: herdlasso skill on, or herdlasso skill off'); teach(on === 'on'); },
   async reset() { fs.rmSync(KEY, { force: true }); await page(); show(); },
   uninstall() {
     const { ours: at } = served(); if (at) quiet('tailscale', 'serve', `--https=${at.https}`, 'off');
     quiet('systemctl', '--user', 'disable', '--now', 'herdlasso'); fs.rmSync(UNIT, { force: true }); quiet('systemctl', '--user', 'daemon-reload');
-    if (ours()) teach(false);
+    for (const f of SKILLS.filter(ours)) { fs.rmSync(f); try { fs.rmdirSync(path.dirname(f)); } catch {} }
     for (const p of [APP, DATA, COMMAND]) fs.rmSync(p, { recursive: true, force: true });
     console.log('✓ Herd Lasso is gone from this computer');
   },

@@ -45,7 +45,7 @@ import WebKit
 
   // ---- the page ----
 
-  func go(_ to: String) { step = to; capturing = false; if to == "phone" { phone.check() }; if step != "voice" { talk.hush() }; talk.deaf = to != "try"; draw() }
+  func go(_ to: String) { step = to; capturing = false; if to == "phone" { phone.check() }; if to == "voice", fake == nil { Voice.teach() }; if step != "voice" { talk.hush() }; talk.deaf = to != "try"; draw() }
   func draw() {
     let k = Settings.key
     let m: [String: Any] = switch model.state {
@@ -64,7 +64,7 @@ import WebKit
       "agents": talk.agents.list.map { ["terminal": $0.terminal, "name": $0.name, "app": $0.app ?? "", "space": $0.space ?? ""] },
     ]
     s["voices"] = Voice.all.map { ["name": $0.name, "about": $0.about] }; s["voice"] = Settings.voice
-    s["speak"] = Settings.speak; s["taught"] = Voice.taught; s["blocked"] = Voice.blocked || !Voice.hasClaude; s["speaking"] = talk.isSpeaking
+    s["speaking"] = talk.isSpeaking
     s["phone"] = switch phone.state {
       case .noTailscale: ["at": "get"]
       case .signedOut: ["at": "signin"]
@@ -100,8 +100,6 @@ import WebKit
       keysAsked = true; draw()
     case "capture": capturing = true; draw()
     case "voice": if let v = b["arg"] as? String { Voice.pick(v); talk.sample(); draw() }
-    case "speak": Settings.speak.toggle(); draw()
-    case "teach": Voice.teach(!Voice.taught); draw()
     case "tailscale": switch phone.state {
       case .noTailscale: NSWorkspace.shared.open(URL(string: "https://tailscale.com/download/mac")!)
       case .signedOut: Phone.openTailscale()

@@ -31,6 +31,11 @@ export const titleOf = (t) => {
 export const ALOUD = '(Your reply will be read aloud: answer first, plain spoken words, 40 words at most, no markdown, code, paths or links.)';
 const item = (kind, text, id) => (text?.trim() || kind === 'end' ? [{ kind, text: text?.trim() ?? '', id }] : []);
 const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(ALOUD, '');
+const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?lasso-converse\b/;
+export const isAloud = (s) => s.includes(ALOUD) || SKILL.test(s);
+// Something you said. `aloud`: in conversation mode.
+const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
+const you = (c) => item('you', texts(c)).map((i) => (isAloud(raw(c)) ? { ...i, aloud: true } : i));
 const parse = (s) => { try { return JSON.parse(s); } catch { return {}; } };
 // A tool and what it was asked: "shell: List the files", then the command.
 const tool = (name, i = {}, id) => item('do', [name + (i.description ? ': ' + i.description : ''), i.command ?? i.cmd ?? i.file_path ?? i.filePath ?? i.path ?? i.pattern ?? i.query ?? i.url ?? i.prompt ?? ''].map((x) => (Array.isArray(x) ? x.join(' ') : String(x))).filter(Boolean).join('\n'), id);
@@ -39,7 +44,7 @@ export const READ = {
   codex({ type, payload: p }) {
     if (type === 'event_msg') return ['task_complete', 'turn_aborted'].includes(p?.type) ? item('end', '', p.turn_id) : [];
     if (type !== 'response_item') return [];
-    if (p.type === 'message' && p.role === 'user') return /^\s*(<|# AGENTS\.md)/.test(texts(p.content)) ? [] : item('you', texts(p.content));      // the rest is context it adds itself
+    if (p.type === 'message' && p.role === 'user') return /^\s*(<|# AGENTS\.md)/.test(texts(p.content)) ? [] : you(p.content);      // the rest is context it adds itself
     if (p.type === 'message' && p.role === 'assistant') return item('say', texts(p.content), p.id);
     if (p.type === 'function_call') return tool(p.name, parse(p.arguments), p.call_id);
     if (p.type === 'custom_tool_call') return tool(p.name, { command: p.input }, p.call_id);
@@ -48,7 +53,7 @@ export const READ = {
   },
   pi({ type, id, message: m }) {
     if (type !== 'message') return [];
-    if (m.role === 'user') return item('you', texts(m.content));
+    if (m.role === 'user') return you(m.content);
     if (m.role === 'toolResult') return item('out', texts(m.content));
     if (m.role !== 'assistant') return [];
     const all = (m.content ?? []).flatMap((b, i) => (b.type === 'text' ? item('say', b.text, id + i) : b.type === 'toolCall' ? tool(b.name, b.arguments, b.id) : []));
@@ -56,13 +61,13 @@ export const READ = {
   },
   // Gemini writes a record again each time it changes: first its words, then its tools as they go.
   gemini({ type, id, content, toolCalls }) {
-    if (type === 'user') return item('you', texts(content));
+    if (type === 'user') return you(content);
     if (type !== 'gemini') return [];
     return toolCalls?.length ? toolCalls.flatMap((c) => (['success', 'error', 'cancelled'].includes(c.status) ? tool(c.name, c.args, c.id) : [])) : item('say', texts(content), id);
   },
   'qwen-code'({ type, uuid, message: m }) {
     const parts = m?.parts ?? [];
-    if (type === 'user') return item('you', texts(parts));
+    if (type === 'user') return you(parts);
     if (type === 'tool_result') return parts.flatMap((p) => item('out', String(p.functionResponse?.response?.output ?? '')));
     if (type !== 'assistant') return [];
     return parts.flatMap((p, i) => (p.functionCall ? tool(p.functionCall.name, p.functionCall.args, p.functionCall.id) : p.thought ? [] : item('say', p.text, uuid + i)));
@@ -70,7 +75,7 @@ export const READ = {
   // One message from the database with its parts, version 1 or 2.
   opencode({ id, type, data, parts }) {
     if (type === 'idle') return item('end', '', id);
-    if (type === 'user') return item('you', data.text ?? texts(parts.filter((p) => p.type === 'text' && !p.synthetic)));
+    if (type === 'user') return you(data.text ?? parts.filter((p) => p.type === 'text' && !p.synthetic));
     if (type !== 'assistant') return [];
     const all = parts.flatMap((p, i) => (p.type === 'text' ? item('say', p.text, id + i) : p.type === 'tool' ? tool(p.name ?? p.tool, p.state?.input, p.callID ?? p.id) : []));
     return data.error || (data.finish && data.finish !== 'tool-calls') ? [...all, ...item('end', '', id)] : all;
@@ -80,6 +85,17 @@ export const READ = {
 // Of the chats that could be this terminal's, the likeliest. `alone`: no other agent of this kind works in that folder, so
 // the newest is it. Otherwise the one that began when the program did.
 export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alone ? b.touched - a.touched : Math.abs(a.began - start) - Math.abs(b.began - start)))[0] ?? null;
+
+// A chat's items -> the conversation you had with it: what you said in conversation mode, each with its final answer.
+export const conversation = (items) => {
+  const out = []; let open = false, said = false;
+  for (const i of items) {
+    if (i.kind === 'you') { open = !!i.aloud; said = false; if (open) out.push({ kind: 'you', text: i.text }); }
+    else if (i.kind === 'end' && said) open = false;
+    else if (i.kind === 'say' && open) { if (said) out.pop(); out.push({ kind: 'say', text: i.text }); said = true; }
+  }
+  return out;
+};
 
 // ---- effects ---------------------------------------------------------------------------------------------------
 
@@ -91,11 +107,11 @@ async function startOf(pid) {
   const m = (await run('ps', ['-o', 'etime=', '-p', String(pid)]).catch(() => ({ stdout: '' }))).stdout.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/);
   return m ? Date.now() - 1000 * (+(m[1] ?? 0) * 86400 + +(m[2] ?? 0) * 3600 + +m[3] * 60 + +m[4]) : 0;
 }
-// The end of a file, from `from` on but never more than its last TAIL bytes.
-export async function readEnd(file, from = 0) {
+// The end of a file, from `from` on but never more than its last `most` bytes.
+export async function readEnd(file, from = 0, most = TAIL) {
   const fh = await fs.promises.open(file);
   try {
-    const { size } = await fh.stat(), start = Math.max(0, Math.min(from, size), size - TAIL), buf = Buffer.alloc(size - start);
+    const { size } = await fh.stat(), start = Math.max(0, Math.min(from, size), size - most), buf = Buffer.alloc(size - start);
     await fh.read(buf, 0, buf.length, start);
     return { buf, start };
   } finally { await fh.close(); }
@@ -162,9 +178,9 @@ export async function chatOf(t, others) {
   return likeliest(all, await startOf(pid), peers.length < 2);
 }
 // What's new in a chat after `at`.
-export async function readChat(chat, at = 0) {
+export async function readChat(chat, at = 0, most = TAIL) {
   if (chat.app === 'opencode') return openCodeRead(chat.id, at);
-  const { buf, start } = await readEnd(chat.file, at), end = buf.lastIndexOf(10) + 1;                 // only whole lines
+  const { buf, start } = await readEnd(chat.file, at, most), end = buf.lastIndexOf(10) + 1;                 // only whole lines
   return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { return READ[chat.app](JSON.parse(l)); } catch { return []; } }) };
 }
 // Every terminal that's running on this computer.

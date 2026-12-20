@@ -22,7 +22,7 @@ import AVFoundation
     let target = talk.agents.target
     m.addItem(sub("Talking to: \(target?.name ?? "nobody")", agents(target)))
     m.addItem(.separator())
-    m.addItem(row("Speak replies", on: Settings.speak) { Settings.speak.toggle() })
+    m.addItem(row("Conversation mode", on: Settings.speak) { [talk] in Settings.speak.toggle(); if !Settings.speak { talk.hush() } })
     m.addItem(sub("Voice: \(Settings.voice)", voices()))
     m.addItem(row("Show every step", on: !Settings.compact) { [talk] in Settings.compact.toggle(); talk.bar.ui("compact", ["on": Settings.compact]) })
     m.addItem(sub("Open on your phone", phoneItems()))
@@ -67,7 +67,6 @@ import AVFoundation
   private func voices() -> [NSMenuItem] {
     Voice.all.map { v in row("\(v.name)   \(v.about)", on: v.name == Settings.voice) { [talk] in Voice.pick(v.name); talk.sample() } }
       + [.separator(), row("Say “still working on it”", on: Settings.fill) { Settings.fill.toggle() }]
-      + (!Voice.hasClaude ? [] : [Voice.blocked ? label("You have your own /lasso skill") : row("Teach Claude Code to talk back", on: Voice.taught) { Voice.teach(!Voice.taught) }])
   }
 
   // The phone page and its QR code. The link holds a secret key.

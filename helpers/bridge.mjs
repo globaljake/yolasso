@@ -26,8 +26,8 @@ const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the t
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
-// With our skill installed (helpers/skill): "/lasso <words>". Without it the request goes along with the words.
-export const buildMessage = ({ words, speak, skill }) => (!speak ? words : skill ? `/lasso ${words}` : `${words}\n\n${ALOUD}`);
+// With our skill installed (helpers/skill): "/lasso-converse <words>". Without it the request goes along with the words.
+export const buildMessage = ({ words, speak, skill }) => (!speak ? words : skill ? `/lasso-converse ${words}` : `${words}\n\n${ALOUD}`);
 
 // Letters and digits only, lower case: survives JSON escaping, XML wrapping (<command-args>) and smart quotes.
 export const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -40,7 +40,13 @@ export const isOurMessage = (entry, needle) =>
   !entry.toolUseResult &&
   normalize(JSON.stringify(entry.message ?? entry.attachment ?? '')).includes(needle);
 
-export const isUnknown = (e) => e.type === 'system' && /Unknown (command|skill): \/?lasso\b/.test(typeof e.content === 'string' ? e.content : JSON.stringify(e.content ?? ''));
+export const isUnknown = (e) => e.type === 'system' && /Unknown (command|skill): \/?lasso-converse\b/.test(typeof e.content === 'string' ? e.content : JSON.stringify(e.content ?? ''));
+
+// What Herdr says when it can't deliver -> words for a person.
+export const whyNot = (err, code) => {
+  let e = {}; try { e = JSON.parse(err).error ?? {}; } catch {}
+  return e.kind === 'blocked' ? 'This agent is waiting for your answer. Look at its terminal first, then try again.' : `Couldn't send that: ${e.message ?? (err.trim() || `exit ${code}`)}`;
+};
 
 const toolLabel = (name, input = {}) => {
   const detail = input.description || input.query || input.file_path || input.skill || input.pattern || '';
@@ -92,14 +98,14 @@ function locate(terminal) {
 }
 
 // Only our own skill counts, not someone's command with the same name.
-const hasSkill = () => { try { return /herd-lasso/.test(fs.readFileSync(path.join(CLAUDE, 'skills', 'lasso', 'SKILL.md'), 'utf8')); } catch { return false; } };
+const hasSkill = () => { try { return /herd-lasso/.test(fs.readFileSync(path.join(CLAUDE, 'skills', 'lasso-converse', 'SKILL.md'), 'utf8')); } catch { return false; } };
 
 function send(terminal, text) {
   return new Promise((resolve) => {
     const p = spawn(HC, ['send', terminal, text], { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     p.stderr.on('data', (d) => (err += d));
-    p.on('exit', (code) => resolve(code === 0 ? null : err.trim() || `exit ${code}`));
+    p.on('exit', (code) => resolve(code === 0 ? null : whyNot(err, code)));
   });
 }
 
@@ -131,7 +137,7 @@ async function followOther(t, words) {
   const t0 = Date.now(), name = appName(appOf(t)), needle = needleFor(words), busy = statusOf(t) === 'working';
   const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? fs.statSync(c.file).size : c.touched])));
   const err = await send(t.address, buildMessage({ words, speak: process.argv.includes('--speak') }));
-  if (err) fail(`send failed: ${err}`);
+  if (err) fail(err);
   emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
   const seen = new Set(), done = () => { emit({ ev: 'done' }); process.exit(0); };
   let chat = null, at = 0, worked = false, said = false, asked = false, quiet = 0, found = 0;
@@ -178,7 +184,7 @@ async function main() {
 
   const skill = speak && hasSkill();
   const err = await send(terminal, buildMessage({ words, speak, skill }));
-  if (err) fail(`send failed: ${err}`);
+  if (err) fail(err);
   emit({ ev: 'sent' });
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
   for (const until = Date.now() + 6000; loc.err && Date.now() < until;) { await sleep(250); loc = locate(terminal); }
@@ -192,7 +198,7 @@ async function main() {
   let started = false, again = false;
   const stop = tail(loc.file, offset, (entry) => {
     // An agent that was running before the skill was added may not know it yet, and drops the message: send it the plain way.
-    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, speak, skill: false })).then((e) => { if (e) fail(`send failed: ${e}`); }); return; }
+    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, speak, skill: false })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
       // A queued message can wait a long time behind the current turn: no fallback then, wait for our words.
       if (!isOurMessage(entry, needle) && (busy || Date.now() - t0 < START_FALLBACK_MS)) return;

@@ -20,6 +20,18 @@ Install it on each computer your agents run on. It talks only to the agents on t
 The phone page also needs [Tailscale](https://tailscale.com) on the computer and on your phone, signed in to the same account.
 It's free for personal use, and setup walks you through it.
 
+## Conversation mode
+
+This is how Herd Lasso works: you talk, and hear an answer of a sentence or two. The details stay in the session. Say "catch me
+up" for what's done, what's happening and what the agent needs from you.
+
+Want it quiet? Turn conversation mode off, at the top of the phone page or in the lasso menu on your Mac. Then it's a plain chat
+with the same session: full answers on screen. Your phone then shows the whole session live, with everything the agent does. Turn
+it back on and you see only your conversation: each thing you said in conversation mode, and its answer.
+
+Setup teaches your agents this with a small skill, `lasso-converse`. You can also run it yourself, for the short version of where a
+session stands: in Claude Code, type `/lasso-converse`.
+
 ## Which agents
 
 Any agent that runs in Herdr, with any model.
@@ -44,9 +56,9 @@ Then hold your key, talk, and let go. Everything else is in the lasso icon in yo
 
 **Remove:**
 
-1. In the lasso menu, turn off **Voice → Teach Claude Code to talk back** and **turn off the phone page**, if you use them.
-2. Quit Herd Lasso and drag it to the Trash.
-3. Delete the folder `~/Library/Application Support/Herd Lasso`.
+1. If you use your phone with it, turn that off in the lasso menu. Then quit Herd Lasso and drag it to the Trash.
+2. Delete the folders `~/Library/Application Support/Herd Lasso`, `~/.claude/skills/lasso-converse` and
+   `~/.agents/skills/lasso-converse`.
 
 ## On a Linux server
 
@@ -66,7 +78,6 @@ or signed out, it tells you what to run. Everything stays in your home folder, a
 | `herdlasso qr` | Show the code again |
 | `herdlasso status` | See what's running |
 | `herdlasso voice Juniper` | Change the voice (`herdlasso voice` lists them) |
-| `herdlasso skill on` | Teach Claude Code to give short answers that sound natural. Other agents are asked to each time |
 | `herdlasso reset` | Make a new code and sign out every phone |
 | `herdlasso uninstall` | Remove it all |
 
@@ -78,7 +89,9 @@ If the command isn't found, use `~/.local/bin/herdlasso`.
 
 1. Install Tailscale and sign in to the same account as your computer.
 2. Scan the code with the Camera app, and open the link in Safari or Chrome.
-3. Allow the microphone, pick an agent, and hold the button to talk.
+3. Allow the microphone, pick an agent, and hold the button to talk, or tap it to start and stop.
+4. Got a word wrong? Tap **Edit** while you talk, or tap the words, and fix them before you send. With conversation mode off, your
+   words always go into the box first.
 
 To keep it handy, use **Share → Add to Home Screen**. With several computers, each has its own code and its own icon.
 
@@ -100,7 +113,8 @@ Herd Lasso is an independent project, not made by or connected with Herdr or Ant
   kind keeps its chat (add a new kind there), `bridge.mjs` sends your words and
   follows the reply, `server.mjs` and `phone.html` are the phone page. They use Herdr's `hc` command, and only read the agents' files.
 - `helpers/voice.mjs` reads replies aloud with [Phonon](https://huggingface.co/gradium/phonon-31m-en), and `helpers/skill` is the
-  small skill that teaches Claude Code to answer in words that sound good. It goes into `~/.claude/skills/lasso` only if you turn it on.
+  small skill for conversation mode. Claude Code is sent `/lasso-converse` with your words; other agents can use the skill too, and get a short
+  note with your words, which works in all of them.
 - `install.sh` and `server`: the Linux version and its `herdlasso` command. `fetch.sh` downloads Node and the voice for both.
 - On your Mac: the speech model and the phone's secret key in `~/Library/Application Support/Herd Lasso`, a log without your
   words in `~/Library/Logs/HerdLasso.log`.

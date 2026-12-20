@@ -3,7 +3,7 @@
 //   node server.mjs <port> <key file>
 // It only listens on this computer; Tailscale passes the phone's requests on to it. Every route needs ?k=<key>:
 //   GET / (the page), /icon.png, /herd (this computer's name and its agents), /watch?t=<terminal>&at=&id=&sub= (an agent's
-//   chat, live), /screen?t= (its terminal), /tts?text= (a wav), and POST /send (server-sent events).
+//   chat, live), /talk?t= (the conversation you've had with it), /screen?t= (its terminal), /tts?text= (a wav), and POST /send (server-sent events).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { agents, watch, screen } from './agents.mjs';
+import { agents, watch, talk, screen } from './agents.mjs';
 import { say } from './voice.mjs';
 
 const run = promisify(execFile);
@@ -41,6 +41,7 @@ const routes = {
   'GET /herd': async (q, res) => json(res, { machine: NAME, agents: await agents().catch(() => []), page: page().version }),
   'GET /tts': async (q, res) => { try { send(res, 200, 'audio/wav', await say(q('text'), voice())); } catch { send(res, 502, 'text/plain', 'speech failed'); } },
   'GET /watch': chat((q) => watch(q('t'), +q('at') || 0, q('id'), q('sub'))),
+  'GET /talk': chat((q) => talk(q('t'))),
   'GET /screen': chat((q) => screen(q('t'))),
   'POST /send': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
