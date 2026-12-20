@@ -8,7 +8,7 @@ import path from 'node:path';
 import qrcode from './qrcode.mjs';
 import { names } from '../helpers/voice.mjs';
 
-const HELP = `Yo Lasso: talk to the agents you run in Herdr or Rex, from your phone.
+const HELP = `Yo Lasso: talk to the agents you run in Rex or Herdr, from your phone.
 
   yolasso setup          set everything up, or finish setting up
   yolasso qr             show the code to scan with your phone
@@ -68,7 +68,7 @@ const answers = () => fetch(`http://127.0.0.1:${PORT}/icon.png?k=${read(KEY)}`, 
 const served = () => addresses(parse(quiet('tailscale', 'serve', 'status', '--json')));
 
 async function page() {
-  const found = [which('hc'), which('rex')].filter(Boolean); if (!found.length) stop('Neither Herdr nor Rex is installed for this user. Get one at https://herdr.dev or https://www.superlogical.com/rex, then run: yolasso setup');
+  const found = [which('hc'), which('rex')].filter(Boolean); if (!found.length) stop('Neither Rex nor Herdr is installed for this user. Get one at https://www.superlogical.com/rex or https://herdr.dev, then run: yolasso setup');
   fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.mkdirSync(path.dirname(UNIT), { recursive: true });
   if (!read(VOICE)) fs.writeFileSync(VOICE, 'Harper');
   fs.writeFileSync(UNIT, unit(path.join(APP, 'node'), path.join(APP, 'helpers/server.mjs'), KEY, [...new Set([...found.map((f) => path.dirname(f)), path.join(HOME, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin'])].join(':')));

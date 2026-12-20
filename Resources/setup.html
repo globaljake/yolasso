@@ -57,9 +57,9 @@
     welcome: (s) => ({
       html: `<div id="herd"><div class="cow"><b></b><b></b><b></b></div><div class="cow"><b></b><b></b><b></b></div><div class="cow"><b></b><b></b><b></b></div>
         ${svg('', '0 0 420 176', rope('M210 142C160 142 140 122 140 96S164 50 210 50S280 70 280 96S258 142 210 142M262 62C300 30 340 34 420 -20', 7))}</div>
-        <h1>Talk to your agents</h1><p>The same sessions you run in Herdr or Rex, as a conversation. You hear the short version, and the details stay in the session.</p>${s.found ? '' : '<button class="link" data-act="rex">Get Rex instead</button>'}`,
-      next: s.found ? 'Get started' : 'Get Herdr', act: s.found ? 'next' : 'herdr',
-      hint: !s.found ? 'Yo Lasso needs Herdr or Rex on this Mac' : s.model.state === 'ready' ? '' : 'Downloads a 731 MB speech model' }),
+        <h1>Talk to your agents</h1><p>The same sessions you run in Rex or Herdr, as a conversation. You hear the short version, and the details stay in the session.</p>${s.found ? '' : '<button class="link" data-act="herdr">Get Herdr instead</button>'}`,
+      next: s.found ? 'Get started' : 'Get Rex', act: s.found ? 'next' : 'rex',
+      hint: !s.found ? 'Yo Lasso needs Rex or Herdr on this Mac' : s.model.state === 'ready' ? '' : 'Downloads a 731 MB speech model' }),
     allow: (s) => ({
       html: `<h1>Let Yo Lasso hear you</h1><p>macOS asks before an app can use these.</p><div class="rows">
         ${allow('mic', 'Microphone', 'Your voice is turned into text on this Mac. The audio never leaves it.', s.mic === 'yes', s.mic === 'no' ? 'Open Settings' : 'Allow')}
@@ -76,7 +76,7 @@
     agent: (s) => ({
       html: `<h1>Who do you want to rope in?</h1><p>You can switch any time from the Yo Lasso icon in your menu bar.</p>` + (s.agents.length
         ? `<div class="rows pick">${s.agents.map((a) => `<button class="row ${a.terminal === s.target ? 'sel' : ''}" data-act="pick" data-arg="${esc(a.terminal)}"><span class="loop"></span><div><b>${esc(a.name)}</b><small>${esc([a.app, a.space, a.machine].filter(Boolean).join(' · '))}</small></div></button>`).join('')}</div>`
-        : `<div class="rows"><div class="row"><div><b>No agents running yet</b><small>Start one in Herdr or Rex, like Claude Code or Codex, and it will show up here.</small></div></div></div>`),
+        : `<div class="rows"><div class="row"><div><b>No agents running yet</b><small>Start one in Rex or Herdr, like Claude Code or Codex, and it will show up here.</small></div></div></div>`),
       next: 'Continue', hint: '' }),
     voice: (s) => ({
       html: `<h1>Pick a voice</h1><p>Tap one to hear it. It runs on this Mac, so nothing is sent anywhere.</p>

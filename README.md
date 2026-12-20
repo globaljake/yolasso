@@ -3,8 +3,8 @@
 **Talk with the agents you already have running.**
 
 Some work needs you at the computer, deep in a session. Some of it is a conversation: what did you find, what's left, try it
-the other way. Yo Lasso gives you that conversation with the same sessions you run in [Herdr](https://herdr.dev) or
-[Rex](https://www.superlogical.com/rex). Not a new chat, and not a copy: the agent that knows everything you've been working on.
+the other way. Yo Lasso gives you that conversation with the same sessions you run in [Rex](https://www.superlogical.com/rex) or
+[Herdr](https://herdr.dev). Not a new chat, and not a copy: the agent that knows everything you've been working on.
 
 - **You hear the short version.** Agents answer in a sentence or two, made for listening. Ask for more when you want it.
 - **The details stay put.** Everything the agent did is in its session, ready to dive into from your phone or back at your desk.
@@ -14,7 +14,7 @@ the other way. Yo Lasso gives you that conversation with the same sessions you r
 
 *Demo, with made-up agents: start on your Mac, carry on from your phone.*
 
-It mirrors the Herdr or Rex on the computer you install it on, or both in one list. If they also have other machines, the agents
+It mirrors the Rex or Herdr on the computer you install it on, or both in one list. If they also have other machines, the agents
 there are in the list too, with nothing to install on them.
 
 Yo Lasso is new, and support for Rex is its newest part. Other computers in Rex work with their Tailscale address. With an `ssh://`
@@ -22,8 +22,8 @@ address as well, you hear answers a few seconds sooner. The Linux version has be
 
 | | You get | You need |
 |---|---|---|
-| [On a Mac](#on-a-mac) | Hold a key and talk, plus the phone page | Apple silicon, macOS 15 or later, Herdr or Rex |
-| [On a Linux server](#on-a-linux-server) | The phone page | 64-bit Linux with systemd and glibc 2.35 or later (Ubuntu 22.04, Debian 12), Herdr or Rex |
+| [On a Mac](#on-a-mac) | Hold a key and talk, plus the phone page | Apple silicon, macOS 15 or later, Rex or Herdr |
+| [On a Linux server](#on-a-linux-server) | The phone page | 64-bit Linux with systemd and glibc 2.35 or later (Ubuntu 22.04, Debian 12), Rex or Herdr |
 
 The phone page also needs [Tailscale](https://tailscale.com) on the computer and on your phone, signed in to the same account.
 It's free for personal use, and setup walks you through it.
@@ -55,12 +55,12 @@ session stands: in Claude Code, type `/yolasso-converse`.
 
 ## Which agents
 
-Any agent that runs in Herdr or Rex, with any model.
+Any agent that runs in Rex or Herdr, with any model.
 
 | Agent | What you get |
 |---|---|
 | Claude Code, Codex, OpenCode, Gemini CLI, Pi, Qwen Code | Its steps and replies, shown and read out loud |
-| Any other agent that tells Herdr or Rex its status | It gets your words, and you hear when it's done or needs you. You read its answer in its terminal, also from your phone |
+| Any other agent that tells Rex or Herdr its status | It gets your words, and you hear when it's done or needs you. You read its answer in its terminal, also from your phone |
 
 ## On a Mac
 
@@ -150,9 +150,9 @@ a list of the last 50 visits on your computer: which agent and when, never what 
 - **On your phone,** your phone's browser turns your voice into text, and may send the audio to Apple or Google for that.
 - Replies are read out by a voice that runs on your computer.
 - Your phone reaches the computer through Tailscale, which only your own devices can use. The link in the code also holds a
-  secret key. Anyone with both could talk to every agent in that computer's Herdr or Rex, their other machines included, so don't share it.
+  secret key. Anyone with both could talk to every agent in that computer's Rex or Herdr, their other machines included, so don't share it.
 
-Yo Lasso is an independent project, not made by or connected with Herdr, Rex or Anthropic. It's open source under the
+Yo Lasso is an independent project, not made by or connected with Rex, Herdr or Anthropic. It's open source under the
 [MIT license](LICENSE). What it's made with has [its own](Resources/THIRD-PARTY.txt).
 
 ## How it's put together

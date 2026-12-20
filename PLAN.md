@@ -1,6 +1,6 @@
 # Yo Lasso, version one
 
-A free, open-source Mac app for Herdr and Rex users, and a phone-only version for Linux servers. It mirrors the Herdr and Rex on the computer it's installed on: that computer's agents, and those on any machine added to them.
+A free, open-source Mac app for Rex and Herdr users, and a phone-only version for Linux servers. It mirrors the Rex and Herdr on the computer it's installed on: that computer's agents, and those on any machine added to them.
 
 1. [x] One app with no outside folders.
 2. [x] Setup window: welcome, permissions, your talk key, try it, pick an agent.
@@ -33,6 +33,6 @@ A free, open-source Mac app for Herdr and Rex users, and a phone-only version fo
 ## To settle before release
 
 - Name: Yo Lasso, chosen 2026-12-19. "Lasso" alone is taken by two Mac apps. A quick search found no app called Yo Lasso. Still to do: a trademark check and a web address.
-  We say "works with Herdr and Rex", and don't use their logos or look official.
+  We say "works with Rex and Herdr", and don't use their logos or look official.
 - Licenses: Herdr is Apache 2.0, and we only call its command. transcribe.cpp is MIT (notice included). Node is MIT
   (included). The voice is Apache 2.0, and its program is built from many open-source parts (THIRD-PARTY-PTTS.txt). The speech model is under NVIDIA's Open Model License; people download it from Hugging Face, we don't ship it.

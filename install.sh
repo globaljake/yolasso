@@ -7,7 +7,7 @@ if [ "$(uname -s)" = Darwin ]; then echo "On a Mac, use the app: see \"On a Mac\
 [ "$(id -u)" != 0 ] || { echo "Run this as yourself, the user your agents run as, without sudo."; exit 1; }
 for c in curl tar xz sha256sum; do command -v $c >/dev/null || { echo "Please install $c first."; exit 1; }; done
 export PATH="$HOME/.local/bin:$PATH"
-command -v hc >/dev/null || command -v rex >/dev/null || { echo "Neither Herdr nor Rex is installed for $(whoami) on this computer. Get one at https://herdr.dev or https://www.superlogical.com/rex, then run this again."; exit 1; }
+command -v hc >/dev/null || command -v rex >/dev/null || { echo "Neither Rex nor Herdr is installed for $(whoami) on this computer. Get one at https://www.superlogical.com/rex or https://herdr.dev, then run this again."; exit 1; }
 systemctl --user show-environment >/dev/null 2>&1 || { echo "Yo Lasso needs systemd, to keep its phone page running, and it isn't available to $(whoami) here."; exit 1; }
 
 ./fetch.sh
