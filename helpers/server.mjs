@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// The phone page's server: the page, and what it asks for. The app starts it:
+//   node server.mjs <port> <key file>
+// It only listens on this computer; Tailscale passes the phone's requests on to it. Every route needs ?k=<key>:
+//   GET / (the page), /icon.png, /herd (this computer's name and its agents), /watch?t=<terminal>&at=&id=&sub= (an agent's
+//   chat, live), /screen?t= (its terminal), /tts?text= (a wav), and POST /send (server-sent events).
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import os from 'node:os';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { agents, watch, screen } from './agents.mjs';
+import { say } from './voice.mjs';
+
+const run = promisify(execFile);
+const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
+const [PORT, KEY_FILE] = process.argv.slice(2);
+
+const key = () => { try { return fs.readFileSync(KEY_FILE, 'utf8').trim(); } catch { return ''; } };
+if (!key()) fs.writeFileSync(KEY_FILE, crypto.randomBytes(16).toString('hex'), { mode: 0o600 });
+const KEY = key(), same = (a) => { const [x, y] = [a ?? '', KEY].map((s) => crypto.createHash('sha256').update(s).digest()); return crypto.timingSafeEqual(x, y); };
+
+// The voice picked in the app, in a file beside the key.
+const voice = () => { try { return fs.readFileSync(path.join(path.dirname(KEY_FILE), 'voice'), 'utf8').trim(); } catch { return ''; } };
+
+const NAME = (await run('/usr/sbin/scutil', ['--get', 'ComputerName']).then((r) => r.stdout.trim(), () => '')) || os.hostname().split('.')[0];
+const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); res.end(body); };
+const json = (res, o) => send(res, 200, 'application/json', JSON.stringify(o));
+const readBody = async (req) => { let b = ''; for await (const c of req) { b += c; if (b.length > 1e6) throw new Error('too long'); } return b; };
+
+// The page, with its version in it, so an open page can tell when it's out of date.
+const page = () => {
+  const html = fs.readFileSync(path.join(DIR, 'phone.html'), 'utf8'), version = crypto.createHash('sha256').update(html).digest('hex').slice(0, 12);
+  return { version, html: html.replace('__PAGE__', version) };
+};
+const routes = {
+  'GET /': (q, res) => send(res, 200, 'text/html; charset=utf-8', page().html),
+  'GET /icon.png': (q, res) => send(res, 200, 'image/png', fs.readFileSync(path.join(DIR, 'icon.png'))),
+  'GET /herd': async (q, res) => json(res, { machine: NAME, agents: await agents().catch(() => []), page: page().version }),
+  'GET /tts': async (q, res) => { try { send(res, 200, 'audio/wav', await say(q('text'), voice())); } catch { send(res, 502, 'text/plain', 'speech failed'); } },
+  'GET /watch': chat((q) => watch(q('t'), +q('at') || 0, q('id'), q('sub'))),
+  'GET /screen': chat((q) => screen(q('t'))),
+  'POST /send': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
+    if (!isTerminal(m?.terminal) || typeof m.words !== 'string' || !m.words) return send(res, 400, 'text/plain', 'terminal and words needed');
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : [])]);
+    let buf = '';
+    child.stdout.setEncoding('utf8').on('data', (c) => {
+      const lines = (buf + c).split('\n'); buf = lines.pop();
+      for (const l of lines) if (l.trim()) res.write(`data: ${l}\n\n`);
+    });
+    child.on('close', () => { res.write('data: {"ev":"end"}\n\n'); res.end(); });
+    res.on('close', () => child.kill());   // the phone went away: stop following (the agent keeps working)
+  },
+};
+function isTerminal(t) { return typeof t === 'string' && /^t[0-9a-z]+$/.test(t); }
+function chat(get) {
+  return async (q, res) => {
+    if (!isTerminal(q('t')) || !/^(agent-[\w-]+)?$/.test(q('sub'))) return send(res, 400, 'text/plain', 'which terminal?');
+    try { json(res, await get(q)); } catch { send(res, 404, 'text/plain', 'no chat there'); }
+  };
+}
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x'), q = (k) => url.searchParams.get(k) || '';
+  if (!same(url.searchParams.get('k'))) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code in the Herd Lasso menu again.');
+  const route = routes[`${req.method} ${url.pathname}`];
+  if (!route) return send(res, 404, 'text/plain', 'not found');
+  try { await route(q, res, req); } catch { if (!res.headersSent) send(res, 500, 'text/plain', 'something went wrong'); else res.end(); }
+}).listen(+PORT, '127.0.0.1');

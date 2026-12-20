@@ -1,0 +1,23 @@
+# Herd Lasso, version one
+
+A free, open-source Mac app for Herdr users. It controls the computer it's installed on, and only that one.
+
+1. [x] One app with no outside folders.
+2. [x] Setup window: welcome, permissions, your talk key, try it, pick an agent.
+3. [x] Voice: Phonon 31M (Gradium, Apache 2.0) inside the app, 8 voices, "Pick a voice" screen. Chosen by a test
+       (checks/voice-sentences.txt): Harper and Juniper clearest. checks/voice.mjs tests how replies are put into words.
+4. [x] Talk-back skill (helpers/skill, /lasso), added only when switched on. An agent that doesn't know it yet gets the words again.
+   [x] Phone setup with Tailscale, in the setup window and the menu. Not tested: a Tailscale account that has never used Serve.
+5. [ ] Try it on a Mac that has never had any of this.
+6. [ ] Go through Handy's code (MIT) and bug reports as a checklist of edge cases: Bluetooth and unplugged microphones,
+       sleep and wake, other keyboards, two apps on one key.
+7. [ ] Release: name check, our license, Developer ID signing and notarizing, download page, updates.
+
+Not planned: several computers in one app or phone page. Later: a Linux app.
+
+## To settle before release
+
+- Name: Herd Lasso, chosen 2026-12-19. No app or GitHub project found with it. Still to do: a trademark check and a web address.
+  We say "works with Herdr", and don't use Herdr's logo or look official.
+- Licenses: Herdr is Apache 2.0, and we only call its command. transcribe.cpp is MIT (notice included). Node is MIT
+  (included). The speech model is under NVIDIA's Open Model License; people download it from Hugging Face, we don't ship it.

@@ -1,0 +1,121 @@
+import AppKit
+import CoreImage.CIFilterBuiltins
+
+// The phone page (helpers/server.mjs), running while "Use my phone" is on. The server answers only this Mac; Tailscale
+// gives it a private web address that only your own devices can open. The link also holds a secret key, kept in this
+// app's own folder.
+@MainActor final class Phone {
+  enum State: Equatable { case noTailscale, signedOut, off, working, approve(String), on(String), failed(String) }
+  static let port = 8791
+  private(set) var state: State = .off { didSet { if state != oldValue { changed() } } }
+  var changed: () -> Void = {}
+  var link: String? { if case .on(let l) = state { l } else { nil } }
+  private var asked: Date?        // a question to Tailscale is under way
+  private var server: Run?, opening: Run?, awake: Run?, gen = 0
+  private let key = Paths.data + "/phone.key"
+  private static let tailscale = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
+    .first { FileManager.default.isExecutableFile(atPath: $0) }
+
+  // ---- on and off ----
+
+  func turnOn() { Settings.phone = true; start(); open() }
+  func turnOff() {
+    Settings.phone = false; stop()
+    web { [self] ours, _ in if let ours { _ = Run(Self.tailscale!, ["serve", "--https=\(ours.port)", "off"], ended: { _ in self.check() }) } else { check() } }
+  }
+  func start() {
+    gen += 1; let g = gen
+    // Clear out one left behind by a copy of the app that crashed: they would want the same port.
+    server = Run("/usr/bin/pkill", ["-f", "helpers/server.mjs \(Self.port) "], ended: { [self] _ in serve(g) })
+    keepAwake(); check()
+  }
+  func stop() { gen += 1; server?.stop(); server = nil; opening?.stop(); opening = nil; awake?.stop(); awake = nil }
+  // A new key: every phone that has the old link is out.
+  func reset() { stop(); try? FileManager.default.removeItem(atPath: key); start() }
+
+  // While plugged in, with the lid open: macOS always sleeps a closed laptop that has no screen attached.
+  func keepAwake() {
+    awake?.stop(); awake = nil
+    if Settings.phone, Settings.awake { awake = Run("/usr/bin/caffeinate", ["-s", "-w", "\(ProcessInfo.processInfo.processIdentifier)"]) }
+  }
+
+  private func serve(_ g: Int) {
+    guard g == gen else { return }
+    server = Run(Paths.node, [Paths.helper("server.mjs"), String(Self.port), key], ended: { [self] code in
+      log("phone page stopped (\(code)), starting it again in 5 s")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { self.serve(g) } }
+    })
+  }
+
+  // ---- Tailscale ----
+
+  // Where things stand. Asked for whenever it's on screen, since it changes outside the app.
+  func check() {
+    guard let ts = Self.tailscale else { return state = .noTailscale }
+    guard opening == nil else { return }
+    if let asked, asked.timeIntervalSinceNow > -8 { return }      // still waiting for the last answer
+    asked = Date()
+    var out = ""
+    _ = Run(ts, ["status", "--json"], line: { out += $0 }) { [self] _ in
+      asked = nil
+      let up = ((try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any])?["BackendState"] as? String == "Running"
+      guard up else { return state = .signedOut }
+      guard Settings.phone else { return state = .off }
+      web { [self] ours, _ in
+        let k = (try? String(contentsOfFile: key, encoding: .utf8)) ?? ""
+        if let ours, !k.isEmpty { state = .on("https://\(ours.host)\(ours.port == 443 ? "" : ":\(ours.port)")/?k=\(k)") }
+        else if case .approve = state {} else if case .failed = state {} else { state = .off }
+      }
+    }
+  }
+
+  // The private address that leads to our port, if there is one, and the https ports that are already used.
+  private func web(_ got: @escaping @MainActor ((host: String, port: Int)?, Set<Int>) -> Void) {
+    guard let ts = Self.tailscale else { return got(nil, []) }
+    var out = ""
+    _ = Run(ts, ["serve", "status", "--json"], line: { out += $0 }) { _ in
+      let web = ((try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any])?["Web"] as? [String: [String: Any]] ?? [:]
+      var ours: (String, Int)?, used = Set<Int>()
+      for (place, what) in web {
+        let p = place.split(separator: ":"); guard p.count == 2, let port = Int(p[1]) else { continue }
+        used.insert(port)
+        if ((what["Handlers"] as? [String: Any])?["/"] as? [String: Any])?["Proxy"] as? String == "http://127.0.0.1:\(Self.port)" { ours = (String(p[0]), port) }
+      }
+      got(ours, used)
+    }
+  }
+
+  // Asks Tailscale for the address. The first time, it may want you to approve that on its website, and it waits for that.
+  // Never takes an address that something else on this Mac already uses.
+  func open() {
+    guard let ts = Self.tailscale, opening == nil else { return check() }
+    state = .working
+    web { [self] ours, used in
+      if ours != nil { return check() }
+      guard let port = [443, 8443, 10443].first(where: { !used.contains($0) }) else { return state = .failed("Other apps are using all of Tailscale's web addresses on this Mac.") }
+      var said = ""
+      opening = Run(ts, ["serve", "--bg", "--yes", "--https=\(port)", "http://127.0.0.1:\(Self.port)"], errors: true, line: { [self] l in
+        said = l
+        if let r = l.range(of: #"https://login\.tailscale\.com/\S+"#, options: .regularExpression) { state = .approve(String(l[r])) }
+      }) { [self] code in
+        opening = nil
+        if code == 0 { state = .working; check() } else { log("tailscale serve: \(code)"); state = .failed(said.isEmpty ? "Tailscale didn't answer." : said) }
+      }
+    }
+  }
+  static func openTailscale() { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Tailscale.app")) }
+
+  // ---- the code to scan ----
+
+  func picture() -> NSImage? {
+    guard let link else { return nil }
+    let f = CIFilter.qrCodeGenerator(); f.message = Data(link.utf8); f.correctionLevel = "M"
+    guard let qr = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)) else { return nil }
+    let edge = qr.extent.insetBy(dx: -36, dy: -36)     // white edge, so it also scans on a dark menu
+    let i = NSImage(size: NSSize(width: 220, height: 220)), r = NSCIImageRep(ciImage: qr.composited(over: CIImage(color: .white).cropped(to: edge)))
+    r.size = i.size; i.addRepresentation(r); return i
+  }
+  func png() -> String? {
+    picture()?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }.map { "data:image/png;base64," + $0.base64EncodedString() }
+  }
+}

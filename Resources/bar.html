@@ -1,0 +1,169 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  :root { --bg: rgba(18,20,26,.94); --line: rgba(255,255,255,.1); --dim: #8a93a6; }
+  html, body { margin: 0; background: transparent; font: 14px/1.5 -apple-system, system-ui; color: #e8eaf0; overflow: hidden; }
+  /* PAD (24px, also in Bar.swift) is clear space around the card, so the shadow fades out inside the window */
+  #card { position: absolute; left: 24px; right: 24px; top: 24px; background: var(--bg); border: 1px solid var(--line);
+          border-radius: 22px; box-shadow: 0 5px 17px rgba(0,0,0,.32), 0 1px 3px rgba(0,0,0,.28); overflow: hidden; }
+  /* pops in when you talk, fades away once the conversation goes quiet */
+  #card { transform-origin: 50% 0; transition: opacity .18s ease-out, transform .22s cubic-bezier(.2,1.3,.4,1); }
+  #card.away { opacity: 0; transform: translateY(-10px) scale(.96); transition: opacity .25s ease-in, transform .25s ease-in; }
+
+  /* one line: the mark, your words or what is happening now, and who you are talking to. Settings are in the menu-bar icon. */
+  #row { display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 16px; cursor: grab; }
+  #row:active { cursor: grabbing; }
+  /* the lasso mark: its colour says the state, its bars move when there is sound (you talking, or the reply) */
+  #dot { width: 24px; height: 24px; flex: none; display: block; color: #ff4d5a; transition: color .2s; }
+  #dot.sent { color: #3ecf8e; } #dot.work { color: #7aa2ff; } #dot.talk { color: #b18cff; } #dot.idle { color: #ffc93c; }
+  #dot .b { transform-box: fill-box; transform-origin: center; }
+  #dot:not(.sent, .work, .idle) .b { animation: bars .9s ease-in-out infinite; }
+  #dot.work .b { animation: wait 1.2s ease-in-out infinite; }
+  #dot .b:nth-of-type(3) { animation-delay: -.6s; } #dot .b:nth-of-type(4) { animation-delay: -.3s; }
+  @keyframes bars { 0%, 100% { transform: scaleY(.6); } 40% { transform: scaleY(1.5); } 70% { transform: scaleY(.9); } }
+  @keyframes wait { 50% { opacity: .25; } }
+  #t { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: 0; color: #fff; font: 15px -apple-system, system-ui; text-overflow: ellipsis; }
+  #t::placeholder { color: var(--dim); }
+  #t:read-only { caret-color: transparent; cursor: inherit; }
+  #who { flex: none; max-width: 150px; color: #6d7689; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+
+  #feed { display: none; padding: 0 18px 14px 51px; overflow-y: auto; max-height: 520px; }
+  #feed.on { display: block; }
+  .you  { color: var(--dim); font-size: 12.5px; margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .you:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .step { color: var(--dim); font-size: 12px; margin: 3px 0; display: flex; gap: 6px; align-items: center; }
+  .step::before { content: "›"; color: #5b6475; }
+  .step.err { color: #ff8b94; }
+  .reply { margin: 6px 0 0; white-space: pre-wrap; }
+  .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 12.5px ui-monospace, Menlo; }
+  .reply b { color: #fff; }
+  .you, .step, .reply { animation: rise .2s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(5px); } }
+  /* minimal view: only this exchange, your words and the newest reply. The top line already says what is happening. */
+  #feed.compact > * { display: none; }
+  #feed.compact > .now { display: block; margin-top: 0; padding-top: 0; border-top: 0; }
+  #feed.compact > .you.now { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #feed.compact > .reply.now { margin-top: 6px; }
+</style></head>
+<body>
+<div id="card" class="away">
+  <div id="row">
+    <svg id="dot" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 42C12 38 8 32 8 25C8 14 18 6 32 6S56 14 56 25S46 44 32 44C22 44 24 58 10 58"/><path class="b" d="M22 22V28"/><path class="b" d="M32 17V33"/><path class="b" d="M42 22V28"/></g></svg>
+    <input id="t" placeholder="One moment…" autofocus>
+    <div id="who"></div>
+  </div>
+  <div id="feed"></div>
+</div>
+<script>
+  const INIT = __INIT__;   // { compact, hint }, filled in by Bar.swift
+  const $ = (id) => document.getElementById(id);
+  const post = (m) => window.webkit?.messageHandlers?.voice?.postMessage(m);
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  let HINT = INIT.hint;
+
+  const resize = () => requestAnimationFrame(() => {
+    const f = $('feed'); f.scrollTop = f.scrollHeight;
+    post({ h: $('card').offsetHeight });
+  });
+  // The top line when you're not talking: a dot colour and what is happening.
+  const say = (dot, txt) => { $('dot').setAttribute('class', dot); $('t').placeholder = txt; };
+  // Add a line to the conversation. `now` marks what the minimal view shows: your last words and the newest reply.
+  const add = (cls, txt, html) => {
+    const d = document.createElement('div'); d.className = cls;
+    if (html) d.innerHTML = md(txt); else d.textContent = txt;
+    const old = cls === 'you' ? '.now' : '.now:not(.you)';
+    if (cls !== 'step') { $('feed').querySelectorAll(old).forEach((e) => e.classList.remove('now')); d.classList.add('now'); }
+    $('feed').classList.add('on'); $('feed').appendChild(d);
+  };
+
+  // Going quiet: after `ms` ask the app to put the bar away. It may say "not yet" (mouse on it, still talking),
+  // by calling ui.rest again. Anything new cancels the wait.
+  const READ_MS = (txt) => Math.min(30000, Math.max(8000, txt.split(/\s+/).length * 300));   // time to read a reply
+  let restTimer = null, lastReply = '', thinking = false, typed = '';
+  const wake = () => { clearTimeout(restTimer); $('card').classList.remove('away'); };
+  const rest = (ms) => { clearTimeout(restTimer); restTimer = setTimeout(() => post({ rest: true, focused: document.hasFocus() }), ms); };
+  const ready = () => { wake(); typed = $('t').value.trim(); thinking = false; $('t').readOnly = false; say('', 'One moment…'); $('t').focus(); resize(); };
+  const closed = () => { $('t').value = ''; $('t').readOnly = true; };
+
+  window.ui = {   // called by Talk.swift
+    rest,
+    hint(s) { HINT = s; },
+    away() { $('card').classList.add('away'); },
+    who(m) { $('who').textContent = m.name; },
+    compact(m) { $('feed').classList.toggle('compact', m.on); resize(); },
+    reset() { $('feed').innerHTML = ''; $('feed').classList.remove('on'); $('t').value = ''; ready(); },
+    listen() { if ($('t').readOnly) $('t').value = ''; ready(); },   // keep words not sent yet: new ones go after them
+    words(w) {        // what you have said so far, after anything you had typed
+      const t = $('t'); t.value = [typed, w].filter(Boolean).join(' '); t.scrollLeft = t.scrollWidth;
+    },
+    type() { say('', 'Type a message, then Enter'); },
+    live() { $('t').placeholder = 'Listening…'; },
+    idle() { closed(); say('idle', "Didn't catch that"); rest(2500); },
+    you(m) { wake(); lastReply = ''; closed(); add('you', m.text); say('sent', 'Sending…'); resize(); },
+    speaking() { wake(); say('talk', 'Speaking…'); },
+    spoken() { say('idle', HINT); rest(8000); },
+    value() { return $('t').value; },
+    event(e) {
+      wake();
+      // While you're already talking again, the top line is yours: only the conversation below updates.
+      const now = (dot, txt) => { if ($('t').readOnly) say(dot, txt); };
+      switch (e.ev) {
+        case 'sent': now('sent', 'Sent'); break;
+        case 'interrupted': now('sent', 'Interrupted, sending'); break;
+        case 'queued': now('sent', 'Sent, up next after the current task'); break;
+        case 'thinking': now('work', 'Thinking…'); if (!thinking) add('step', 'Thinking…'); thinking = true; break;
+        case 'tool': thinking = false; now('work', e.text.replace(/^\w+: /, '')); add('step', e.text); break;
+        case 'text': thinking = false; now('work', 'Replying…'); lastReply = e.text; add('reply', e.text, true); break;
+        case 'done': now('idle', HINT); if ($('t').readOnly) rest(READ_MS(lastReply)); break;
+        case 'error': now('idle', 'Something went wrong'); add('step err now', e.text); if ($('t').readOnly) rest(12000); break;
+      }
+      resize();
+    },
+  };
+
+  // Drag the bar by its top line (your words stay selectable while you type). The app moves it and saves the spot.
+  let drag = null;
+  $('row').addEventListener('mousedown', (e) => {
+    if (e.target === $('t') && !$('t').readOnly) return;
+    e.preventDefault(); drag = { x: e.screenX, y: e.screenY };
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
+    if (dx || dy) { post({ drag: { dx, dy } }); drag = { x: e.screenX, y: e.screenY }; }
+  });
+  window.addEventListener('mouseup', () => { if (drag) { drag = null; post({ dragEnd: true }); } });
+  // Two-finger swipe, any direction: the bar follows your fingers. Past SWIPE_OUT px, or on a quick flick, it flies off
+  // that way at the speed of your swipe, fading, and closes. A short, slow swipe springs back. Up/down over a reply long enough to scroll still scrolls it.
+  const SWIPE_OUT = 120, SWIPE_START = 6, FLICK = 0.9, FLICK_MIN = 30;   // px, px, px per ms, px
+  let sw = null;   // { x, y, mode: undefined | 'swipe' | 'scroll' | 'gone' }, one per gesture
+  const swipeEnd = () => { if (sw.mode === 'swipe') post({ swipe: 'back' }); sw = null; };
+  window.addEventListener('wheel', (e) => {
+    sw ??= { x: 0, y: 0 };
+    clearTimeout(sw.quiet); sw.quiet = setTimeout(swipeEnd, 140);   // no more movement: the gesture is over
+    const dir = e.webkitDirectionInvertedFromDevice === false ? 1 : -1;   // follow the fingers with either scroll setting
+    sw.x += dir * e.deltaX; sw.y += dir * e.deltaY;
+    // speed over the last 60 ms
+    const t = performance.now();
+    sw.trail = [...(sw.trail ?? [{ t: t - 16, x: 0, y: 0 }]), { t, x: sw.x, y: sw.y }].filter((p, i, all) => t - p.t < 60 || i >= all.length - 2);
+    const p0 = sw.trail[0], dt = Math.max(8, t - p0.t), vx = (sw.x - p0.x) / dt, vy = (sw.y - p0.y) / dt, speed = Math.hypot(vx, vy);
+    const far = Math.hypot(sw.x, sw.y), f = $('feed');
+    if (!sw.mode && far > SWIPE_START) {
+      const scrolls = f.contains(e.target) && f.scrollHeight > f.clientHeight + 1;
+      sw.mode = scrolls && Math.abs(sw.y) > Math.abs(sw.x) ? 'scroll' : 'swipe';
+    }
+    if (sw.mode === 'scroll') return;
+    e.preventDefault();
+    if (sw.mode !== 'swipe') return;
+    const outward = vx * sw.x + vy * sw.y > 0;   // still moving away from its spot, not being pulled back
+    if (outward && (far > SWIPE_OUT || (speed > FLICK && far > FLICK_MIN))) { sw.mode = 'gone'; post({ swipe: 'out', vx, vy }); }
+    else post({ swipe: 'move', x: sw.x, y: sw.y });
+  }, { passive: false });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !$('t').readOnly && $('t').value.trim()) { e.preventDefault(); post({ submit: $('t').value.trim() }); }
+    if (e.key === 'Escape') { e.preventDefault(); post({ close: true }); }
+  });
+  $('feed').classList.toggle('compact', !!INIT.compact);
+  resize();
+</script>
+</body></html>
