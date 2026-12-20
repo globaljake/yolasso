@@ -1,5 +1,5 @@
-// Where an agent's files are: on this computer, or on another machine in your Herdr. Another machine is read through Herdr's
-// own connection (hc exec, with plain sh there), so nothing has to be installed on it. Both have the same few reads:
+// Where an agent's files are: on this computer, or on another machine in your Herdr or Rex. Another machine is read over their
+// connection to it (sh in terminals.mjs), so nothing has to be installed on it. Both have the same few reads:
 //   read(file)               its text, or null
 //   recent(dir, since, end)  files under dir ending in `end`, changed after `since` (ms): [{file, size, touched, born, head}]
 //   tail(file, from, most)   its bytes from `from` on, but never more than the last `most`: {buf, start}
@@ -9,10 +9,9 @@ import { promisify } from 'node:util';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { machineOf, inRex, sh as over } from './terminals.mjs';
 
 const run = promisify(execFile), HEAD = 4096;
-// "server/t7" -> "server"; "t7" -> ''
-export const machineOf = (address) => (address.includes('/') ? address.slice(0, address.lastIndexOf('/')) : '');
 const etime = (s) => { const m = s.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/); return m ? Date.now() - 1000 * (+(m[1] ?? 0) * 86400 + +(m[2] ?? 0) * 3600 + +m[3] * 60 + +m[4]) : 0; };
 
 const HOME = os.homedir();
@@ -39,6 +38,7 @@ const here = {
       return { buf, start };
     } finally { await fh.close(); }
   },
+  has: (file, words) => run('grep', ['-qE', words, file]).then(() => true, () => false),
   began: async (pid) => etime((await run('ps', ['-o', 'etime=', '-p', String(pid)]).catch(() => ({ stdout: '' }))).stdout),
 };
 
@@ -48,8 +48,8 @@ const RECENT = `find "$1" -type f -name "*$2" -mmin "-$3" 2>/dev/null | while IF
   printf '%s\\t%s\\t%s\\n' "$s" "$(head -c ${HEAD} "$f" | base64 | tr -d '\\n')" "$f"; done`;
 const TAIL = `s=$(($(wc -c < "$1"))) || exit 1; a=$2; m=$((s-$3)); [ $a -lt $m ] && a=$m; [ $a -gt $s ] && a=$s
 echo "$s $a"; [ $a -ge $s ] || tail -c +$((a+1)) "$1" | head -c $((s-a))`;
-function there(machine) {
-  const sh = async (script, ...args) => (await run('hc', ['exec', '--on', machine, '--timeout', '10', 'sh', '-c', script, 'sh', ...args.map(String)], { encoding: 'buffer', maxBuffer: 2e7, timeout: 12000 })).stdout;
+function there(address) {
+  const sh = (script, ...args) => over(address, script, ...args);
   let home; const kept = new Map();      // file -> {buf, start}: what we have of it already, so only new bytes travel
   return {
     home: () => (home ??= sh('printf %s "$HOME"').then(String).catch((e) => { home = null; throw e; })),
@@ -74,11 +74,12 @@ function there(machine) {
       const skip = Math.max(0, Math.min(from, got.size) - all.start);
       return { buf: all.buf.subarray(skip), start: all.start + skip };
     },
+    has: (file, words) => sh('grep -qE "$1" "$2" && echo yes', words, file).then((b) => String(b).trim() === 'yes', () => false),
     began: async (pid) => etime(String(await sh('ps -o etime= -p "$1"', pid).catch(() => ''))),
   };
 }
 const places = new Map([['', here]]);
 export function placeFor(address) {
-  const m = machineOf(address); if (!places.has(m)) places.set(m, there(m));
-  return places.get(m);
+  const m = machineOf(address), key = m && (inRex(address) ? 'rex/' : '') + m; if (!places.has(key)) places.set(key, there(address));
+  return places.get(key);
 }

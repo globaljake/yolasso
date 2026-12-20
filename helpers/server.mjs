@@ -3,7 +3,8 @@
 //   node server.mjs <port> <key file>
 // It only listens on this computer; Tailscale passes the phone's requests on to it. Every route needs ?k=<key>:
 //   GET / (the page), /icon.png, /herd (this computer's name and its agents), /watch?t=<terminal>&at=&id=&sub= (an agent's
-//   chat, live), /talk?t= (the conversation you've had with it), /screen?t= (its terminal), /tts?text= (a wav), and POST /send (server-sent events).
+//   chat, live), /talk?t= (the conversation you've had with it), /screen?t= (its terminal), /tts?text= (a wav), /picked (who you're talking to; POST
+//   changes it), POST /voice?v=, and POST /send (server-sent events).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,8 +12,9 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { agents, watch, talk, screen } from './agents.mjs';
-import { say } from './voice.mjs';
+import { agents, watch, talk } from './agents.mjs';
+import { isTerminal, screen } from './terminals.mjs';
+import { say, VOICES } from './voice.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
@@ -22,8 +24,16 @@ const key = () => { try { return fs.readFileSync(KEY_FILE, 'utf8').trim(); } cat
 if (!key()) fs.writeFileSync(KEY_FILE, crypto.randomBytes(16).toString('hex'), { mode: 0o600 });
 const KEY = key(), same = (a) => { const [x, y] = [a ?? '', KEY].map((s) => crypto.createHash('sha256').update(s).digest()); return crypto.timingSafeEqual(x, y); };
 
-// The voice picked in the app, in a file beside the key.
+// The voice you picked, in a file beside the key, shared with the app.
 const voice = () => { try { return fs.readFileSync(path.join(path.dirname(KEY_FILE), 'voice'), 'utf8').trim(); } catch { return ''; } };
+
+// Who you're talking to, in a file beside the key: one choice for this computer and every phone. {terminal, name, machine, space}
+const PICKED = path.join(path.dirname(KEY_FILE), 'agent.json');
+const picked = () => { try { const p = JSON.parse(fs.readFileSync(PICKED, 'utf8')); return isTerminal(p?.terminal) ? p : null; } catch { return null; } };
+
+// The phone (or 'mac') your last message came from, in a file beside the key: only that one speaks up later.
+const LAST = path.join(path.dirname(KEY_FILE), 'last');
+const last = () => { try { return fs.readFileSync(LAST, 'utf8').trim(); } catch { return ''; } };
 
 const NAME = (await run('/usr/sbin/scutil', ['--get', 'ComputerName']).then((r) => r.stdout.trim(), () => '')) || os.hostname().split('.')[0];
 const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); res.end(body); };
@@ -38,14 +48,26 @@ const page = () => {
 const routes = {
   'GET /': (q, res) => send(res, 200, 'text/html; charset=utf-8', page().html),
   'GET /icon.png': (q, res) => send(res, 200, 'image/png', fs.readFileSync(path.join(DIR, 'icon.png'))),
-  'GET /herd': async (q, res) => json(res, { machine: NAME, agents: await agents().catch(() => []), page: page().version }),
+  'GET /herd': async (q, res) => json(res, { machine: NAME, agents: await agents().catch(() => []), picked: picked(), page: page().version }),
+  'GET /picked': (q, res) => json(res, { picked: picked() }),
+  'POST /picked': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch {}
+    if (!isTerminal(m?.terminal)) return send(res, 400, 'text/plain', 'which terminal?');
+    const p = Object.fromEntries(['terminal', 'name', 'machine', 'space'].map((k) => [k, String(m[k] ?? '').slice(0, 200)]));
+    fs.writeFileSync(PICKED + '.new', JSON.stringify(p), { mode: 0o600 }); fs.renameSync(PICKED + '.new', PICKED); json(res, {});
+  },
+  'POST /voice': async (q, res, req) => {
+    const v = VOICES.find((x) => x === q('v')); if (!v) return send(res, 400, 'text/plain', 'which voice?');
+    fs.writeFileSync(path.join(path.dirname(KEY_FILE), 'voice'), v); json(res, {});
+  },
   'GET /tts': async (q, res) => { try { send(res, 200, 'audio/wav', await say(q('text'), voice())); } catch { send(res, 502, 'text/plain', 'speech failed'); } },
   'GET /watch': chat((q) => watch(q('t'), +q('at') || 0, q('id'), q('sub'))),
-  'GET /talk': chat((q) => talk(q('t'))),
+  'GET /talk': chat(async (q) => ({ ...await talk(q('t'), q('id'), +q('at') || 0), last: last() })),
   'GET /screen': chat((q) => screen(q('t'))),
   'POST /send': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
     if (!isTerminal(m?.terminal) || typeof m.words !== 'string' || !m.words) return send(res, 400, 'text/plain', 'terminal and words needed');
+    fs.writeFileSync(LAST, String(m.from ?? 'phone').slice(0, 60));
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : [])]);
     let buf = '';
@@ -57,7 +79,6 @@ const routes = {
     res.on('close', () => child.kill());   // the phone went away: stop following (the agent keeps working)
   },
 };
-function isTerminal(t) { return typeof t === 'string' && /^([\w][\w.-]*\/)?t[0-9a-z]+$/.test(t); }
 function chat(get) {
   return async (q, res) => {
     if (!isTerminal(q('t')) || !/^(agent-[\w-]+)?$/.test(q('sub'))) return send(res, 400, 'text/plain', 'which terminal?');

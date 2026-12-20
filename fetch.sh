@@ -1,5 +1,5 @@
 #!/bin/bash
-# Downloads what Herd Lasso is made with into .build, for this computer: Node, and the voice (Phonon's program, its model,
+# Downloads what Yo Lasso is made with into .build, for this computer: Node, and the voice (Phonon's program, its model,
 # and the voices that read tech talk most clearly). Exact versions, each checked against its known fingerprint.
 #   ./fetch.sh      does nothing when it's all there
 set -e
@@ -12,7 +12,7 @@ case "$(uname -s)-$(uname -m)" in
                 P=x86_64-unknown-linux-gnu PSHA=29ef8439d772bc67420f51279647fa6491bab4abac8c1e68de61a09b498bfdec ;;
   Linux-aarch64) N=linux-arm64 NSHA=f6d8eedc52170667d45730ac2f413c4aa1e7cd2165c9cac5746ef3cb0f4ec45a
                 P=aarch64-unknown-linux-gnu PSHA=b463a12780c40ca01636352bf76caa5dd9fb0e461a3d048ff3e5451ee4c1cd39 ;;
-  *) echo "Herd Lasso runs on Apple silicon Macs and on 64-bit Linux, not on $(uname -s) $(uname -m)." >&2; exit 1 ;;
+  *) echo "Yo Lasso runs on Apple silicon Macs and on 64-bit Linux, not on $(uname -s) $(uname -m)." >&2; exit 1 ;;
 esac
 check() { if command -v sha256sum >/dev/null; then sha256sum -c "$@"; else shasum -a 256 -c "$@"; fi; }
 get() { curl -fsSL --retry 3 -o "$1" "$2"; }

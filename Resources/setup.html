@@ -103,13 +103,13 @@
     welcome: (s) => ({
       html: `<div id="herd"><div class="cow"><b></b><b></b><b></b></div><div class="cow"><b></b><b></b><b></b></div><div class="cow"><b></b><b></b><b></b></div>
         ${svg('', '0 0 420 176', rope('M210 142C160 142 140 122 140 96S164 50 210 50S280 70 280 96S258 142 210 142M262 62C300 30 340 34 420 -20', 7))}</div>
-        <h1>Talk to your agents</h1><p>The same sessions you run in Herdr, as a conversation. You hear the short version, and the details stay in the session.</p>`,
-      next: s.herdr ? 'Get started' : 'Get Herdr', act: s.herdr ? 'next' : 'herdr',
-      hint: !s.herdr ? 'Herd Lasso needs Herdr on this Mac' : s.model.state === 'ready' ? '' : 'Downloads a 731 MB speech model' }),
+        <h1>Talk to your agents</h1><p>The same sessions you run in Herdr or Rex, as a conversation. You hear the short version, and the details stay in the session.</p>${s.found ? '' : '<button class="link" data-act="rex">Get Rex instead</button>'}`,
+      next: s.found ? 'Get started' : 'Get Herdr', act: s.found ? 'next' : 'herdr',
+      hint: !s.found ? 'Yo Lasso needs Herdr or Rex on this Mac' : s.model.state === 'ready' ? '' : 'Downloads a 731 MB speech model' }),
     allow: (s) => ({
-      html: `<h1>Let Herd Lasso hear you</h1><p>macOS asks before an app can use these.</p><div class="rows">
+      html: `<h1>Let Yo Lasso hear you</h1><p>macOS asks before an app can use these.</p><div class="rows">
         ${row('mic', 'Microphone', 'Your voice is turned into text on this Mac. The audio never leaves it.', s.mic === 'yes', s.mic === 'no' ? 'Open Settings' : 'Allow')}
-        ${row('keys', 'Accessibility', s.keysAsked && !s.keys ? 'Turn on Herd Lasso in the Settings window, then come back.' : 'So your talk key works while you’re in other apps.', s.keys, s.keysAsked ? 'Open Settings' : 'Allow')}</div>`,
+        ${row('keys', 'Accessibility', s.keysAsked && !s.keys ? 'Turn on Yo Lasso in the Settings window, then come back.' : 'So your talk key works while you’re in other apps.', s.keys, s.keysAsked ? 'Open Settings' : 'Allow')}</div>`,
       next: 'Continue', ready: s.mic === 'yes' && s.keys, hint: s.mic === 'yes' && s.keys ? '' : 'Allow both to continue' }),
     key: (s) => ({
       html: `<h1>Pick your talk key</h1><p>You’ll hold it while you talk. Press it now to test it.</p>${keyHtml(s)}
@@ -120,9 +120,9 @@
         <div id="heard" class="${s.heard ? 'got' : ''}">${s.heard ? '“' + esc(s.heard) + '”' : s.missed ? 'Didn’t catch that. Hold the key a little longer.' : 'Your words show up here'}</div>${modelBar(s.model)}`,
       next: s.heard ? 'Continue' : 'Skip', hint: '' }),
     agent: (s) => ({
-      html: `<h1>Who do you want to rope in?</h1><p>You can switch any time from the Herd Lasso icon in your menu bar.</p>` + (s.agents.length
+      html: `<h1>Who do you want to rope in?</h1><p>You can switch any time from the Yo Lasso icon in your menu bar.</p>` + (s.agents.length
         ? `<div class="rows pick">${s.agents.map((a) => `<button class="row ${a.terminal === s.target ? 'sel' : ''}" data-act="pick" data-arg="${esc(a.terminal)}"><span class="loop"></span><div><b>${esc(a.name)}</b><small>${esc([a.app, a.space, a.machine].filter(Boolean).join(' · '))}</small></div></button>`).join('')}</div>`
-        : `<div class="rows"><div class="row"><div><b>No agents running yet</b><small>Start one in a Herdr terminal, like Claude Code or Codex, and it will show up here.</small></div></div></div>`),
+        : `<div class="rows"><div class="row"><div><b>No agents running yet</b><small>Start one in Herdr or Rex, like Claude Code or Codex, and it will show up here.</small></div></div></div>`),
       next: 'Continue', hint: '' }),
     voice: (s) => ({
       html: `<h1>Pick a voice</h1><p>Tap one to hear it. It runs on this Mac, so nothing is sent anywhere.</p>

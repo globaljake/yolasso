@@ -5,10 +5,18 @@ enum Settings {
   static let store = UserDefaults.standard
   private static func value(_ key: String) -> Any? { store.object(forKey: key) }
 
-  static var terminal: String? { get { value("terminal") as? String } set { store.set(newValue, forKey: "terminal") } }
   static var speak: Bool { get { value("speak") as? Bool ?? true } set { store.set(newValue, forKey: "speak") } }
   static var compact: Bool { get { value("compact") as? Bool ?? true } set { store.set(newValue, forKey: "compact") } }
-  static var voice: String { get { value("voice") as? String ?? "Harper" } set { store.set(newValue, forKey: "voice") } }
+  // In a file the phone page's server shares, so the voice is the same everywhere.
+  static var voice: String {
+    get { (try? String(contentsOfFile: Paths.data + "/voice", encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 } ?? "Harper" }
+    set { try? newValue.write(toFile: Paths.data + "/voice", atomically: true, encoding: .utf8) }
+  }
+  // Where your last message came from, 'mac' or a phone, in a file the server shares too: only that one speaks up later.
+  static var last: String? {
+    get { try? String(contentsOfFile: Paths.data + "/last", encoding: .utf8) }
+    set { try? newValue?.write(toFile: Paths.data + "/last", atomically: true, encoding: .utf8) }
+  }
   static var fill: Bool { get { value("fill") as? Bool ?? false } set { store.set(newValue, forKey: "fill") } }      // "still working on it"
   static var awake: Bool { get { value("awake") as? Bool ?? false } set { store.set(newValue, forKey: "awake") } }
   static var phone: Bool { get { value("phone") as? Bool ?? false } set { store.set(newValue, forKey: "phone") } }
@@ -21,6 +29,7 @@ enum Settings {
     get { TalkKey(rawValue: store.string(forKey: "key") ?? "") ?? .rightOption }
     set { store.set(newValue.rawValue, forKey: "key") }
   }
+  static var step: String? { get { value("step") as? String } set { store.set(newValue, forKey: "step") } }      // where you were in setup, if you left it
   static var ready: Bool { get { value("ready") as? Bool ?? false } set { store.set(newValue, forKey: "ready") } }   // the setup window has been finished
 }
 
@@ -31,17 +40,20 @@ enum Paths {
   static let node = Bundle.main.bundlePath + "/Contents/Helpers/node"
   // What belongs to this Mac: the speech model and the phone's secret key.
   static let data: String = {
-    let d = home + "/Library/Application Support/Herd Lasso"
+    let d = home + "/Library/Application Support/Yo Lasso"
     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     return d
   }()
-  // Where Herdr's command can be (the same places Run looks in).
-  static var hasHerdr: Bool { [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"].contains { FileManager.default.isExecutableFile(atPath: $0 + "/hc") } }
+  // Where Herdr's and Rex's commands can be (the same places Run and rex.mjs look in). Rex's is also inside its app.
+  static var hasAgentsApp: Bool {
+    let there = FileManager.default.isExecutableFile(atPath:), rex = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+    return there(rex) || there(home + rex) || [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"].contains { there($0 + "/hc") || there($0 + "/rex") }
+  }
   static func model() -> String? { FileManager.default.fileExists(atPath: data + "/model.gguf") ? data + "/model.gguf" : nil }
 }
 
 private let logFile: FileHandle? = {
-  let p = Paths.home + "/Library/Logs/HerdLasso.log"
+  let p = Paths.home + "/Library/Logs/YoLasso.log"
   if !FileManager.default.fileExists(atPath: p) { FileManager.default.createFile(atPath: p, contents: nil, attributes: [.posixPermissions: 0o600]) }
   let f = FileHandle(forWritingAtPath: p); _ = try? f?.seekToEnd(); return f
 }()

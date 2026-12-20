@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds build/Herd Lasso.app with everything it needs inside, signed with your own certificate when you have one, so macOS
+# Builds build/Yo Lasso.app with everything it needs inside, signed with your own certificate when you have one, so macOS
 # remembers what you allowed between builds.
 #   ./build.sh          build
 #   ./build.sh install  build, copy to ~/Applications and (re)start it
@@ -9,9 +9,9 @@ cd "$(dirname "$0")"
 CACHE=$(echo .build/node-*) VOICE=.build/voice
 swift build -c release
 BIN=$(swift build -c release --show-bin-path)
-APP="build/Herd Lasso.app"
+APP="build/Yo Lasso.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/"{MacOS,Resources,Frameworks,Helpers}
-cp "$BIN/HerdLasso" "$APP/Contents/MacOS/"
+cp "$BIN/YoLasso" "$APP/Contents/MacOS/"
 cp -R "$BIN/CTranscribe.framework" "$APP/Contents/Frameworks/"
 cp $CACHE/bin/node "$APP/Contents/Helpers/"     # keeps its makers' signature
 cp Resources/Info.plist "$APP/Contents/"
@@ -27,7 +27,7 @@ codesign --force --sign "${ID:--}" "$APP"
 codesign --verify --deep --strict "$APP" && echo "built $APP, $(du -sh "$APP" | cut -f1)"
 if [ "$1" = install ]; then
   mkdir -p ~/Applications
-  pkill -f "Applications/Herd Lasso.app/Contents/MacOS/HerdLasso" && sleep 0.5 || true
-  rsync -a --delete "$APP/" ~/Applications/"Herd Lasso.app/"
-  open ~/Applications/"Herd Lasso.app"
+  pkill -f "Applications/Yo Lasso.app/Contents/MacOS/YoLasso" && sleep 0.5 || true
+  rsync -a --delete "$APP/" ~/Applications/"Yo Lasso.app/"
+  open ~/Applications/"Yo Lasso.app"
 fi

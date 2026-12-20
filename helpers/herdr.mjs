@@ -1,0 +1,26 @@
+// Herdr, through its command `hc`. The same few things as rex.mjs; terminals.mjs picks between them.
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+export const get = async (t) => JSON.parse((await run('hc', ['get', t, '--json'], { timeout: 8000 })).stdout);
+// Every terminal that's running, here and on the other machines in this computer's Herdr. None if there's no Herdr here.
+export async function list() {
+  const out = await run('hc', ['ls', '--json'], { maxBuffer: 1e7, timeout: 8000 }).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+  const { terminals = [] } = out ? JSON.parse(out.stdout) : {};
+  return (await Promise.all(terminals.filter((t) => t.state === 'live').map((t) => get(t.address).catch(() => null)))).filter(Boolean);
+}
+// The workspaces in its window, in order. None without a window, like on a server.
+export const spaces = () => run('herdr-app', ['ls'], { timeout: 3000, maxBuffer: 1e7 }).then((r) => JSON.parse(r.stdout).spaces, () => []);
+// Types the text and presses enter. Fails with what Herdr said.
+export const send = (t, text) => new Promise((resolve, reject) => {
+  const p = spawn('hc', ['send', t, text], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
+  p.stderr.on('data', (d) => (err += d)); p.on('error', reject);
+  p.on('exit', (code) => (code === 0 ? resolve() : reject(Object.assign(new Error(`exit ${code}`), { said: err }))));
+});
+export async function screen(t) {
+  const [got, read] = await Promise.all([get(t), run('hc', ['read', t, '--json'])]);
+  return { cols: got.cols, text: JSON.parse(read.stdout).text.trimEnd(), status: got.status?.state };
+}
+// Runs a small script on another machine, over Herdr's own connection: its output, as bytes.
+export const sh = async (machine, script, ...args) => (await run('hc', ['exec', '--on', machine, '--timeout', '10', 'sh', '-c', script, 'sh', ...args.map(String)], { encoding: 'buffer', maxBuffer: 2e7, timeout: 12000 })).stdout;

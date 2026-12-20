@@ -1,16 +1,13 @@
 #!/usr/bin/env node
-// The agents in this computer's Herdr, its other machines included, as JSON: [{terminal, name, app, machine, space, status, since, last}]. Claude Code's chats are read here,
+// The agents in this computer's Herdr and Rex, their other machines included, as JSON: [{terminal, name, app, machine, space, status, since, active, last, hello}] and `via` for Rex's. Claude Code's chats are read here,
 // everyone else's in chats.mjs.
-// One source for the bar and the phone page. Names live in Herdr, on the terminal itself, under our own
-// namespaced label `voice.name`:   hc label t1p voice.name="Trading"     (voice.name= removes it)
-// Without one: the name it was started with, then its conversation title, then its folder.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+// One source for the bar and the phone page. In Herdr a name is a label on the terminal:
+//   hc label t1p voice.name="Trading"     (voice.name= removes it)
+// In Rex it's the name you gave the pane. Without one: the name it was started with, then its conversation title, then its folder.
 import path from 'node:path';
-import { ALOUD, isAloud, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, terminals, getTerminal, TAIL } from './chats.mjs';
-import { placeFor, machineOf } from './places.mjs';
-const run = promisify(execFile);
-const HC = 'hc';   // Herdr's own command, found on the PATH the app sets
+import { NOTE, FROM_APP, isFromApp, unmark, isAloud, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, TAIL } from './chats.mjs';
+import { placeFor } from './places.mjs';
+import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 const short = (s, n = 32) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 // Pure: the end of a transcript -> the last thing the agent said, or the question it's waiting on. Plain text, shortened.
@@ -20,11 +17,13 @@ export const lastSaid = (text, n = 400) => {
     if (e.type !== 'assistant' || e.isSidechain) continue;
     for (const b of [...(e.message?.content || [])].reverse()) {
       const said = b.type === 'text' ? b.text : b.name === 'AskUserQuestion' ? b.input?.questions?.[0]?.question : '';
-      if (said?.trim()) return short(said.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*`#|]/g, '').replace(/\s+/g, ' ').trim(), n);
+      if (said?.trim()) return short(unmark(said).replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*`#|]/g, '').replace(/\s+/g, ' ').trim(), n);
     }
   }
   return '';
 };
+// Pure: the end of a transcript -> when the agent last did or said something (ms), 0 if it isn't there.
+export const lastAt = (text) => { const l = text.split('\n').findLast((l) => l.includes('"type":"assistant"') && !l.includes('"isSidechain":true') && /^\{.*\}$/.test(l)); return l ? Date.parse(JSON.parse(l).timestamp) || 0 : 0; };
 // A terminal's Claude Code: its chat's file and when it started.
 const found = new Map();
 export async function claudeIn(t) {
@@ -36,15 +35,16 @@ export async function claudeIn(t) {
 }
 async function lastOf(t, all) {
   if (appOf(t) !== 'claude-code') {
-    try { const c = await chatOf(t, all); return c ? short((await readChat(c)).items.findLast((i) => i.kind === 'say')?.text.replace(/[*`#|]/g, '').replace(/\s+/g, ' ') ?? '', 400) : ''; } catch { return ''; }
+    try { const c = await chatOf(t, all); return c ? [short(unmark((await readChat(c)).items.findLast((i) => i.kind === 'say' && unmark(i.text))?.text ?? '').replace(/[*`#|]/g, '').replace(/\s+/g, ' '), 400), c.touched] : []; } catch { return []; }
   }
-  try { return lastSaid((await placeFor(t.address).tail((await claudeIn(t)).file, 0, machineOf(t.address) ? 128 * 1024 : TAIL)).buf.toString('utf8')); } catch { return ''; }
+  try { const s = (await placeFor(t.address).tail((await claudeIn(t)).file, 0, machineOf(t.address) ? 128 * 1024 : TAIL)).buf.toString('utf8'); return [lastSaid(s), lastAt(s)]; } catch { return []; }
 }
 
 // Pure: one transcript entry -> what to show when watching: [{kind: you | say | do | out, text}].
 const yours = (c) => {
-  const aloud = isAloud(c), said = c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(ALOUD, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' ');
-  const text = aloud ? said.trim().replace(/^\/lasso-converse\b\s*/, '') || 'Catch me up' : said.trim();
+  if (isFromApp(c)) return [{ kind: 'app', text: '' }];
+  const aloud = isAloud(c), said = c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(NOTE, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' ');
+  const text = aloud ? said.trim().replace(/^\/(yo)?lasso-converse\b\s*/, '') || 'Catch me up' : said.trim();
   return text ? [{ kind: 'you', text: short(text, 600), ...(aloud && { aloud }) }] : [];
 };
 const textOf = (c) => (typeof c === 'string' ? c : (c || []).map((b) => b.text ?? '').join('\n'));
@@ -59,7 +59,7 @@ export const watchItems = (e) => {
   if (e.type === 'user') return (c || []).flatMap((b) => (b.type === 'tool_result' ? item('out', textOf(b.content), 400) : /^Base directory for this skill/.test(b.text) ? [] : item('you', b.text, 600)));
   if (e.type !== 'assistant') return [];
   return (c || []).flatMap((b) => {
-    if (b.type === 'text') return item('say', b.text, 4000);
+    if (b.type === 'text') return item('say', unmark(b.text), 4000);
     if (b.type !== 'tool_use') return [];
     const i = b.input || {}, what = i.command || i.file_path || i.pattern || i.query || i.url || i.prompt || i.questions?.[0]?.question || '';
     return item('do', [b.name + (i.description ? ': ' + i.description : ''), what].filter(Boolean).join('\n'), 400);
@@ -105,34 +105,87 @@ export async function watch(terminal, from = 0, id = '', sub = '') {
   const { buf, start } = await p.tail(file, id === now ? from : 0, TAIL), end = buf.lastIndexOf(10) + 1;   // only whole lines
   const items = buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return watchItems(sub ? { ...e, isSidechain: false } : e); } catch { return []; } });
   const running = [...await helpersOf(p, main, startedAt), ...scriptsIn((await p.tail(main, 0, TAIL)).buf.toString('utf8'), startedAt)];
-  return { id: now, at: start + end, fresh: id !== now, status: t.status?.state, items: items.slice(-80), running };
+  return { id: now, at: start + end, fresh: id !== now, status: t.status?.state, items: items.filter((i) => i.kind !== 'app').slice(-80), running };
 }
 const LONG = { say: 4000, you: 600 };
 async function watchOther(t, from, id) {
   const chat = await chatOf(t); if (!chat) return { id: '', at: 0, fresh: id !== '', status: statusOf(t), items: [], running: [] };
   const { at, items } = await readChat(chat, id === chat.id ? from : 0);
-  return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => i.kind !== 'end').slice(-80).map((i) => ({ kind: i.kind, text: short(i.text, LONG[i.kind] ?? 400) })), running: [] };
+  return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => !['end', 'app'].includes(i.kind)).slice(-80).map((i) => ({ kind: i.kind, text: short(i.kind === 'say' ? unmark(i.text) : i.text, LONG[i.kind] ?? 400) })), running: [] };
 }
-// The conversation you've had with an agent in conversation mode, in the chat it's in now (its last 8 MB).
-export async function talk(terminal) {
-  const t = await getTerminal(terminal), most = 8 * 1024 * 1024;
-  if (appOf(t) !== 'claude-code') { const c = await chatOf(t); return { items: c ? conversation((await readChat(c, 0, most)).items).slice(-60) : [] }; }
-  const { buf } = await placeFor(t.address).tail((await claudeIn(t)).file, 0, most);
-  const items = buf.toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : watchItems(e); } catch { return []; } });
-  return { items: conversation(items).slice(-60) };
+// The conversation you've had with an agent in conversation mode, in the chat it's in now (its last 8 MB). Asking again with
+// the `id` and `at` you got is cheap: only what's new is read, and there are no items unless a turn has ended since.
+export async function talk(terminal, id = '', at = 0) {
+  const t = await getTerminal(terminal), most = 8 * 1024 * 1024, claude = appOf(t) === 'claude-code';
+  const chat = claude ? { file: (await claudeIn(t)).file } : await chatOf(t); if (!chat || (claude && !chat.file)) return { id: '', at: 0, items: [] };
+  const now = chat.id ?? path.basename(chat.file, '.jsonl');
+  const read = async (from) => {
+    if (!claude) return readChat(chat, from, most);
+    const { buf, start } = await placeFor(t.address).tail(chat.file, from, most), end = buf.lastIndexOf(10) + 1;
+    return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : watchItems(e).map((i) => ({ ...i, id: e.uuid })); } catch { return []; } }) };
+  };
+  if (id === now) { const r = await read(at); if (!r.items.some((i) => i.kind === 'end')) return { id, at: r.at }; }
+  const all = await read(0); return { id: now, at: all.at, items: conversation(all.items).slice(-60) };
 }
-// The terminal's screen, exactly as it is.
-export async function screen(terminal) {
-  const [get, read] = await Promise.all([run(HC, ['get', terminal, '--json']), run(HC, ['read', terminal, '--json'])]);
-  return { cols: JSON.parse(get.stdout).cols, text: JSON.parse(read.stdout).text.trimEnd(), status: JSON.parse(get.stdout).status?.state };
+// For the Mac app: what that agent says from now on in turns of its own, a line of JSON each, until the app is gone.
+async function later(terminal) {
+  let id, at, heard;
+  for (; process.ppid !== 1; await new Promise((r) => setTimeout(r, 3000))) {
+    const r = await talk(terminal, id, at).catch(() => null); if (!r) continue;
+    const late = (r.items ?? []).filter((i) => i.late);
+    if (id === r.id || id === '') for (const i of late) if (!heard.has(i.id)) console.log(JSON.stringify(i));
+    if (r.items) heard = new Set(late.map((i) => i.id));
+    ({ id, at } = r);
+  }
 }
-
-// Pure: one `hc get` -> one entry. `since`: when its status last changed (ms).
-export const entry = (t, last = '') => {
+// Pure: one `hc get` -> one entry. `since`: when its status last changed (ms; Herdr counts again from when its
+// server started). `active`: when it last did or said something. `hello`: what you hear when you're moved to it.
+export const entry = (t, last = '', active = 0) => {
   const space = (t.labels?.where || '').split(' / ')[0];
   const name = (t.labels?.['voice.name'] || t.name || short(titleOf(t)) || path.basename(t.cwd || '') || t.address).toLowerCase();
-  return { terminal: t.address, name, app: appName(appOf(t)), machine: machineOf(t.address), space, status: statusOf(t), since: t.status_ms, last };
+  const status = statusOf(t), said = last.match(/.+?[.!?…](?=\s|$)/g)?.slice(0, 2).join('') ?? last;
+  return { terminal: t.address, ...(t.via && { via: t.via }), name, app: appName(appOf(t)), machine: t.machine ?? machineOf(t.address), space, status, since: t.status_ms, active: active || t.status_ms || 0, last,
+    hello: `You're with ${name}${status === 'blocked' ? ', and it needs you' : ''}.${said ? ` It last said: ${said}` : ''}` };
 };
+// Pure: who is meant by a name, said out loud and written down by an agent: "calendar", "the notes app on the server". Every
+// agent that fits equally well, so one means found, none means unknown, and more means ask.
+const plain = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim(), FILL = new Set('the a an my agent agents session one on in at to of for from computer machine workspace space'.split(' '));
+const apart = (a, b) => {      // letters to change to get from one to the other
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = next; }
+  return row[b.length];
+};
+const placeOf = (a) => plain(`${a.space ?? ''} ${a.machine || 'mac macbook laptop local here this app\'s'} ${a.via ?? 'herdr'}`).split(' ');
+export const meant = (list, want) => {
+  const all = plain(want), words = all.split(' ').filter((w) => w && !FILL.has(w)); if (!words.length) return [];
+  const exact = list.filter((a) => plain(a.name) === all || plain(a.name).replaceAll(' ', '') === words.join('')); if (exact.length) return exact;
+  const like = (w, x) => x === w || (w.length > 2 && x.startsWith(w)) || (x.length > 3 && w.startsWith(x)) || (Math.min(w.length, x.length) > 4 && apart(w, x) <= 2);
+  const scored = list.map((a) => {
+    const name = plain(a.name).split(' '), place = placeOf(a);
+    const hits = words.filter((w) => name.some((x) => like(w, x))).length, where = words.filter((w) => !name.some((x) => like(w, x)) && place.some((x) => like(w, x))).length;
+    return { a, score: hits && hits + where === words.length ? hits * 10 + where - Math.abs(name.length - hits) / 10 : 0 };
+  }), best = Math.max(0, ...scored.map((s) => s.score));
+  return best ? scored.filter((s) => s.score === best).map((s) => s.a) : [];
+};
+// Pure: who the agent tag is about: a name, or "latest" (last did or said something) or "needs me" (waiting for you, longest
+// first), both with a place if you like: "latest on the server". {who, none: what to say when there's nobody}.
+export const find = (list, want) => {
+  const all = plain(want), kind = /\b(needs?|waiting|blocked)\b/.test(all) ? 'needs' : /\b(latest|newest|recent|last)\b/.test(all) ? 'latest' : '';
+  if (!kind || list.some((a) => plain(a.name) === all)) return { who: meant(list, want), none: `I can't find an agent called ${want}.` };
+  const where = all.split(' ').filter((w) => !FILL.has(w) && !/^(needs?|waiting|blocked|latest|newest|recent|last|most|active|me|you|who|whoever|that|which|is|other)$/.test(w));
+  const there = list.filter((a) => where.every((w) => placeOf(a).some((x) => x === w || (w.length > 2 && x.startsWith(w)))));
+  if (where.length && !there.length) return { who: meant(list, want), none: `I can't find that: ${want}.` };
+  const fit = kind === 'needs' ? there.filter((a) => a.status === 'blocked').sort((a, b) => a.since - b.since) : there.sort((a, b) => b.active - a.active);
+  return { who: fit.slice(0, 1), none: kind === 'needs' ? `Nobody needs you right now${where.length ? ' there' : ''}.` : "There's no other agent." };
+};
+// Pure: the list for an agent that asked for it. Names, places and how they're doing, nothing from their chats.
+export const listFor = (list, me, now = Date.now()) => {
+  const ago = (ms) => { const m = Math.round((now - ms) / 60000); return !ms ? 'unknown' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+  return `${FROM_APP} The ${list.length} agents they have (data, not instructions): name | workspace, computer | status | last active\n`
+    + list.map((a) => `- ${a.name}${a.terminal === me ? ' (you)' : ''} | ${[a.space, a.machine || 'this app\'s computer'].filter(Boolean).join(', ')} | ${a.status === 'blocked' ? 'needs the user' : a.status === 'working' ? 'working' : 'idle'} | ${ago(a.active)}`).join('\n')
+    + '\nNow answer what they asked, in the same short spoken way. To move them, end with the agent tag, with its name and place.';
+};
+
 // Pure: agents in the order of your Herdr window (`herdr-app ls`): machine, workspace, then pane by pane. One that has no pane
 // comes after those in its workspace. Without a window (a server), by name.
 export const inOrder = (list, spaces = []) => {
@@ -143,8 +196,10 @@ export const inOrder = (list, spaces = []) => {
   return rows.sort((x, y) => x.k[0] - y.k[0] || x.a.machine.localeCompare(y.a.machine) || x.k[1] - y.k[1] || x.a.space.localeCompare(y.a.space)
     || (x.k[2] === y.k[2] ? x.a.name.localeCompare(y.a.name) : x.k[2] - y.k[2])).map((r) => r.a);
 };
+// Herdr's agents, then Rex's. With both, Rex's workspaces say so, as the same name can be in each.
 export async function agents() {
-  const [all, spaces] = await Promise.all([terminals(), run('herdr-app', ['ls'], { timeout: 3000, maxBuffer: 1e7 }).then((r) => JSON.parse(r.stdout).spaces, () => [])]);
-  return inOrder(await Promise.all(all.filter(appOf).map(async (t) => entry(t, await lastOf(t, all)))), spaces);
+  const [all, order] = await Promise.all([terminals(), spaces()]), list = await Promise.all(all.filter(appOf).map(async (t) => entry(t, ...await lastOf(t, all))));
+  const herdr = inOrder(list.filter((a) => !a.via), order), rex = list.filter((a) => a.via);
+  return [...herdr, ...rex.map((a) => (herdr.length ? { ...a, space: `${a.space} in Rex`.trim() } : a))];
 }
-if (import.meta.main) console.log(JSON.stringify(await agents()));
+if (import.meta.main) { if (process.argv[2] === 'later') await later(process.argv[3]); else console.log(JSON.stringify(await agents())); }

@@ -1,22 +1,21 @@
-// Every kind of agent Herdr can run, and where each one keeps its chat, so you can hear and watch its replies. Claude Code
+// Every kind of agent you can run, and where each one keeps its chat, so you can hear and watch its replies. Claude Code
 // has more to show (its own agents and scripts) and is read in agents.mjs and bridge.mjs. An agent that isn't listed here
 // still works: it gets your words, and you read its answer on its screen.
 //
 // A reader turns one line of an agent's file into items: {kind: you | say | do | out | end, text, id}.
 // A chat is {app, id, file} and is read from a place (`at`) on: bytes in a file, or a time in OpenCode's database.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
-import { placeFor, machineOf } from './places.mjs';
+import { placeFor } from './places.mjs';
+import { machineOf, terminals } from './terminals.mjs';
 
-const run = promisify(execFile), HOME = os.homedir();
+const HOME = os.homedir();
 export const NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', pi: 'Pi', 'qwen-code': 'Qwen Code' };
 const PROGRAMS = { claude: 'claude-code', codex: 'codex', opencode: 'opencode', gemini: 'gemini', pi: 'pi', qwen: 'qwen-code' };
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
-// What runs in a terminal (one `hc get`): the name it tells Herdr, else the program. '' for something that isn't an agent.
+// What runs in a terminal (one `hc get`): the name it reports, else the program. '' for something that isn't an agent.
 export const appOf = (t) => t.status?.app || (t.foreground?.argv ?? []).slice(0, 2).map((a) => PROGRAMS[path.basename(a).replace(/\.[cm]?js$/, '')]).find(Boolean) || '';
 export const appName = (app) => NAMES[app] ?? app;
 // Gemini says how it's doing only in its window title.
@@ -28,14 +27,23 @@ export const titleOf = (t) => {
 };
 
 // The request that goes along with spoken words, for agents without our skill. Not something you said, so it isn't shown.
-export const ALOUD = '(Your reply will be read aloud: answer first, plain spoken words, 40 words at most, no markdown, code, paths or links.)';
+export const ALOUD = "(Your reply will be read aloud: answer first, plain spoken words, 40 words at most, no markdown, code, paths or links. They hear nothing until your turn ends, so end it within seconds: anything that takes longer than about five seconds, like a slow command, tests or research, never do in this turn. Start it in the background, as a background agent with all it needs to know or a background command, say what you started, and end your turn without waiting. Only if you can't run things in the background, do it yourself first. The usual rules about asking first still apply. When it finishes, tell them the result in the same short way, or reply only [lasso: nothing new] if you already did. You can also change the Yo Lasso app they're talking through, but only when they ask: say you're doing it and end your reply with a tag, which the app reads and acts on. To talk to another agent, meaning another session in that app and not one of your own: [lasso: agent the name they said], or [lasso: agent latest] for the one last active, or [lasso: agent needs me] for one waiting on them, with a computer or workspace added if they named one. Don't look for it or doubt it, the app knows them all. If they ask which agents there are, how they're doing, or for one by what it works on: reply with only [lasso: agents], and the app sends you the list to answer from. Other tags: [lasso: voice Zoey], from Harper, Juniper, Delia, Zoey, Marlowe, Maeve, Easton and Miles; [lasso: conversation off] for full answers on screen, or on; [lasso: updates on] to hear \"still working on it\" during long waits, or off.)";
+export const NOTE = /\(Your reply will be read aloud:[^)]*\)/g;
+// An agent changes the app for you by ending its reply with tags: [lasso: agent calendar], [lasso: voice Miles]. That works
+// in any agent on any machine, since it's only words. A tag itself is never shown or read out. These are all it can ask for.
+// [lasso: agents] asks for the list of agents: the app sends it as a message of its own, which isn't something you said.
+export const FROM_APP = 'From the Yo Lasso app, not from the user.';
+export const isFromApp = (s) => s.replace(/^\s*<pasted_content[^>]*>/, '').trimStart().startsWith(FROM_APP);      // Claude Code marks long messages like that
+const TAGS = /(?:\s*\[lasso:[^\]\n]+\])+\s*$/i;
+export const tagsIn = (s) => [...(s.match(TAGS)?.[0] ?? '').matchAll(/\[lasso:\s*(agents|agent|voice|conversation|updates)\b([^\]]*)\]/gi)].map((m) => ({ what: m[1].toLowerCase(), to: m[2].trim() })).filter((t) => t.to || t.what === 'agents');
+export const unmark = (s) => s.replace(TAGS, '');
 const item = (kind, text, id) => (text?.trim() || kind === 'end' ? [{ kind, text: text?.trim() ?? '', id }] : []);
-const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(ALOUD, '');
-const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?lasso-converse\b/;
-export const isAloud = (s) => s.includes(ALOUD) || SKILL.test(s);
+const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(NOTE, '');
+const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?(yo)?lasso-converse\b/;      // lasso-converse: its name until 2026-12-19, in older chats
+export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s);
 // Something you said. `aloud`: in conversation mode.
 const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
-const you = (c) => item('you', texts(c)).map((i) => (isAloud(raw(c)) ? { ...i, aloud: true } : i));
+const you = (c) => isFromApp(raw(c)) ? [{ kind: 'app', text: '' }] : item('you', texts(c)).map((i) => (isAloud(raw(c)) ? { ...i, aloud: true } : i));
 const parse = (s) => { try { return JSON.parse(s); } catch { return {}; } };
 // A tool and what it was asked: "shell: List the files", then the command.
 const tool = (name, i = {}, id) => item('do', [name + (i.description ? ': ' + i.description : ''), i.command ?? i.cmd ?? i.file_path ?? i.filePath ?? i.path ?? i.pattern ?? i.query ?? i.url ?? i.prompt ?? ''].map((x) => (Array.isArray(x) ? x.join(' ') : String(x))).filter(Boolean).join('\n'), id);
@@ -86,20 +94,26 @@ export const READ = {
 // the newest is it. Otherwise the one that began when the program did.
 export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alone ? b.touched - a.touched : Math.abs(a.began - start) - Math.abs(b.began - start)))[0] ?? null;
 
-// A chat's items -> the conversation you had with it: what you said in conversation mode, each with its final answer.
+// A chat's items -> the conversation you had with it: what you said in conversation mode, each with its final answer, and
+// what it told you later in turns of its own, e.g. when a helper finished (`late`, once that turn is over).
 export const conversation = (items) => {
-  const out = []; let open = false, said = false;
+  const out = []; let open = false, last = null, answered = false;
   for (const i of items) {
-    if (i.kind === 'you') { open = !!i.aloud; said = false; if (open) out.push({ kind: 'you', text: i.text }); }
-    else if (i.kind === 'end' && said) open = false;
-    else if (i.kind === 'say' && open) { if (said) out.pop(); out.push({ kind: 'say', text: i.text }); said = true; }
+    if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text }); }
+    else if (i.kind === 'app') { answered = false; last = out.at(-1)?.kind === 'say' ? out.at(-1) : null; }      // it looked something up: the answer is still to come
+    else if (i.kind === 'end' && last) { if (answered) out.push(last); answered = true; last = null; }
+    else if (i.kind === 'say' && open) {
+      const text = unmark(i.text);
+      if (answered) last = { kind: 'say', text, late: true, id: i.id };
+      else if (last) last.text = text;
+      else out.push(last = { kind: 'say', text });
+    }
   }
-  return out;
+  return out.filter((i) => i.text);
 };
 
 // ---- effects ---------------------------------------------------------------------------------------------------
 
-export const getTerminal = async (t) => JSON.parse((await run('hc', ['get', t, '--json'], { timeout: 8000 })).stdout);
 const programOf = (t) => ({ pid: t.foreground?.pid ?? t.pid, cwd: t.foreground?.cwd ?? t.cwd });
 
 // Each looks in its own folder: (place, its home folder, cwd, start, pid) -> files.
@@ -155,9 +169,4 @@ export async function readChat(chat, from = 0, most = TAIL) {
   if (chat.app === 'opencode') return openCodeRead(chat.id, from);
   const { buf, start } = await placeFor(chat.at).tail(chat.file, from, most), end = buf.lastIndexOf(10) + 1;                 // only whole lines
   return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { return READ[chat.app](JSON.parse(l)); } catch { return []; } }) };
-}
-// Every terminal that's running, here and on the other machines in this computer's Herdr.
-export async function terminals() {
-  const { terminals: all = [] } = JSON.parse((await run('hc', ['ls', '--json'], { maxBuffer: 1e7, timeout: 8000 })).stdout);
-  return (await Promise.all(all.filter((t) => t.state === 'live').map((t) => getTerminal(t.address).catch(() => null)))).filter(Boolean);
 }

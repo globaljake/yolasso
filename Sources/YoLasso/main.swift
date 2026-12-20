@@ -1,5 +1,5 @@
-// Herd Lasso: rope one agent out of the herd and talk to it.
-// Hold the talk key, speak, let go. Your words go to an agent in a Herdr terminal; its steps and reply stream into a
+// Yo Lasso: rope one agent out of the herd and talk to it.
+// Hold the talk key, speak, let go. Your words go to an agent in a Herdr or Rex terminal; its steps and reply stream into a
 // floating bar and can be read aloud.
 //
 //   Ears   microphone -> words (on this Mac)          Bar     the floating window and its page (Resources/bar.html)
@@ -24,7 +24,6 @@ app.run()
   func applicationDidFinishLaunching(_: Notification) {
     talk = Talk()
     setup = Setup(talk, model, phone)
-    Voice.share()
     if Settings.ready { Voice.teach() }      // keeps the skill up to date with the app
     menu = Menu(talk, phone, setup)
     if let i = CommandLine.arguments.firstIndex(of: "--demo") { demo = Demo(talk, Array(CommandLine.arguments[(i + 1)...])) }

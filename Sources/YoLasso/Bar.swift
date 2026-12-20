@@ -9,6 +9,7 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
 @MainActor final class Bar: NSObject, WKScriptMessageHandler {
   var message: ([String: Any]) -> Void = { _ in }, swipedAway: () -> Void = {}
   private(set) var visible = false
+  var hasKeyboard: Bool { panel.isKeyWindow }
   private let panel: NSPanel, page: WKWebView
   private var height = 46.0, swipe: Swipe?
 

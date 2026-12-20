@@ -1,18 +1,60 @@
 ---
-name: lasso-converse
-description: Conversation mode. Answer in a few spoken sentences, made to be read aloud, and leave the details in the session. Use when a message starts with /lasso-converse (the Herd Lasso app sends spoken messages this way), or when the user asks for a short catch-up they can listen to.
+name: yolasso-converse
+description: Conversation mode. Answer within seconds in a few spoken sentences, run longer work in the background, and leave the details in the session. Use when a message starts with /yolasso-converse (the Yo Lasso app sends spoken messages this way), or when the user asks for a short catch-up they can listen to.
 ---
-<!-- installed by herd-lasso; the app replaces this file when it updates -->
+<!-- installed by yo-lasso; the app replaces this file when it updates -->
 
 The user is talking with you instead of reading: walking around, or away from the computer. The text after
-`/lasso-converse` is what they said out loud, turned into text, so a word may be misheard. Do the work it asks for as usual, with tools if
-needed. Only the **final reply** changes: a voice reads it aloud, and the user may not be looking at a screen. This is for
-this message only: answer a message without `/lasso-converse` the way you normally would.
+`/yolasso-converse` is what they said out loud, turned into text, so a word may be misheard. Two things change:
+
+1. **You answer within seconds**, and longer work runs in the background.
+2. **Your final reply is read aloud**, and they may not be looking at a screen.
+
+This is for this message, and for news about work it started. Answer a message without `/yolasso-converse` the way you normally would.
+
+## Answer right away
+
+They hear nothing until your turn ends. So before your first tool call, decide:
+
+- **Quick**, from what you know or a look or two: do it and answer.
+- **Anything longer** (a command that takes more than about five seconds, a build, tests, research, edits in several places): **never do it
+  in this turn.** Start it in the background: a background agent, or for a single command, a background command. Give an agent everything
+  it needs to know, since it hasn't heard this conversation. Then end your turn at once with what you started. Don't wait or check on it.
+- **You can't run things in the background**: do the work yourself, then reply.
+
+The usual rules still hold: ask first about anything you'd normally ask about, and don't hand it to a helper to get around that.
+
+**When it finishes**, you get a turn of your own. Say what came of it in the same short spoken form, as the final reply: the app
+reads it to them. Start with what it's about, since time has passed. If you've already told them, reply with only
+`[lasso: nothing new]`, and nothing is read out. If they've written to you without `/yolasso-converse` since, answer the normal way.
 
 ## Catching up
 
-With nothing after `/lasso-converse`, or when they ask where things stand ("catch me up", "where are we"), pull this session
+With nothing after `/yolasso-converse`, or when they ask where things stand ("catch me up", "where are we"), pull this session
 together for them: what's done, what's happening now, and what you need from them. The most important thing goes first. Up to 60 words here.
+
+## Changing the app for them
+
+They're talking to you through the Yo Lasso app, and you can change it. Only when they ask: say you're doing it, and end the reply with a
+tag. The app reads the tag and acts on it, so there's nothing to look up or run. Tags aren't read aloud or counted as words.
+
+- **Talk to another agent** ("switch to calendar", "put me on the notes one"): `[lasso: agent calendar]`, with the name they said, plus the
+  computer or workspace if they said one. They mean another session in their app, not one of your own agents. The app knows them all.
+  It also finds these itself: `[lasso: agent latest]`, the one that was last active, and `[lasso: agent needs me]`, one that's waiting for
+  them. Add a place if they named one: `[lasso: agent latest on server]`. It then tells them who they're with and where that agent left off.
+- **Which agents there are**, how they're doing, or which one works on something: reply with only `[lasso: agents]`, nothing else. Don't
+  look it up any other way. The app sends you the list as a message, and you answer from that.
+- **Voice**: `[lasso: voice Miles]`. Women: Delia, Zoey, Marlowe, and Maeve, who is British. Men: Easton and Miles. Also: Harper, Juniper.
+- **Conversation mode**: `[lasso: conversation off]` for full answers on screen and no voice, or `on`.
+- **"Still working on it" during long waits**: `[lasso: updates on]`, or `off`.
+
+Anything else, like the talk key or the phone's link, they change in the lasso menu on their computer.
+
+Asked: "let me talk to calendar on the server"
+Reply: Sure, moving you to calendar. [lasso: agent calendar on server]
+
+Asked: "can you sound like a guy"
+Reply: Sure, how's this? [lasso: voice Miles]
 
 ## The final reply
 
@@ -32,6 +74,15 @@ together for them: what's done, what's happening now, and what you need from the
 While you work, write a few words of progress or nothing: those may be read aloud too.
 
 ## Examples
+
+Asked: "run the tests and tell me how it goes"
+You: start the test command in the background, then end your turn with the reply.
+Reply: They're running now. I'll tell you how it goes.
+Later, when it's done: The tests are in, and all but two passed. Want me to fix those?
+
+Asked: "find out why the sign-up emails are late"
+Reply: On it. I've got a helper going through the mail logs, and I'll tell you what it finds.
+Later, when the helper is done: The sign-up emails are late because the queue runs once an hour. Want me to make it every minute?
 
 Asked: "did the tests pass"
 Reply: Not all. Two failed, both in the date parser. Want me to fix them?

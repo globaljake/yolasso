@@ -111,7 +111,8 @@ import AVFoundation
     if demo != nil { return }
     log("send to \(to.terminal), \(words.count) characters")
     let aloud = Settings.speak
-    var last: String?, ended = false, filled = Date(), n = 0
+    Settings.last = "mac"; if aloud { listen(to: to.terminal) }
+    var last: String?, hello: String?, ended = false, filled = Date(), n = 0
     bridge = Run(Paths.node, [Paths.helper("bridge.mjs"), to.terminal, words] + (aloud ? ["--speak"] : []), line: { [self] s in
       guard let e = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any], let ev = e["ev"] as? String else { return }
       bar.ui("event", e)
@@ -124,9 +125,23 @@ import AVFoundation
           fill(["Still working on it.", "Still on it, almost there.", "Hang on, still going."][n % 3])
         }
       case "text": last = e["text"] as? String
+      // The agent moved you to another one: what you say next goes there.
+      case "switch":
+        if let to = e["to"] as? [String: Any], let t = to["terminal"] as? String, let name = to["name"] as? String {
+          agents.pick(Agent(terminal: t, name: name, app: to["app"] as? String, machine: to["machine"] as? String, space: to["space"] as? String))
+          hello = to["hello"] as? String
+        }
+      // Or changed a setting.
+      case "set":
+        switch e["what"] as? String {
+        case "voice": if let v = e["to"] as? String { Voice.pick(v) }
+        case "conversation": if let on = e["to"] as? Bool { Settings.speak = on }
+        case "updates": if let on = e["to"] as? Bool { Settings.fill = on }
+        default: break
+        }
       case "done", "error":
         ended = true
-        if ev == "done", aloud, let last, g == gen, !talking { say(last) }
+        if ev == "done", aloud, let last, g == gen, !talking { say(last, then: hello) }
       default: break
       }
     }, ended: { [self] code in
@@ -135,11 +150,41 @@ import AVFoundation
     })
   }
 
+  // ---- what it says later, in turns of its own (a helper finished) ----
+
+  private var later: Run?, laterOf: String?, news: [String] = []
+  private func listen(to t: String) {
+    guard laterOf != t else { return }
+    later?.stop(); laterOf = t; news = []
+    later = Run(Paths.node, [Paths.helper("agents.mjs"), "later", t], line: { [self] s in
+      guard let i = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any], let text = i["text"] as? String else { return }
+      news.append(text); tell()
+    }, ended: { [self] _ in laterOf = nil })
+  }
+  // Read it out once you're not talking or typing, and no reply is on its way. Not if you've since moved to another agent,
+  // to your phone, or out of conversation mode.
+  private func tell() {
+    guard !news.isEmpty else { return }
+    guard Settings.speak, Settings.last == "mac", agents.target?.terminal == laterOf else { later?.stop(); laterOf = nil; news = []; return }
+    let g = gen
+    bar.value { [self] typed in
+      guard g == gen, !news.isEmpty, !talking, bridge == nil, speech == nil, !bar.hasKeyboard, !open || typed.isEmpty else {
+        return DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in tell() }
+      }
+      let text = news.removeFirst(); log("it spoke up, \(text.count) characters")
+      if !open { bar.ui("reset") }
+      bar.show(); open = true; away = false
+      bar.ui("news", ["text": text]); say(text)
+    }
+  }
+
   // A taste of the voice you just picked.
   func sample() { stopSpeech(); speech = Voice.say("Howdy, I'm \(Settings.voice). All the tests passed, and nothing needs you.") { [self] _ in speech = nil } }
-  private func say(_ text: String) {
+  // You picked another agent in the menu: where it left off.
+  func meet(_ a: Agent) { guard Settings.speak, let hello = a.hello else { return }; stopSpeech(); speech = Voice.say(hello) { [self] _ in speech = nil } }
+  private func say(_ text: String, then: String? = nil) {
     stopSpeech()
-    speech = Voice.say(text, ended: { [self] _ in speech = nil; bar.ui("spoken") })
+    speech = Voice.say(text, ended: { [self] _ in speech = nil; if let then { say(then) } else { bar.ui("spoken") } })
     bar.ui("speaking")
   }
   // A short line so a long wait isn't silent.

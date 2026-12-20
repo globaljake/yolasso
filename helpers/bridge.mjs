@@ -1,31 +1,31 @@
 #!/usr/bin/env node
-// Sends your words to an agent in a Herdr terminal, then streams what it does.
+// Sends your words to an agent in its terminal, then streams what it does.
 //
 //   node bridge.mjs <terminal> <words> [--speak]
 //
 // Prints one JSON object per line on stdout:
-//   sent | queued | thinking | tool {text} | text {text} | done | error {text}
+//   sent | queued | thinking | tool {text} | text {text} | switch {to: an agent} | set {what: voice | conversation | updates, to} | done | error {text}
 //
 // --speak asks for an answer that sounds good read aloud.
 // If the agent is mid-task, the words wait in its queue and are answered after the current turn. Claude Code's chat is
 // followed here; everyone else's through chats.mjs.
 //
 // Shape: small pure functions (message building, matching, transcript line -> events) and a thin effectful shell
-// (hc calls, file tailing, stdout).
-import { spawn } from 'node:child_process';
+// (terminals, file tailing, stdout).
 import path from 'node:path';
-import { claudeIn } from './agents.mjs';
-import { placeFor, machineOf } from './places.mjs';
-import { ALOUD, appOf, appName, statusOf, chatsOf, readChat, getTerminal } from './chats.mjs';
+import { claudeIn, agents, meant, find, listFor } from './agents.mjs';
+import { placeFor } from './places.mjs';
+import { getTerminal, inRex, machineOf, send as type, sh } from './terminals.mjs';
+import { VOICES } from './voice.mjs';
+import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatsOf, readChat } from './chats.mjs';
 
-const HC = 'hc';
 const MAX_MS = 15 * 60 * 1000;          // give up following a turn after this long
 const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the transcript, follow anyway
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
-// With our skill installed (helpers/skill): "/lasso-converse <words>". Without it the request goes along with the words.
-export const buildMessage = ({ words, speak, skill }) => (!speak ? words : skill ? `/lasso-converse ${words}` : `${words}\n\n${ALOUD}`);
+// With our skill installed (helpers/skill): "/yolasso-converse <words>". Without it the request goes along with the words.
+export const buildMessage = ({ words, speak, skill }) => (!speak ? words : skill ? `/yolasso-converse ${words}` : `${words}\n\n${ALOUD}`);
 
 // Letters and digits only, lower case: survives JSON escaping, XML wrapping (<command-args>) and smart quotes.
 export const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -36,14 +36,14 @@ export const isOurMessage = (entry, needle) =>
   !!needle &&
   (entry.type === 'user' || entry.type === 'attachment') &&
   !entry.toolUseResult &&
-  normalize(JSON.stringify(entry.message ?? entry.attachment ?? '')).includes(needle);
+  normalize(JSON.stringify(entry.message ?? entry.attachment ?? '').replace(/\\[nrt]/g, ' ')).includes(needle);
 
-export const isUnknown = (e) => e.type === 'system' && /Unknown (command|skill): \/?lasso-converse\b/.test(typeof e.content === 'string' ? e.content : JSON.stringify(e.content ?? ''));
+export const isUnknown = (e) => e.type === 'system' && /Unknown (command|skill): \/?yolasso-converse\b/.test(typeof e.content === 'string' ? e.content : JSON.stringify(e.content ?? ''));
 
-// What Herdr says when it can't deliver -> words for a person.
-export const whyNot = (err, code) => {
+// What Herdr or Rex says when it can't deliver -> words for a person.
+export const whyNot = (err, why) => {
   let e = {}; try { e = JSON.parse(err).error ?? {}; } catch {}
-  return e.kind === 'blocked' ? 'This agent is waiting for your answer. Look at its terminal first, then try again.' : `Couldn't send that: ${e.message ?? (err.trim() || `exit ${code}`)}`;
+  return e.kind === 'blocked' ? 'This agent is waiting for your answer. Look at its terminal first, then try again.' : `Couldn't send that: ${e.message ?? (err.trim() || why)}`;
 };
 
 const toolLabel = (name, input = {}) => {
@@ -72,29 +72,51 @@ export function eventsFor(entry, seen) {
 
 // ---- effects ---------------------------------------------------------------------------------------------------
 
-const emit = (o) => process.stdout.write(JSON.stringify(o) + '\n');
-const fail = (msg) => { emit({ ev: 'error', text: msg }); process.exit(1); };
+const write = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+// Goes out in order. A reply that changes the app for you is looked at first.
+let line = Promise.resolve();
+const emit = (o) => { line = line.then(() => (o.ev === 'text' && unmark(o.text) !== o.text ? change(o.text) : write(o))).catch(() => {}); };
+const leave = (code) => line.then(() => process.exit(code)).then(() => new Promise(() => {}));      // await it: nothing after it runs
+let list = '';      // '' | 'asked' | 'sent': the agent asked which agents there are, once per message at most
+async function change(text) {
+  const then = [], wrong = [], tags = tagsIn(text);
+  if (tags.some((t) => t.what === 'agents') && list !== 'sent') { list = 'asked'; return; }
+  for (const { what, to } of tags) {
+    if (what === 'agent') {
+      const { who, none } = find((await agents()).filter((a) => a.terminal !== process.argv[2]), to), place = (a) => `${a.name} in ${[a.space, a.machine].filter(Boolean).join(' on ') || 'this computer'}`;
+      if (who.length === 1) then.push({ ev: 'switch', to: who[0] });
+      else wrong.push(who.length ? `More than one agent fits ${to}: ${who.slice(0, 3).map(place).join(', or ')}. Which one?` : none);
+    } else if (what === 'voice') {
+      const [v, more] = meant(VOICES.map((name) => ({ name })), to);
+      if (v && !more) write({ ev: 'set', what, to: v.name }); else wrong.push(`I don't have a voice called ${to}. There's ${VOICES.slice(0, -1).join(', ')} and ${VOICES.at(-1)}.`);      // first, so the reply is in the new voice
+    } else if (what === 'agents') wrong.push("Sorry, I couldn't work that out.");
+    else if (/^(mode )?(on|off)$/i.test(to)) then.push({ ev: 'set', what, to: /on$/i.test(to) });
+  }
+  write({ ev: 'text', text: wrong.join(' ') || unmark(text).trim() || 'Done.' }); then.forEach(write);
+}
+// Its turn is over. If it asked for the agents, send them, and what it says next is the answer: true means keep following.
+const asksMore = async (terminal) => {
+  await line; if (list !== 'asked') return false;
+  list = 'sent'; const err = await send(terminal, listFor(await agents(), terminal)); if (err) await fail(err); return true;
+};
+const fail = (msg) => { emit({ ev: 'error', text: msg }); return leave(1); };
+const GONE = "That agent isn't running anymore. Pick another one.";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Terminal -> Claude Code -> its chat's file.
-async function locate(terminal) {
-  const t = await getTerminal(terminal).catch(() => null);
-  if (!t) return { err: `hc get ${terminal} failed` };
+async function locate(terminal, known) {
+  const t = known ?? await getTerminal(terminal).catch(() => null);
+  if (!t) return { err: `no terminal ${terminal}` };
   const c = await claudeIn(t).catch(() => null);
   return c?.file ? c : { err: 'no chat found' };
 }
 
-// Only our own skill counts, not someone's command with the same name.
-const hasSkill = async (p) => /herd-lasso/.test(await p.read(path.join(await p.home(), '.claude/skills/lasso-converse/SKILL.md')) ?? '');
+// Only our own skill counts, not someone's command with the same name. And only once this chat knows it: Claude Code writes the
+// skills it has in the chat, with your first message, and again when there are new ones. Until then your words go the plain way.
+const LISTED = '"type":"skill_listing".*yolasso-converse';
+const hasSkill = async (p, file) => { const [listed, skill] = await Promise.all([p.has(file, LISTED), p.read(path.join(await p.home(), '.claude/skills/yolasso-converse/SKILL.md'))]); return listed && /-lasso; the app/.test(skill ?? ''); };
 
-function send(terminal, text) {
-  return new Promise((resolve) => {
-    const p = spawn(HC, ['send', terminal, text], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    p.stderr.on('data', (d) => (err += d));
-    p.on('exit', (code) => resolve(code === 0 ? null : whyNot(err, code)));
-  });
-}
+const send = (terminal, text) => type(terminal, text).then(() => null, (e) => whyNot(e.said ?? '', e.message));      // null: it went out
 
 // Follow a chat's file from `pos` on; call onEntry for each whole line. Returns a stop function.
 function follow(place, file, pos, every, onEntry) {
@@ -110,17 +132,19 @@ function follow(place, file, pos, every, onEntry) {
 }
 
 // Any agent but Claude Code. We don't know which chat is this terminal's until our words show up in one, so look in all that
-// could be; then pass on what comes after, until it says it's done or Herdr says it stopped working.
+// could be; then pass on what comes after, until it says it's done or its status says it stopped working.
 async function followOther(t, words) {
   const t0 = Date.now(), name = appName(appOf(t)), needle = needleFor(words), busy = statusOf(t) === 'working';
   const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? c.size : c.touched])));
   const err = await send(t.address, buildMessage({ words, speak: process.argv.includes('--speak') }));
-  if (err) fail(err);
+  if (err) await fail(err);
   emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
-  const seen = new Set(), done = () => { emit({ ev: 'done' }); process.exit(0); };
+  const seen = new Set(), done = async () => {
+    if (await asksMore(t.address)) { worked = said = false; found = Date.now(); quiet = 0; return; }
+    emit({ ev: 'done' }); return leave(0); };
   let chat = null, at = 0, worked = false, said = false, asked = false, quiet = 0, found = 0;
   for (; Date.now() - t0 < MAX_MS; await sleep(300)) {
-    const now = await getTerminal(t.address).catch(() => null); if (!now || now.state !== 'live') fail('that agent is gone');
+    const now = await getTerminal(t.address).catch(() => null); if (!now || now.state !== 'live') await fail(GONE);
     const state = statusOf(now); worked ||= state === 'working'; let items = [];
     if (chat) ({ at, items } = await readChat(chat, at));
     else for (const c of await chatsOf(now)) {
@@ -128,45 +152,49 @@ async function followOther(t, words) {
       if (i >= 0) { chat = c; at = r.at; items = r.items.slice(i + 1); found = Date.now(); emit({ ev: 'thinking' }); break; }
     }
     for (const x of items) {
-      if (x.kind === 'end') done();
+      if (x.kind === 'end') await done();
       if (!['say', 'do'].includes(x.kind) || seen.has(x.id)) continue;
       seen.add(x.id); said ||= x.kind === 'say'; emit(x.kind === 'say' ? { ev: 'text', text: x.text } : { ev: 'tool', text: x.text.split('\n').slice(0, x.text.split('\n')[0].includes(': ') ? 1 : 2).join(': ') });
     }
     if (state === 'blocked' && !asked) { asked = true; emit({ ev: 'text', text: `${name} needs your OK. Look at its terminal.` }); }
     if (state === 'working') asked = false;
-    if (state === 'error') fail(`${name} stopped with an error. Look at its terminal.`);
+    if (state === 'error') await fail(`${name} stopped with an error. Look at its terminal.`);
     // No longer working, and nothing more being written: that was it. (A status can be a moment behind the chat.)
     const over = (chat || (!busy && Date.now() - t0 > 4000)) && state !== 'working' && state !== 'blocked' && !items.length && (worked || said || Date.now() - (found || t0) > 10000);
     quiet = over ? quiet || Date.now() : 0;
     // Without a status: OpenCode writes down when it's done, so wait for that; Gemini doesn't, so a long silence has to do.
     if (quiet && Date.now() - quiet > (state ? 1200 : appOf(t) === 'opencode' ? MAX_MS : 20000)) {
       if (!said) emit({ ev: 'text', text: `${name} is done. Its answer is in its terminal.` });
-      done();
+      await done();
     }
   }
-  done();
+  await done();
 }
 
 async function main() {
   const args = process.argv.slice(2);
   const speak = args.includes('--speak');
   const [terminal, words] = args.filter((a) => a !== '--speak');
-  if (!terminal || !words) fail('usage: bridge.mjs <terminal> <words> [--speak]');
+  if (!terminal || !words) await fail('usage: bridge.mjs <terminal> <words> [--speak]');
 
+  const place = placeFor(terminal), far = machineOf(terminal) !== ''; place.home().catch(() => {});      // needed soon; another computer takes a moment
   const t = await getTerminal(terminal).catch(() => null);
-  if (t && appOf(t) && appOf(t) !== 'claude-code') return followOther(t, words);
-  const place = placeFor(terminal), far = machineOf(terminal) !== '';
-  let [loc, skill] = await Promise.all([locate(terminal), speak && hasSkill(place).catch(() => false)]);
+  if (t && !appOf(t)) await fail(GONE);      // its shell is left, and your words aren't a command
+  if (t && appOf(t) !== 'claude-code') return followOther(t, words);
+  let loc = await locate(terminal, t);
   const busy = loc.status === 'busy';
-  let offset = 0;
-  if (!loc.err) { const { buf, start } = await place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 })); offset = start + buf.length; }
+  const [skill, end] = loc.err ? [false, { buf: '', start: 0 }] : await Promise.all([speak && hasSkill(place, loc.file).catch(() => false), place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 }))]);
+  const offset = end.start + end.buf.length;
 
   const err = await send(terminal, buildMessage({ words, speak, skill }));
-  if (err) fail(err);
+  if (err) await fail(err);
   emit({ ev: 'sent' });
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
   for (const until = Date.now() + 6000; loc.err && Date.now() < until;) { await sleep(250); loc = await locate(terminal); }
-  if (loc.err) { emit({ ev: 'error', text: `sent, but can't show the reply: ${loc.err}` }); process.exit(0); }
+  if (loc.err) {
+    const deaf = far && inRex(terminal) && await sh(terminal, 'true').then(() => false, () => true);
+    emit({ ev: 'error', text: deaf ? "Your words went out, but I can't read that computer's chats, so the answer is only in its terminal. To hear answers, add an ssh address for that computer in Rex." : `sent, but can't show the reply: ${loc.err}` }); return leave(0);
+  }
   if (busy) emit({ ev: 'queued' });
 
   // Show only what comes after our message reaches the agent.
@@ -175,7 +203,7 @@ async function main() {
   const t0 = Date.now();
   let started = false, again = false;
   const stop = follow(place, loc.file, offset, far ? 500 : 150, (entry) => {
-    // An agent that was running before the skill was added may not know it yet, and drops the message: send it the plain way.
+    // It doesn't know the skill after all, and dropped the message: send it the plain way.
     if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, speak, skill: false })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
       // A queued message can wait a long time behind the current turn: no fallback then, wait for our words.
@@ -184,11 +212,13 @@ async function main() {
       if (isOurMessage(entry, needle)) return;
     }
     for (const e of eventsFor(entry, seen)) {
-      emit(e);
-      if (e.ev === 'done') { stop(); process.exit(0); }
+      if (e.ev === 'done') asksMore(terminal).then((more) => { if (!more) { emit(e); stop(); leave(0); } }); else emit(e);
     }
   });
-  setTimeout(() => { stop(); emit({ ev: 'done' }); process.exit(0); }, MAX_MS);
+  setTimeout(() => { stop(); emit({ ev: 'done' }); leave(0); }, MAX_MS);
+  // Closed while we wait: say so.
+  for (let gone = 0; gone < 2;) { await sleep(4000); const now = await getTerminal(terminal).catch(() => null); gone = now && appOf(now) === 'claude-code' ? 0 : gone + 1; }
+  stop(); await fail(GONE);
 }
 
 if (import.meta.main) main();

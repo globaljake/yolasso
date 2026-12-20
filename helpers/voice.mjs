@@ -44,7 +44,7 @@ const run = (cmd, args) => new Promise((ok, no) => { child = spawn(cmd, args, { 
 
 async function withWav(text, voice, use) {
   const t = spoken(text); if (!t) return null;
-  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'herdlasso-')), wav = path.join(dir, 'say.wav');
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'yolasso-')), wav = path.join(dir, 'say.wav');
   try {
     await run(PTTS, ['--device', 'cpu', '--threads', '4', '--lang', 'en', '--quant', 'q8', '-m', DIR, '--voice', path.join(DIR, 'voices', (VOICES.includes(voice) ? voice : VOICES[0]) + '.safetensors'), '-o', wav, '--', t]);
     return await use(wav);

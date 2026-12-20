@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `herdlasso` command for Linux: sets up the phone page and shows the code to scan. It starts nothing by itself:
+// The `yolasso` command for Linux: sets up the phone page and shows the code to scan. It starts nothing by itself:
 // systemd runs helpers/server.mjs, and Tailscale gives it a private address. The Mac app does all this in its window.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,19 +8,20 @@ import path from 'node:path';
 import qrcode from './qrcode.mjs';
 import { VOICES } from '../helpers/voice.mjs';
 
-const HELP = `Herd Lasso: talk to the agents you run in Herdr, from your phone.
+const HELP = `Yo Lasso: talk to the agents you run in Herdr or Rex, from your phone.
 
-  herdlasso setup          set everything up, or finish setting up
-  herdlasso qr             show the code to scan with your phone
-  herdlasso status         what's running
-  herdlasso voice [name]   the voices, or pick one
-  herdlasso reset          make a new code; phones with the old one are signed out
-  herdlasso uninstall      remove Herd Lasso from this computer`;
+  yolasso setup          set everything up, or finish setting up
+  yolasso qr             show the code to scan with your phone
+  yolasso status         what's running
+  yolasso voice [name]   the voices, or pick one
+  yolasso reset          make a new code; phones with the old one are signed out
+  yolasso uninstall      remove Yo Lasso from this computer`;
 
 const PORT = 8791, HOME = os.homedir();
-const APP = path.join(HOME, '.local/share/herdlasso'), DATA = path.join(HOME, '.config/herdlasso'), COMMAND = path.join(HOME, '.local/bin/herdlasso');
-const KEY = path.join(DATA, 'phone.key'), VOICE = path.join(DATA, 'voice'), UNIT = path.join(HOME, '.config/systemd/user/herdlasso.service');
-const SKILLS = ['.claude', '.agents'].map((d) => path.join(HOME, d, 'skills/lasso-converse/SKILL.md'));      // Claude Code's folder, and the one other agents share
+const APP = path.join(HOME, '.local/share/yolasso'), DATA = path.join(HOME, '.config/yolasso'), COMMAND = path.join(HOME, '.local/bin/yolasso');
+const KEY = path.join(DATA, 'phone.key'), VOICE = path.join(DATA, 'voice'), UNIT = path.join(HOME, '.config/systemd/user/yolasso.service');
+const SKILLS = ['.claude', '.agents'].map((d) => path.join(HOME, d, 'skills/yolasso-converse/SKILL.md'));      // Claude Code's folder, and the one other agents share
+const OLD = SKILLS.map((f) => f.replace('yolasso-', 'lasso-'));      // its name until 2026-12-19
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
@@ -31,7 +32,7 @@ export const addresses = (status, port = PORT) => {
 };
 export const link = ({ host, https }, key) => `https://${host}${https === 443 ? '' : ':' + https}/?k=${key}`;
 export const unit = (node, server, key, paths) => `[Unit]
-Description=Herd Lasso: the phone page
+Description=Yo Lasso: the phone page
 
 [Service]
 ExecStart="${node}" "${server}" ${PORT} "${key}"
@@ -67,29 +68,32 @@ const answers = () => fetch(`http://127.0.0.1:${PORT}/icon.png?k=${read(KEY)}`, 
 const served = () => addresses(parse(quiet('tailscale', 'serve', 'status', '--json')));
 
 async function page() {
-  const hc = which('hc'); if (!hc) stop('Herdr isn\'t installed for this user. Get it at https://herdr.dev, then run: herdlasso setup');
+  const found = [which('hc'), which('rex')].filter(Boolean); if (!found.length) stop('Neither Herdr nor Rex is installed for this user. Get one at https://herdr.dev or https://www.superlogical.com/rex, then run: yolasso setup');
   fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.mkdirSync(path.dirname(UNIT), { recursive: true });
   if (!read(VOICE)) fs.writeFileSync(VOICE, 'Harper');
-  fs.writeFileSync(UNIT, unit(path.join(APP, 'node'), path.join(APP, 'helpers/server.mjs'), KEY, [...new Set([path.dirname(hc), path.join(HOME, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin'])].join(':')));
-  quiet('systemctl', '--user', 'daemon-reload'); quiet('systemctl', '--user', 'enable', 'herdlasso'); quiet('systemctl', '--user', 'restart', 'herdlasso');
+  fs.writeFileSync(UNIT, unit(path.join(APP, 'node'), path.join(APP, 'helpers/server.mjs'), KEY, [...new Set([...found.map((f) => path.dirname(f)), path.join(HOME, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin'])].join(':')));
+  quiet('systemctl', '--user', 'daemon-reload'); quiet('systemctl', '--user', 'enable', 'yolasso'); quiet('systemctl', '--user', 'restart', 'yolasso');
   for (let i = 0; i < 40 && !(await answers()); i++) await sleep(250);
-  if (!(await answers())) stop('The phone page didn\'t start. To see why: journalctl --user -u herdlasso -n 20');
+  if (!(await answers())) stop('The phone page didn\'t start. To see why: journalctl --user -u yolasso -n 20');
   console.log('✓ The phone page is running');
   const me = os.userInfo().username;
   if (!/yes/.test(quiet('loginctl', 'show-user', me, '-p', 'Linger') ?? '') && quiet('loginctl', 'enable-linger') === null)
     console.log(`  To keep it running when you're logged out: sudo loginctl enable-linger ${me}`);
 }
 
-const ours = (f) => /herd-lasso/.test(read(f)), has = (d) => fs.existsSync(path.join(HOME, d));
+const ours = (f) => read(f).includes('-lasso; the app replaces this file'), has = (d) => fs.existsSync(path.join(HOME, d));
+// Takes a skill of ours away, if nothing else was put in its folder.
+const forget = (files) => { for (const f of files) if (ours(f) && fs.readdirSync(path.dirname(f)).length === 1) fs.rmSync(path.dirname(f), { recursive: true }); };
 // The skill, for the agents you have. A file with that name that isn't ours stays as it is.
 function teach() {
   const want = [has('.claude'), ['.agents', '.codex', '.gemini', '.pi', '.qwen', '.config/opencode'].some(has)];
   for (const f of SKILLS.filter((f, i) => want[i] && (!read(f) || ours(f)))) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.copyFileSync(path.join(APP, 'helpers/skill/SKILL.md'), f); }
+  forget(OLD);
   console.log('✓ Your agents know conversation mode');
 }
 
 function connect() {
-  const me = os.userInfo().username, again = 'then run: herdlasso setup';
+  const me = os.userInfo().username, again = 'then run: yolasso setup';
   if (!which('tailscale')) stop(`Last step: Tailscale connects your phone to this computer privately. Install it, ${again}
 
   curl -fsSL https://tailscale.com/install.sh | sh
@@ -103,7 +107,7 @@ function connect() {
 }
 
 function show() {
-  const { ours } = served(), key = read(KEY); if (!ours || !key) stop('Your phone isn\'t connected yet. Run: herdlasso setup');
+  const { ours } = served(), key = read(KEY); if (!ours || !key) stop('Your phone isn\'t connected yet. Run: yolasso setup');
   const url = link(ours, key);
   console.log(`\nScan this with your phone's camera. The phone needs Tailscale too, signed in to the same account.\n\n${picture(url)}\n\n${url}\n\nThis link is a key to your agents: don't share it.`);
 }
@@ -128,10 +132,10 @@ const commands = {
   async reset() { fs.rmSync(KEY, { force: true }); await page(); show(); },
   uninstall() {
     const { ours: at } = served(); if (at) quiet('tailscale', 'serve', `--https=${at.https}`, 'off');
-    quiet('systemctl', '--user', 'disable', '--now', 'herdlasso'); fs.rmSync(UNIT, { force: true }); quiet('systemctl', '--user', 'daemon-reload');
-    for (const f of SKILLS.filter(ours)) { fs.rmSync(f); try { fs.rmdirSync(path.dirname(f)); } catch {} }
+    quiet('systemctl', '--user', 'disable', '--now', 'yolasso'); fs.rmSync(UNIT, { force: true }); quiet('systemctl', '--user', 'daemon-reload');
+    forget([...SKILLS, ...OLD]);
     for (const p of [APP, DATA, COMMAND]) fs.rmSync(p, { recursive: true, force: true });
-    console.log('✓ Herd Lasso is gone from this computer');
+    console.log('✓ Yo Lasso is gone from this computer');
   },
 };
 if (import.meta.main) {

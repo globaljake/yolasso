@@ -11,6 +11,7 @@ import CoreImage.CIFilterBuiltins
   var changed: () -> Void = {}
   var link: String? { if case .on(let l) = state { l } else { nil } }
   private var asked: Date?        // a question to Tailscale is under way
+  private var connecting: Date?   // connecting, until then at most: "not there yet" isn't "off"
   private var server: Run?, opening: Run?, awake: Run?, gen = 0
   private let key = Paths.data + "/phone.key"
   private static let tailscale = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
@@ -20,7 +21,7 @@ import CoreImage.CIFilterBuiltins
 
   func turnOn() { Settings.phone = true; start(); open() }
   func turnOff() {
-    Settings.phone = false; stop()
+    Settings.phone = false; connecting = nil; stop()
     web { [self] ours, _ in if let ours { _ = Run(Self.tailscale!, ["serve", "--https=\(ours.port)", "off"], ended: { _ in self.check() }) } else { check() } }
   }
   func start() {
@@ -58,13 +59,15 @@ import CoreImage.CIFilterBuiltins
     var out = ""
     _ = Run(ts, ["status", "--json"], line: { out += $0 }) { [self] _ in
       asked = nil
-      let up = ((try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any])?["BackendState"] as? String == "Running"
-      guard up else { return state = .signedOut }
+      let up = ((try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any])?["BackendState"] as? String
+      guard let up else { log("tailscale: no answer: \(out.prefix(120))"); return state = .failed("Tailscale didn't answer. Is it open?") }
+      if case .failed = state, up == "Running", !Settings.phone { state = .off }      // it answers again
+      guard up == "Running" else { return state = .signedOut }
       guard Settings.phone else { return state = .off }
       web { [self] ours, _ in
         let k = (try? String(contentsOfFile: key, encoding: .utf8)) ?? ""
-        if let ours, !k.isEmpty { state = .on("https://\(ours.host)\(ours.port == 443 ? "" : ":\(ours.port)")/?k=\(k)") }
-        else if case .approve = state {} else if case .failed = state {} else { state = .off }
+        if let ours, !k.isEmpty { state = .on("https://\(ours.host)\(ours.port == 443 ? "" : ":\(ours.port)")/?k=\(k)"); connecting = nil }
+        else if case .approve = state {} else if case .failed = state {} else if let connecting, connecting > Date() { state = .working } else { state = .off }
       }
     }
   }
@@ -89,7 +92,7 @@ import CoreImage.CIFilterBuiltins
   // Never takes an address that something else on this Mac already uses.
   func open() {
     guard let ts = Self.tailscale, opening == nil else { return check() }
-    state = .working
+    state = .working; connecting = Date() + 20
     web { [self] ours, used in
       if ours != nil { return check() }
       guard let port = [443, 8443, 10443].first(where: { !used.contains($0) }) else { return state = .failed("Other apps are using all of Tailscale's web addresses on this Mac.") }
@@ -99,7 +102,7 @@ import CoreImage.CIFilterBuiltins
         if let r = l.range(of: #"https://login\.tailscale\.com/\S+"#, options: .regularExpression) { state = .approve(String(l[r])) }
       }) { [self] code in
         opening = nil
-        if code == 0 { state = .working; check() } else { log("tailscale serve: \(code)"); state = .failed(said.isEmpty ? "Tailscale didn't answer." : said) }
+        if code == 0 { state = .working; connecting = Date() + 15; check() } else { connecting = nil; log("tailscale serve: \(code)"); state = .failed(said.isEmpty ? "Tailscale didn't answer." : said) }
       }
     }
   }

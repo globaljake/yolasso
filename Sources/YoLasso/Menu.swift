@@ -10,8 +10,8 @@ import AVFoundation
     super.init()
     let icon = Bundle.main.url(forResource: "menubar", withExtension: "png").flatMap(NSImage.init(contentsOf:))
     icon?.size = NSSize(width: 18, height: 18); icon?.isTemplate = true
-    item.button?.image = icon; item.button?.toolTip = "Herd Lasso"
-    if icon == nil { item.button?.title = "Herd Lasso" }
+    item.button?.image = icon; item.button?.toolTip = "Yo Lasso"
+    if icon == nil { item.button?.title = "Yo Lasso" }
     let m = NSMenu(); m.delegate = self; item.menu = m
   }
 
@@ -29,8 +29,8 @@ import AVFoundation
     m.addItem(.separator())
     if talk.isSpeaking { m.addItem(row("Stop speaking") { [talk] in talk.hush() }) }
     m.addItem(talk.isUp ? row("Close the bar") { [talk] in talk.close() } : row("Open the bar to type") { [talk] in talk.openToType() })
-    m.addItem(row("Set up Herd Lasso…") { [setup] in setup.open() })
-    m.addItem(row("Quit Herd Lasso") { NSApp.terminate(nil) })
+    m.addItem(row("Set up Yo Lasso…") { [setup] in setup.open() })
+    m.addItem(row("Quit Yo Lasso") { NSApp.terminate(nil) })
   }
 
   static func privacy(_ pane: String) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!) }
@@ -58,7 +58,7 @@ import AVFoundation
       let space = [a.machine ?? "", a.space ?? "no workspace"].filter { !$0.isEmpty }.joined(separator: " / ")
       if space != place { if place != nil { out.append(.separator()) }; place = space; out.append(label(space)) }
       let note = ["working": "   working…", "blocked": "   needs you"][a.status ?? ""] ?? ""
-      let i = row(a.name + (a.app.map { "   \($0)" } ?? "") + note, on: a.terminal == target?.terminal) { [talk] in talk.agents.pick(a) }
+      let i = row(a.name + (a.app.map { "   \($0)" } ?? "") + note, on: a.terminal == target?.terminal) { [talk] in talk.agents.pick(a); talk.meet(a) }
       i.indentationLevel = 1; out.append(i)
     }
     return out.isEmpty ? [label("No agents found")] : out

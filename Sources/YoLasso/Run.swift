@@ -10,7 +10,9 @@ import Foundation
     self.line = line ?? { _ in }; self.ended = ended
     p.executableURL = URL(fileURLWithPath: path); p.arguments = args
     // Not this app's own environment: inside a Herdr terminal, hc would sign messages as coming from that terminal.
-    p.environment = ["HOME": Paths.home, "PATH": "\(Paths.home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]
+    // TAILSCALE_BE_CLI: Tailscale's program is also its app, and without this it may try to open its window instead of answering.
+    p.environment = ["HOME": Paths.home, "TAILSCALE_BE_CLI": "1", "PATH": "\(Paths.home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]
+    p.environment?["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]      // where ssh finds your keys, for other computers in Rex
     p.standardInput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
     let main: @Sendable (@escaping @MainActor () -> Void) -> Void = { f in DispatchQueue.main.async { MainActor.assumeIsolated(f) } }
     if line == nil { p.standardOutput = FileHandle.nullDevice; open = 1 } else {
@@ -37,5 +39,9 @@ import Foundation
       if !stopped, !s.isEmpty { line(s) }
     }
   }
-  private func closed() { open -= 1; if open == 0, !stopped { ended(p.terminationStatus) } }
+  private func closed() {
+    open -= 1; guard open == 0, !stopped else { return }
+    if !buf.isEmpty { line(String(decoding: buf, as: UTF8.self)); buf = Data() }      // a last line without a line break
+    ended(p.terminationStatus)
+  }
 }

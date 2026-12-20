@@ -1,6 +1,6 @@
 import AppKit
 
-// A check without a person: HerdLasso --demo talk.wav out-folder. Plays the wav as the microphone through the real bar,
+// A check without a person: YoLasso --demo talk.wav out-folder. Plays the wav as the microphone through the real bar,
 // saves pictures of it, sends nothing, quits.
 @MainActor final class Demo {
   init(_ talk: Talk, _ a: [String]) {
@@ -28,12 +28,12 @@ import AppKit
   }
 }
 
-// Pictures of every setup screen with made-up values: HerdLasso --setup-demo out-folder. Asks for nothing, downloads nothing.
+// Pictures of every setup screen with made-up values: YoLasso --setup-demo out-folder. Asks for nothing, downloads nothing.
 @MainActor func SetupDemo(_ setup: Setup, _ out: String) {
   let agents = [["terminal": "t1", "name": "api", "app": "Claude Code", "space": "work"], ["terminal": "t2", "name": "docs", "app": "Codex", "space": "work"], ["terminal": "t3", "name": "garden planner", "app": "OpenCode", "space": "personal"]]
-  let base: [String: Any] = ["still": true, "voice": "Harper", "speak": true, "phone": ["at": "off"], "herdr": true, "mic": "ask", "keys": false, "agents": agents, "target": "t2", "model": ["state": "loading", "percent": 41, "text": "Getting the speech model: 300 of 731 MB"], "key": ["name": "Right Option", "symbol": "⌥", "note": ""]]
+  let base: [String: Any] = ["still": true, "voice": "Harper", "speak": true, "phone": ["at": "off"], "found": true, "mic": "ask", "keys": false, "agents": agents, "target": "t2", "model": ["state": "loading", "percent": 41, "text": "Getting the speech model: 300 of 731 MB"], "key": ["name": "Right Option", "symbol": "⌥", "note": ""]]
   let shots: [(String, String, [String: Any])] = [
-    ("1-welcome", "welcome", [:]), ("1-no-herdr", "welcome", ["herdr": false]), ("2-allow", "allow", ["mic": "yes", "keysAsked": true]), ("3-key", "key", [:]),
+    ("1-welcome", "welcome", [:]), ("1-no-herdr", "welcome", ["found": false]), ("2-allow", "allow", ["mic": "yes", "keysAsked": true]), ("3-key", "key", [:]),
     ("3-pressed", "key", ["held": true]), ("3-capture", "key", ["capturing": true]), ("4-try", "try", [:]), ("4-heard", "try", ["heard": "Howdy, can you hear me?", "model": ["state": "ready"]]),
     ("5-voice", "voice", [:]),
     ("6-agent", "agent", [:]), ("6-none", "agent", ["agents": [[String: Any]]()]),
