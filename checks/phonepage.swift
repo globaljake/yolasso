@@ -65,6 +65,14 @@ window.fetch = async (u, o) => {
     while !done { wait(0.01) }; return out
   }
   static func yes(_ code: String) -> Bool { js("return !!(\(code))") as? Bool ?? false }
+  // Speech refused: what to turn on, for this browser, and it stays until you try again.
+  static func refused() {
+    let ios = "Mozilla/5.0 (iPhone) AppleWebKit/605 ", first = { (ua: String, why: String, home: Bool) in text("refused('\(ua)', '\(why)', \(home))[0]") }
+    for (ua, why, home, want) in [(ios + "CriOS/149 Safari/604", "Speech recognition service permission check has failed", false, "turn on Chrome"), (ios + "Version/26 Safari/604", "", false, "turn on Safari"), (ios + "FxiOS/1 Safari/604", "", false, "turn on Firefox"), (ios + "EdgiOS/1 Safari/604", "", false, "turn on Edge"),
+      (ios + "CriOS/149 Safari/604", "Speech recognition service is not available", false, "Enable Dictation"), (ios, "", true, "Yo Lasso or Safari"), ("Mozilla/5.0 (Linux; Android 16) Chrome/149 Mobile", "", false, "Apps → Chrome")] { expect(first(ua, why, home).contains(want), "refused, \(want): \(first(ua, why, home))") }
+    _ = js("tap()"); expect(until("S.recs.at(-1) && turn?.r"), "listening"); _ = js("S.recs.at(-1).onerror({ error: 'service-not-allowed', message: 'x' }); S.recs.at(-1).onend()")
+    expect(until("document.querySelectorAll('.err.fix li').length === 4") && !yes("mode"), "the steps are there"); shot("refused"); _ = js("document.querySelector('.err.fix .retry').click()"); expect(until("mode === 'listen'") && yes("!document.querySelector('.err.fix')"), "try again listens"); _ = js("never()"); wait(0.2)
+  }
   static func text(_ code: String) -> String { js("return String(\(code))") as? String ?? "" }
   static func until(_ code: String) -> Bool { for _ in 0..<120 { if yes(code) { return true }; wait(0.05) }; return false }
   // What "Copy" would put on the clipboard.
@@ -114,6 +122,7 @@ window.fetch = async (u, o) => {
     let paste = "const t = $('t'); t.focus(); t.setRangeText('https://example.com/pasted', t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));"
     _ = js("\(paste)"); expect(yes("$('t').value === 'https://example.com/pasted'"), "pasted"); expect(yes("$('t').dispatchEvent(new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }))"), "nothing stops a paste")
     _ = js("$('t').value = ''; $('t').oninput(); tap(); hear('look at'); live.click(); const s = getSelection(); s.getRangeAt(0).insertNode(document.createTextNode(' https://example.com/pasted')); $mine().dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }))"); expect(yes("$mine().innerText === 'look at https://example.com/pasted'"), "into what you said"); _ = js("$('drop').click()")
+    refused()
     // The terminal.
     // The terminal, as text once a second, where the page server has no xterm.js (an older one).
     _ = js("S.noXterm = true; look()"); expect(until("document.querySelector('#stream pre a')"), "a link in the terminal"); _ = js("getSelection().setBaseAndExtent($('stream').querySelector('pre').firstChild, 0, $('stream').querySelector('pre').firstChild, 8); S.text = 'changed'"); wait(2.2)

@@ -172,7 +172,7 @@ __SYNC__
     },
     type() { say('idle', 'Type a message, then Enter'); },
     live() { $('t').placeholder = 'Listening…'; },
-    idle(m) { closed(); say('idle', m?.stopped ? HINT : "Didn't catch that"); rest(2500); },
+    idle(m) { closed(); say('idle', m?.stopped ? HINT : m?.tap ?? "Didn't catch that"); rest(m?.tap ? 4000 : 2500); },
     you(m) { unselect(); wake(); lastReply = ''; closed(); of ??= m.of; answer = null; mine = mark(add('you', m.text), 'you', m.text, true); say('sent', 'Sending…'); resize(); },
     news(m) { wake(); closed(); lastReply = m.text; resize(); },   // said by the agent on its own; `chat` has shown it
     // The conversation in the agent's log, with what you said on your phone. `of`: its terminal and which chat.

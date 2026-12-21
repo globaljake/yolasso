@@ -50,13 +50,13 @@ import Foundation
 
   // ---- the skill: one file in the folders agents read skills from ----
 
-  // Put there in setup, and kept up to date with the app: for Claude Code, and in the folder that Codex, Gemini, Pi, Qwen and
+  // Put there in setup, and kept up to date with the app: for Claude Code, and in the folder that Codex, Gemini, Pi, omp, Qwen and
   // others share. A file with that name that isn't ours stays as it is.
   static func teach() {
     let mark = "-lasso; the app replaces this file"
     guard let ours = try? String(contentsOfFile: Paths.helper("skill/SKILL.md"), encoding: .utf8) else { return }
     let has = { FileManager.default.fileExists(atPath: Paths.home + "/" + $0) }
-    let homes = (has(".claude") ? [".claude"] : []) + ([".agents", ".codex", ".gemini", ".pi", ".qwen", ".config/opencode"].contains(where: has) ? [".agents"] : [])
+    let homes = (has(".claude") ? [".claude"] : []) + ([".agents", ".codex", ".gemini", ".pi", ".omp", ".qwen", ".config/opencode"].contains(where: has) ? [".agents"] : [])
     for h in homes {
       // Its name until 2026-12-19: goes away, if it's ours and nothing else was put in the folder.
       let old = Paths.home + "/\(h)/skills/lasso-converse"

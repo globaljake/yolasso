@@ -10,8 +10,8 @@ import { placeFor } from './places.mjs';
 import { machineOf, terminals } from './terminals.mjs';
 
 const HOME = os.homedir();
-export const NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', pi: 'Pi', 'qwen-code': 'Qwen Code' };
-const PROGRAMS = { claude: 'claude-code', codex: 'codex', opencode: 'opencode', gemini: 'gemini', pi: 'pi', qwen: 'qwen-code' };
+export const NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', pi: 'Pi', omp: 'omp', 'qwen-code': 'Qwen Code' };
+const PROGRAMS = { claude: 'claude-code', codex: 'codex', opencode: 'opencode', gemini: 'gemini', pi: 'pi', omp: 'omp', qwen: 'qwen-code' };
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
@@ -69,6 +69,12 @@ export const READ = {
     if (m.role !== 'assistant') return [];
     const all = (m.content ?? []).flatMap((b, i) => (b.type === 'text' ? item('say', b.text, id + i) : b.type === 'toolCall' ? tool(b.name, b.arguments, b.id) : []));
     return ['stop', 'length', 'aborted'].includes(m.stopReason) ? [...all, ...item('end', '', id)] : all;         // after an error it tries again
+  },
+  // Oh My Pi, which grew out of Pi. A skill you call is a line of its own, with what you said after its name.
+  omp(e) {
+    if (e.type !== 'custom_message' || e.customType !== 'skill-prompt') return READ.pi(e);
+    const { name, args = '' } = e.details ?? {};
+    return name === 'yolasso-converse' && !isFromApp(args) ? [{ kind: 'you', text: args.trim() || 'Catch me up', aloud: true }] : you(args || name);
   },
   // Gemini writes a record again each time it changes: first its words, then its tools as they go.
   gemini({ type, id, content, toolCalls }) {
@@ -129,6 +135,11 @@ const FILES = {
     return slug ? p.recent(path.join(dir, 'tmp', slug, 'chats'), start, '.jsonl') : [];
   },
   pi: (p, home, cwd, start) => p.recent(path.join(p.env('PI_CODING_AGENT_DIR') ?? path.join(home, '.pi/agent'), 'sessions', `--${cwd.replace(/^\//, '').replace(/[/:]/g, '-')}--`), start, '.jsonl'),
+  // omp has moved its folders around, so go by the folder each chat says it's in. A helper's chat is one folder deeper.
+  async omp(p, home, cwd, start) {
+    const dir = path.join(p.env('PI_CODING_AGENT_DIR') ?? path.join(home, '.omp/agent'), 'sessions');
+    return (await p.recent(dir, start, '.jsonl')).filter((f) => path.relative(dir, f.file).split(path.sep).length === 2 && f.head.includes(`"cwd":${JSON.stringify(cwd)}`));
+  },
   // Qwen notes which process has which chat.
   async 'qwen-code'(p, home, cwd, start, pid) {
     const dir = path.join(home, '.qwen/projects'), notes = (await p.recent(dir, start, '.runtime.json')).filter((n) => parse(n.head).pid === pid).map((n) => n.file.replace(/\.runtime\.json$/, '.jsonl'));
@@ -166,6 +177,12 @@ export async function chatOf(t, others) {
   const named = t.status?.title && all.filter((c) => c.title === t.status.title); if (named?.length === 1) return named[0];
   const { pid, cwd } = programOf(t), peers = (others ?? await terminals()).filter((o) => appOf(o) === appOf(t) && programOf(o).cwd === cwd && machineOf(o.address) === machineOf(t.address));
   return likeliest(all, await placeFor(t.address).began(pid), peers.length < 2);
+}
+// omp runs our skill as a command, if the skill was there when omp started. (Claude Code says so in its chat: bridge.mjs.)
+export async function knowsSkill(t) {
+  if (appOf(t) !== 'omp') return false;
+  const p = placeFor(t.address), [f] = await p.recent(path.join(await p.home(), '.agents/skills/yolasso-converse'), 0, 'SKILL.md');
+  return !!f && f.head.includes('-lasso; the app replaces this file') && f.touched < await p.began(programOf(t).pid);
 }
 // What's new in a chat after `from`.
 export const TAIL = 512 * 1024;

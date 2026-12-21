@@ -19,15 +19,16 @@ import { placeFor } from './places.mjs';
 import { getTerminal, inRex, machineOf, send as type, sh } from './terminals.mjs';
 import { names } from './voice.mjs';
 import { catalog, wish, pick, pickAll, pickHeard, seen as settled } from './voices.mjs';
-import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat } from './chats.mjs';
+import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat, knowsSkill } from './chats.mjs';
 
 const MAX_MS = 15 * 60 * 1000;          // give up following a turn after this long
 const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the transcript, follow anyway
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
-// With our skill installed (helpers/skill): "/yolasso-converse <words>". Without it the request goes along with the words.
-export const buildMessage = ({ words, skill }) => (skill ? `/yolasso-converse ${words}` : `${words}\n\n${ALOUD}`);
+// With our skill installed (helpers/skill): "/yolasso-converse <words>", or in omp "/skill:yolasso-converse <words>". Without
+// it the request goes along with the words.
+export const buildMessage = ({ words, skill, app }) => (skill ? `/${app === 'omp' ? 'skill:' : ''}yolasso-converse ${words}` : `${words}\n\n${ALOUD}`);
 
 // Letters and digits only, lower case: survives JSON escaping, XML wrapping (<command-args>) and smart quotes.
 export const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -157,7 +158,7 @@ function follow(place, file, pos, every, onEntry) {
 async function followOther(t, words) {
   const t0 = Date.now(), name = appName(appOf(t)), needle = needleFor(words), busy = statusOf(t) === 'working';
   const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? c.size : c.touched])));
-  const err = await send(t.address, buildMessage({ words }));
+  const err = await send(t.address, buildMessage({ words, app: appOf(t), skill: await knowsSkill(t).catch(() => false) }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
   note(t, (await chatOf(t).catch(() => null))?.id);
@@ -182,10 +183,12 @@ async function followOther(t, words) {
     if (state === 'working') asked = false;
     if (state === 'error') await fail(`${name} stopped with an error. Look at its terminal.`);
     // No longer working, and nothing more being written: that was it. (A status can be a moment behind the chat.)
-    const over = (chat || (!busy && Date.now() - t0 > 4000)) && state !== 'working' && state !== 'blocked' && !items.length && (worked || said || Date.now() - (found || t0) > 10000);
+    // It was busy when you spoke and its chat can't be read: your words go in as soon as it's free, so when it stays free, that was it.
+    const blind = busy && !chat && state && worked;
+    const over = (chat || blind || (!busy && Date.now() - t0 > 4000)) && state !== 'working' && state !== 'blocked' && !items.length && (worked || said || Date.now() - (found || t0) > 10000);
     quiet = over ? quiet || Date.now() : 0;
     // Without a status: OpenCode writes down when it's done, so wait for that; Gemini doesn't, so a long silence has to do.
-    if (quiet && Date.now() - quiet > (state ? 1200 : appOf(t) === 'opencode' ? MAX_MS : 20000)) {
+    if (quiet && Date.now() - quiet > (blind ? 4000 : state ? 1200 : appOf(t) === 'opencode' ? MAX_MS : 20000)) {
       if (!said) emit({ ev: 'text', text: `${name} is done. Its answer is in its terminal.` });
       await done();
     }

@@ -16,6 +16,8 @@ const HC = `import fs from 'node:fs'; import { spawn } from 'node:child_process'
 const [cmd, t, said] = process.argv.slice(2), chat = (t) => ${JSON.stringify(at('.claude/projects/p/'))} + 'chat-' + t + '.jsonl', add = (...l) => fs.appendFileSync(chat(t), l.map((e) => JSON.stringify(e) + '\\n').join(''));
 const SAYS = { 'move me': 'Moving you. [lasso: agent notes]', 'about tags': '[lasso: agents] is a tag.', slow: 'At last.' };
 if (cmd === 'ls') { if (fs.existsSync(${JSON.stringify(at('broken'))})) process.exit(1); console.log(JSON.stringify({ terminals: ['t1', 't2'].map((address) => ({ address, state: 'live' })) })); }
+if (cmd === 'get' && t === 't9') { const f = ${JSON.stringify(at('t9'))}, n = fs.existsSync(f) ? +fs.readFileSync(f, 'utf8') : 0; fs.writeFileSync(f, String(n + 1)); console.log(JSON.stringify({ address: t, state: 'live', name: 'crush', cwd: '/x', status: { app: 'crush', state: n < 4 || (n > 6 && n < 12) ? 'working' : 'idle' }, status_ms: 1, foreground: { pid: 9 } })); process.exit(0); }
+if (cmd === 'send' && t === 't9') process.exit(0);
 if (cmd === 'get') console.log(JSON.stringify({ address: t, state: 'live', name: { t1: 'trading', t2: 'notes' }[t], cwd: '/x', status: { app: 'claude-code', state: 'idle' }, status_ms: 1, foreground: { pid: +t.slice(1) } }));
 if (cmd === 'send') { add({ type: 'user', message: { content: said } }); spawn(process.execPath, [process.argv[1], 'answer', t, said], { detached: true, stdio: 'ignore' }).unref(); }
 if (cmd === 'answer') { const [k] = Object.keys(SAYS).filter((k) => said.startsWith(k)); await new Promise((r) => setTimeout(r, k === 'slow' ? 1200 : 200)); add({ type: 'assistant', message: { content: [{ type: 'text', text: SAYS[k] ?? 'Hello.' }] } }, { type: 'system', subtype: 'turn_duration' }); }`;
@@ -107,5 +109,9 @@ try {
     await ask2('/computers'); assert.equal(out, 'want-computers\n');      // once a minute
     fed.stdin.end(); await sleep(200); assert.equal((await ask2('/computers')).computers.length, 2);      // the app going doesn't take the server with it
   } finally { fed.kill(); }
+  // An agent whose chat can't be read, busy when you speak: your words wait for its turn, and when it's free for good, that was it.
+  { const t0 = Date.now(), p = spawn(process.execPath, [helper('bridge.mjs'), 't9', 'hello there'], { env: { HOME, TMPDIR: os.tmpdir(), YOLASSO_DATA: at('data'), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; p.stdout.on('data', (c) => (out += c));
+    const kill = setTimeout(() => p.kill(), 20000); await new Promise((r) => p.on('exit', r)); clearTimeout(kill); const got = out.trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(got.map((e) => e.ev), ['sent', 'queued', 'text', 'done'], out); assert.match(got[2].text, /is done\. Its answer is in its terminal/); assert.ok(+fs.readFileSync(at('t9'), 'utf8') > 12, 'not in the gap before its turn'); assert.ok(Date.now() - t0 < 15000); }
   console.log('ok');
 } finally { server.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }

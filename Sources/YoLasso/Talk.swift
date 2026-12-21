@@ -91,7 +91,7 @@ import AVFoundation
     guard !talking, !deaf else { return }
     gen += 1; let g = gen
     let fresh = !open
-    talking = true; finishing = false; clicked = false; wasFresh = fresh
+    talking = true; finishing = false; clicked = false; wasFresh = fresh; pressed = Date()
     appear()
     keys.escape(on: true)
     // The start sound before the microphone opens, and what it hears while that plays is left out.
@@ -104,12 +104,12 @@ import AVFoundation
                  bar.ui("idle"); bar.ui("event", ["ev": "error", "text": why])
                })
   }
-  private var wasFresh = false
+  private var wasFresh = false, pressed = Date.distantPast
 
   func release() {
     guard talking, !finishing else { return }
     finishing = true
-    let g = gen
+    let g = gen, tap = !clicked && pressed.timeIntervalSinceNow > -1.2      // too short to say anything: they may not know to hold it
     ears.finish { [self] words in
       guard g == gen else { return }
       talking = false; finishing = false; keys.escape(on: false)
@@ -117,7 +117,7 @@ import AVFoundation
       bar.value { [self] all in   // with anything you had typed before talking
         guard g == gen else { return }
         let all = all.trimmingCharacters(in: .whitespacesAndNewlines)
-        if all.isEmpty { log("nothing heard"); Sounds.play(.back); bar.ui("idle"); tryOut?("") } else { send(all) }
+        if all.isEmpty { log("nothing heard"); Sounds.play(.back); bar.ui("idle", tap ? ["tap": "Keep holding \(Settings.key.title) while you talk"] : nil); tryOut?("") } else { send(all) }
       }
     }
   }

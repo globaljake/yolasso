@@ -32,7 +32,7 @@
   @keyframes settle { from { rotate: -4deg; scale: 1.08; } 60% { rotate: 1deg; scale: .985; } }
   .reply pre { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; }
   .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 14px ui-monospace, Menlo; }
-  .err { flex: none; margin: 16px 4px 0; color: #ff8b94; font-size: 14px; } .retry { margin-left: 8px; min-height: 44px; padding: 0 4px; color: var(--yel); font-size: 14px; font-weight: 600; }
+  .err { flex: none; margin: 16px 4px 0; color: #ff8b94; font-size: 14px; } .err.fix { padding: 14px 16px 6px; border-radius: 18px; background: rgba(255,139,148,.1); color: inherit; line-height: 1.45; } .err.fix ol { margin: 8px 0; padding-left: 20px; } .err.fix li { margin: 6px 0; } .err.fix .retry { display: block; margin: 0; } .retry { margin-left: 8px; min-height: 44px; padding: 0 4px; color: var(--yel); font-size: 14px; font-weight: 600; }
   .quiet { flex: none; margin: auto 0 8px; color: var(--dim); font-size: 14px; text-align: center; overflow-wrap: anywhere; }
   .stop { margin: auto 0; padding: 0 8px; text-align: center; } .stop b { display: block; font: 650 20px/1.25 ui-rounded, system-ui; margin-bottom: 8px; } .stop p { margin: 0 0 18px; color: var(--dim); font-size: 15px; } .stop a { display: inline-grid; place-items: center; text-decoration: none; }
   /* hear it again, and copy it: small, but easy to hit */
@@ -346,7 +346,7 @@ __SYNC__
     location.assign(`${to}#${encodeURIComponent(JSON.stringify({ from: HERE, list: all.map(({ name, origin }) => ({ name, origin })) }))}`);
   }
   addEventListener('pageshow', () => { going = ''; drawPanel(); });      // back from there
-  const GONE = 'This link no longer works. Scan the code on your computer again.', OFF = "Can't reach your computer. Is it awake, and is Tailscale on?";
+  const GONE = 'This link no longer works. Scan the code on your computer again.', OFF = "Can't reach your computer. Is it awake, with Yo Lasso open and Tailscale on?";
   // Pure: who to talk to when there's nobody yet: one that needs you, then the one that did something last.
   const best = (all) => all.find((a) => a.status === 'blocked') ?? [...all].sort((a, b) => (b.since ?? 0) - (a.since ?? 0))[0];
   async function loadAgents() {
@@ -722,8 +722,21 @@ __SYNC__
   // Nothing is ever sent by a pause.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const NO_EARS = { 'not-allowed': 'The microphone is blocked. Allow it for this page, then tap again.',
-                    'service-not-allowed': navigator.standalone ? 'Speech recognition is off for Yo Lasso. Turn on Siri, then swipe Yo Lasso away and open it again.' : 'Speech recognition is off. Turn on Siri, then tap again.',
                     'audio-capture': 'No microphone found.', network: "Your words can't be turned into text without internet. Type instead, or try again." };
+  // Speech recognition refused. Pure: the browser's name, and its words for why -> what to turn on, most likely first. WebKit says
+  // "permission check has failed" when this app may not use it, "not available" when dictation is off.
+  const refused = (ua, why = '', home = false) => {
+    const app = /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /EdgiOS|EdgA/.test(ua) ? 'Edge' : 'Safari';
+    if (/Android/.test(ua)) return [`<b>Settings → Apps → ${app} → Permissions</b>: allow the microphone`, `Check that the Google app is on, and up to date`];
+    const allow = `<b>Settings → Privacy & Security → Speech Recognition</b>: turn on ${home ? 'Yo Lasso or Safari' : app}, if it’s there`, dictate = '<b>Settings → General → Keyboard</b>: turn on Enable Dictation';
+    return [...(/not available/i.test(why) ? [dictate, allow] : [allow, dictate]), '<b>Settings → Screen Time → Content & Privacy</b>: allow Siri & Dictation', home ? 'Then swipe Yo Lasso away and open it again' : `Then swipe ${app} away and open this page again`];
+  };
+  const NO_SPEECH = "Your phone isn't letting this page turn speech into text.";
+  function showRefused(why) {
+    document.querySelectorAll('.err.fix').forEach((e) => e.remove());
+    const e = add('err fix', `<b>${NO_SPEECH}</b><ol>${refused(navigator.userAgent, why, !!navigator.standalone).map((x) => `<li>${x}</li>`).join('')}</ol>You can type in the meantime.`), b = document.createElement('button');
+    e.setAttribute('role', 'alert'); b.className = 'retry'; b.textContent = 'Try again'; b.onclick = () => { if (busy || mode) return; e.remove(); listen('listen'); }; e.append(b); bottom();
+  }
   const LATE = 450, LATEST = 1500;      // ms: after you stop, the last words may still come in; this long after the last of them, and at most
   let turn = null, words = '', put_ = '', edited = false;   // put_: what we wrote in the bubble; edited: since then you changed it
   // Pure: pieces -> one text. iPhones repeat what was already heard as a new piece (the same words, or the same words
@@ -763,7 +776,7 @@ __SYNC__
       if (me.audio && !me.heard) deafTurns++; else if (me.heard) deafTurns = 0; const why = me.blocked || (deafTurns >= 2 && !w ? DEAF : '');
       if (mode === 'edit') return;
       if (w && !me.done) { fix(); if (why) cue('error'); return note(`${why} Your words are here.`); }      // it stopped, not you: nothing is lost, or sent
-      clear(); if (w) send(w); else { cue(why ? 'error' : 'back'); note(why || "I didn't hear anything. Tap to try again."); }
+      clear(); if (w) send(w); else if (me.refused) { cue('error'); showRefused(me.why); } else { cue(why ? 'error' : 'back'); note(why || "I didn't hear anything. Tap to try again."); }
     };
     me.open = () => {
       if (turn !== me) return;
@@ -774,7 +787,7 @@ __SYNC__
         words = [me.carry, joinHeard(Array.from(e.results, (x) => x[0].transcript))].filter(Boolean).join(' ');
         if (mode === 'edit') late(); else write(words); if (me.done) { clearTimeout(me.timer); me.timer = setTimeout(me.settle, LATE); } paint();
       };
-      r.onerror = (e) => { if (turn !== me) return; if (e.error === 'aborted' && document.hidden) return toBox(); me.blocked ||= NO_EARS[e.error] ?? ''; if (e.error === 'no-speech' && !words && !me.done) { deaf = "I can't hear anything yet. Keep talking"; paint(); } };
+      r.onerror = (e) => { if (turn !== me) return; if (e.error === 'aborted' && document.hidden) return toBox(); if (e.error === 'service-not-allowed') { me.refused = true; me.why = e.message; me.blocked ||= NO_SPEECH; } me.blocked ||= NO_EARS[e.error] ?? ''; if (e.error === 'no-speech' && !words && !me.done) { deaf = "I can't hear anything yet. Keep talking"; paint(); } };
       r.onend = () => {
         if (turn !== me || me.r !== r) return;
         me.r = null; me.carry = words; me.fast = Date.now() - opened < 1500 ? me.fast + 1 : 0;

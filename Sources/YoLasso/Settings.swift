@@ -33,6 +33,8 @@ enum Settings {
     get { TalkKey(rawValue: store.string(forKey: "key") ?? "") ?? .rightOption }
     set { store.set(newValue.rawValue, forKey: "key") }
   }
+  static var updates: Bool { get { value("updates") as? Bool ?? true } set { store.set(newValue, forKey: "updates") } }      // look for a new version once a day (Update.swift)
+  static var looked: Date { get { value("looked") as? Date ?? .distantPast } set { store.set(newValue, forKey: "looked") } }
   static var step: String? { get { value("step") as? String } set { store.set(newValue, forKey: "step") } }      // where you were in setup, if you left it
   static var ready: Bool { get { value("ready") as? Bool ?? false } set { store.set(newValue, forKey: "ready") } }   // the setup window has been finished
 }
@@ -82,12 +84,23 @@ enum Paths {
   static func model() -> String? { FileManager.default.fileExists(atPath: data + "/model.gguf") ? data + "/model.gguf" : nil }
 }
 
+// A file that's there while the app runs, so a start can tell whether the last run ended by quitting.
+enum Runs {
+  private static let file = Paths.data + "/running"
+  static func began() {
+    let before = try? String(contentsOfFile: file, encoding: .utf8)
+    log("---- Yo Lasso \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\(before.map { ". The last run (from \($0)) ended without quitting: a crash, a force quit, or the Mac went off" } ?? "")")
+    try? Date().formatted(.iso8601).write(toFile: file, atomically: true, encoding: .utf8)
+  }
+  static func ended() { log("quit"); try? FileManager.default.removeItem(atPath: file) }
+}
+
 private let logFile: FileHandle? = {
   let p = Paths.home + "/Library/Logs/YoLasso.log"
   if !FileManager.default.fileExists(atPath: p) { FileManager.default.createFile(atPath: p, contents: nil, attributes: [.posixPermissions: 0o600]) }
   let f = FileHandle(forWritingAtPath: p); _ = try? f?.seekToEnd(); return f
 }()
 func log(_ s: String) {
-  let t = Date().formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits).\(secondFraction: .fractional(3))", locale: Locale(identifier: "en_US_POSIX"), timeZone: .current, calendar: .current))
+  let t = Date().formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits).\(secondFraction: .fractional(3))", locale: Locale(identifier: "en_US_POSIX"), timeZone: .current, calendar: .current))
   logFile?.write(Data("\(t) \(s)\n".utf8))
 }

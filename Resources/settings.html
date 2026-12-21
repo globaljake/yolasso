@@ -114,10 +114,19 @@
     return `<div class="phone">${box}<div><b>${title}</b>${text ? `<p>${text}</p>` : ''}${acts.startsWith('<div') || acts.startsWith('<ul') ? acts : `<div class="acts">${acts}</div>`}</div></div>${rows}`;
   };
 
+  // A new version: found, on its way, or what went wrong. `s.new` stays while trouble is shown, so it can be tried again.
+  const updateRow = () => { const u = s.update, n = s.new.version ? s.new : null, by = ghost('releases', 'Download it', 'Download it from GitHub');
+    if (u.at === 'loading') return row(`Getting ${esc(n.version)}…`, `${u.percent}% of ${n.size}`);
+    if (u.at === 'installing') return row(`Putting ${esc(n.version)} in place…`, 'Yo Lasso restarts by itself in a moment.');
+    if (u.at === 'checking') return row('Looking for updates…');
+    if (u.at === 'failed') return `<div class="row"><div><b>${n ? `${esc(n.version)} isn’t installed` : 'That didn’t work'}</b><small>${esc(u.why)}</small></div>${by}${ghost(n ? 'update' : 'check', 'Try again')}</div>`;
+    if (n) return row(`${esc(n.version)} is ready`, n.notes ? esc(n.notes) : `${n.size}. Your settings and your phone’s link stay.`, go('update', 'Update and restart'));
+    return u.at === 'current' ? row('You’re up to date', '', ghost('check', 'Check again')) : row('Updates', '', ghost('check', 'Check for updates')); };
+
   const parts = {
-    general: ['General', () => `<h1>General</h1><p>How your agents talk back.</p>
+    general: ['General', () => `<h1>General</h1><p>How your agents talk back.</p>${s.again ? `<div class="rows">${row('Yo Lasso is running', 'It’s the lasso in your menu bar. If you don’t see it, macOS may have hidden it: quit an app or two that has an icon there.', ghost('restart', 'Restart', 'Restart Yo Lasso'))}</div>` : ''}
       <div class="rows">${turn('fill', s.fill, 'Say “still working on it”', 'A few words during long waits.')}</div>
-      <div class="rows">${turn('login', s.login.on, 'Open at login')}${s.login.waiting ? row('macOS wants your OK', 'Turn on Yo Lasso under Login Items.', '<button class="go small" data-act="loginItems">Open Login Items</button>') : ''}${s.ready ? row('Onboarding', 'Walk through every step again.', ghost('setup', 'Show it', 'Show onboarding')) : row('Onboarding', 'You’re not through it yet.', '<button class="go small" data-act="setup">Finish it</button>')}</div>`],
+      <div class="rows">${turn('login', s.login.on, 'Open at login')}${s.login.waiting ? row('macOS wants your OK', 'Turn on Yo Lasso under Login Items.', '<button class="go small" data-act="loginItems">Open Login Items</button>') : ''}${s.ready ? row('Onboarding', 'Walk through every step again.', ghost('setup', 'Show it', 'Show onboarding')) : row('Onboarding', 'You’re not through it yet.', '<button class="go small" data-act="setup">Finish it</button>')}${s.again ? '' : row('Something not right?', 'Starts Yo Lasso over. Your settings stay.', ghost('restart', 'Restart', 'Restart Yo Lasso'))}</div>`],
     talking: ['Talking', () => `<div class="center"><h1>Your talk key</h1><p>Hold it while you talk, then let go.</p>${keyHtml(s)}${pickHtml(s)}${s.key.note && !s.capturing ? `<p class="note">${esc(s.key.note)}</p>` : ''}</div>
       <div class="rows">${allow('mic', 'Microphone', 'Your voice is turned into text on this Mac.', s.mic, 'Allow')}${allow('keys', 'Accessibility', 'So your key works while you’re in other apps.', s.keys, 'Allow')}</div>
       <div class="rows">${turn('talkBack', s.talkBack, 'Talk back', 'Read replies out loud on this Mac.')}${turn('sounds', s.sounds, 'Sounds', 'Play a short sound when it starts listening, sends and answers.')}</div>`],
@@ -128,7 +137,7 @@
     agents: ['Agents', () => `<h1>Open agents</h1><p>Every agent Yo Lasso can see right now.</p>${s.agents.length ? [...new Set(s.agents.map((a) => a.machine))].map((m) => `<h2>${esc(m) || 'This Mac'}</h2><div class="rows">${s.agents.filter((a) => a.machine === m).map((a) =>
         `<div class="row"><span class="dot ${esc(a.status)}"></span><div><b>${esc(a.name)}</b><small>${esc([a.app, a.space].filter(Boolean).join(' · '))}</small></div>${a.terminal === s.target ? '<span class="val own">Talking to</span>' : ''}<span class="val">${{ working: 'Working', blocked: 'Needs you', done: 'Done', error: 'Stopped with an error' }[a.status] ?? 'Idle'}</span></div>`).join('')}</div>`).join('')
       : `<div class="rows">${row('No agents running yet', 'Start one in Rex or Herdr, like Claude Code or Codex, and it shows up here.')}</div>`}`],
-    about: ['About', () => `<div class="about"><div class="tile">${mark}</div><h1>Yo Lasso</h1><p>Version ${esc(s.version)}</p></div><div class="rows">${row('Source code', 'Free and open source.', '<button class="link" role="link" data-act="source">GitHub</button>')}</div>`],
+    about: ['About', () => `<div class="about"><div class="tile">${mark}</div><h1>Yo Lasso</h1><p>Version ${esc(s.version)}</p></div><div class="rows">${updateRow()}${turn('updates', s.updates, 'Look for updates once a day', 'Asks GitHub for the newest version. Nothing is installed until you click.')}</div><div class="rows">${row('Source code', 'Free and open source.', '<button class="link" role="link" data-act="source">GitHub</button>')}</div>`],
   };
   $('nav').innerHTML = Object.keys(parts).map((k) => `<button data-act="page" data-arg="${k}"><svg class="lasso" viewBox="0 0 184 54" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M34 43C12 43 2 35 2 22C2 8 12 2 32 2L152 1.5C172 1.5 182 8 182 22C182 36 172 43 152 43L52 43C40 43 40 52 24 52"/></svg>${icon(k)}${parts[k][0]}</button>`).join('');
 

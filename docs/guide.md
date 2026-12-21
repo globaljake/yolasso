@@ -54,7 +54,12 @@ the x that shows when your mouse is on it. Drag it from anywhere to move it, exc
 Click the conversation to open it and scroll through all of it. When nothing has happened for 15 seconds, it's small again and then
 goes away as usual.
 
-**Update:** quit Yo Lasso, then do steps 1 and 2 again, and step 3 if macOS asks. Your settings and your phone's link stay.
+**Update:** **Settings… → About** says when there's a new version, and **Update and restart** puts it in. It looks once a day, which
+you can turn off there. From 0.6 or older, quit Yo Lasso and do steps 1 and 2 again, and step 3 if macOS asks. Either way your
+settings and your phone's link stay.
+
+**Can't find it?** Open Yo Lasso again: that puts its icon back and opens Settings, which has a **Restart** button. With many icons in
+your menu bar, macOS may hide it.
 
 **Remove:**
 

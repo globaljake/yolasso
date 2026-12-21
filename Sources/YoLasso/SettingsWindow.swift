@@ -15,6 +15,8 @@ import WebKit
     var computers: [Computer] = [Computer.mac], looking = false, missing: [String] = [], doing: [String: Computers.Doing] = [:], failed: [String: Computers.Failure] = [:], pc = "mac", pcLink: String?
     var agents: [Agent] = [], target: String?
     var version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    var update = Update.State.idle, new: Update.New?, updates = true
+    var again = false      // it was opened while already running: say where the lasso icon is
   }
   var page = Page.general { didSet { if page != oldValue { pick.cancel(); voices.leave(); looked = .distantPast; if page == .phone { computers.look() }; ask(); refresh(); draw() } } }
   var pc = "mac" { didSet { if pc != oldValue { ask(); refresh() } } }      // the computer picked in Settings > Phone
@@ -28,15 +30,18 @@ import WebKit
   private(set) var now = Shown() { didSet { if now != oldValue { draw() } } }
   var fake: Shown?            // pretend values, for pictures (checks/settings.swift)
   private(set) var window: NSWindow?, web: WKWebView?
-  private let talk: Talk, phone: Phone, setup: Setup, voices: Voices, computers: Computers
+  private let talk: Talk, phone: Phone, setup: Setup, voices: Voices, computers: Computers, update: Update
+  private var again = false
   private lazy var pick = KeyPick(changed: { [weak self] in self?.refresh() }, picked: { [weak self] in self?.talk.keyChanged() })
   private var timer: Timer?, looked = Date.distantPast, linked: (String, Date)?
 
-  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ computers: Computers) {
-    self.talk = talk; self.phone = phone; self.setup = setup; self.computers = computers; voices = Voices(talk); super.init()
-    voices.changed = { [weak self] in self?.refresh() }
+  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ computers: Computers, _ update: Update) {
+    self.talk = talk; self.phone = phone; self.setup = setup; self.computers = computers; self.update = update; voices = Voices(talk); super.init()
+    voices.changed = { [weak self] in self?.refresh() }; update.changed = { [weak self] in self?.refresh() }
   }
 
+  // Opened from the Dock, Finder or Spotlight: at General, with where the icon is and a way to start over.
+  func openAgain() { again = true; open(.general); refresh() }
   func open(_ at: Page? = nil) {
     if let at { page = at }
     if window == nil { build() }
@@ -51,7 +56,7 @@ import WebKit
     let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.ask(); self?.refresh() } }
     RunLoop.main.add(t, forMode: .common); timer = t
   }
-  func windowWillClose(_: Notification) { timer?.invalidate(); timer = nil; pick.cancel(); voices.close(); Look.forget(web); web = nil; window = nil }
+  func windowWillClose(_: Notification) { timer?.invalidate(); timer = nil; again = false; pick.cancel(); voices.close(); Look.forget(web); web = nil; window = nil }
 
   // What's asked of other programs: now and then, and only while you look at them. Never while drawing.
   func ask() {
@@ -75,14 +80,14 @@ import WebKit
     let s = Shown(talkBack: Settings.talkBack, fill: Settings.fill, sounds: Settings.sounds, login: page == .general ? Login.state : now.login, ready: Settings.ready, key: Settings.key, choosing: pick.on, wrong: pick.wrong, says: pick.says, mic: Permission.mic.ok, keys: Permission.keys.ok,
                   standard: Voice.standard, voices: Voice.all, added: Voice.added, own: Voice.owned(list.map(\.terminal)), getting: voices.getting, playing: talk.sampling, trouble: voices.trouble,
                   phone: phone.state, phoneOn: Settings.phone, awake: Settings.awake, computers: all, looking: computers.looking, missing: computers.missing, doing: computers.doing, failed: computers.failed, pc: pc, pcLink: link,
-                  agents: list, target: talk.agents.target?.terminal)
+                  agents: list, target: talk.agents.target?.terminal, update: update.state, new: update.new, updates: Settings.updates, again: again)
     if s != now { now = s }
   }
   // Sends everything to the page. Only with the phone part open does that hold the link, in its QR code.
   private func draw() {
     let k = now.key, phone = page == .phone
     let s: [String: Any] = [
-      "page": page.rawValue, "talkBack": now.talkBack, "fill": now.fill, "sounds": now.sounds, "login": ["on": now.login.on, "waiting": now.login == .waiting], "ready": now.ready, "version": now.version,
+      "page": page.rawValue, "talkBack": now.talkBack, "fill": now.fill, "sounds": now.sounds, "login": ["on": now.login.on, "waiting": now.login == .waiting], "ready": now.ready, "version": now.version, "update": Self.json(now.update), "new": now.new.map { ["version": $0.version, "notes": $0.notes, "size": "\(max(1, $0.size / 1_000_000)) MB"] } ?? [:], "updates": now.updates, "again": now.again,
       "key": ["name": k.title, "symbol": k.symbol, "note": k.note], "capturing": now.choosing, "wrong": now.wrong, "says": now.says, "mic": now.mic, "keys": now.keys,
       "voices": now.voices.map(Self.json), "more": Voice.catalog.filter { c in !now.voices.contains { $0.name == c.name } }.map(Self.json), "added": now.added.sorted(), "standard": now.standard,
       "getting": now.getting ?? "", "playing": now.playing ?? "", "trouble": now.trouble, "phoneOn": now.phoneOn, "awake": now.awake, "phone": Phone.json(now.phone, qr: phone),
@@ -91,6 +96,9 @@ import WebKit
       "target": now.target ?? "", "agents": now.agents.map { ["terminal": $0.terminal, "name": $0.name, "place": $0.place, "app": $0.app ?? "", "space": $0.space ?? "", "machine": $0.machine ?? "", "status": $0.status ?? "", "voice": now.own[$0.terminal] ?? ""] },
     ]
     web?.evaluateJavaScript("set(\(Bar.json(s)))")
+  }
+  private static func json(_ u: Update.State) -> [String: Any] {
+    switch u { case .idle: ["at": "idle"]; case .checking: ["at": "checking"]; case .current: ["at": "current"]; case .ready: ["at": "ready"]; case .loading(let p): ["at": "loading", "percent": Int(p * 100)]; case .installing: ["at": "installing"]; case .failed(let why): ["at": "failed", "why": why] }
   }
   private static func json(_ v: Voice.One) -> [String: String] { ["name": v.name, "about": v.about] }
   private static func dict(_ v: some Encodable) -> [String: Any]? { (try? JSONEncoder().encode(v)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
@@ -136,6 +144,11 @@ import WebKit
     case "look": computers.look(again: true)
     case "copyText": copyText(arg)
     case "openUrl": if arg.hasPrefix("https://"), let u = URL(string: arg) { NSWorkspace.shared.open(u) }
+    case "check": update.check()
+    case "update": update.install()
+    case "updates": Settings.updates = on
+    case "releases": NSWorkspace.shared.open(URL(string: Update.releases)!)
+    case "restart": Update.restart()
     case "source": NSWorkspace.shared.open(URL(string: "https://github.com/globaljake/yolasso")!)
     default: break
     }

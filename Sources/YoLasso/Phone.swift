@@ -30,15 +30,16 @@ import CoreImage.CIFilterBuiltins
   var others: () -> [[String: String]]? = { nil }, wanted: () -> Void = {}
   private var told = ""
   private let key = Paths.data + "/phone.key"
-  private static let tailscale = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
-    .first { FileManager.default.isExecutableFile(atPath: $0) }
+  // Looked for each time: you may install it while this app is open.
+  private static var tailscale: String? { ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
+    .first { FileManager.default.isExecutableFile(atPath: $0) } }
 
   // ---- on and off ----
 
   func turnOn() { Settings.phone = true; start(); open() }
   func turnOff() {
     Settings.phone = false; connecting = nil; stop()
-    web { [self] ours, _ in if let ours { _ = Run(Self.tailscale!, ["serve", "--https=\(ours.port)", "off"], ended: { _ in self.check() }) } else { check() } }
+    web { [self] ours, _ in if let ours, let ts = Self.tailscale { _ = Run(ts, ["serve", "--https=\(ours.port)", "off"], ended: { _ in self.check() }) } else { check() } }
   }
   func start() {
     gen += 1; let g = gen

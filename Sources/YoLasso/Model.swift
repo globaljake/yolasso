@@ -51,7 +51,7 @@ import Foundation
     let part = (e as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data, why = e.localizedDescription
     main { log("model: \(why)"); self.resume = part; self.to(.failed(why)) }
   }
-  nonisolated private static func fingerprint(_ u: URL) -> String? {
+  nonisolated static func fingerprint(_ u: URL) -> String? {
     guard let f = try? FileHandle(forReadingFrom: u) else { return nil }
     var h = SHA256(), more = true
     while more { autoreleasepool { let d = (try? f.read(upToCount: 4 << 20)) ?? Data(); more = !d.isEmpty; h.update(data: d) } }

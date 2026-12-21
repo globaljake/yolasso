@@ -1,12 +1,13 @@
 // Checks the Settings window (SettingsWindow.swift) with made-up settings, voices and agents. Nothing is on the screen, and nothing
 // of this Mac's is looked at or changed. With a folder after it, it also puts a picture of each part there.
 //   cp Resources/{settings.html,look.css,look.js} .build/
-//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Phone,Computers,Sounds}.swift -o .build/check-settings && .build/check-settings [folder]
+//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Phone,Computers,Sounds,Update}.swift -o .build/check-settings && .build/check-settings [folder]
 import AppKit
 import WebKit
 
 func log(_: String) {}
-enum Settings { static var talkBack = true, fill = false, sounds = true, awake = false, phone = false, ready = true, voice = "Harper", key = TalkKey.rightOption }
+enum Settings { static var talkBack = true, fill = false, sounds = true, awake = false, phone = false, ready = true, voice = "Harper", key = TalkKey.rightOption, updates = true, looked = Date.distantPast }
+enum Model { static func fingerprint(_: URL) -> String? { "" } }
 enum Bar { static func json(_ v: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: v), as: UTF8.self) } }
 enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-check-\(getpid())"; static func helper(_ p: String) -> String { p } }
 enum Permission { case mic, keys; static var asked: [Permission] = []; var ok: Bool { self == .mic }; func ask() { Self.asked.append(self) } }
@@ -48,7 +49,7 @@ enum Voice {
   static func main() {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited); setvbuf(stdout, nil, _IOLBF, 0)
     try? FileManager.default.createDirectory(atPath: Paths.data, withIntermediateDirectories: true)
-    let talk = Talk(), phone = Phone(), setup = Setup(), computers = Computers(), s = SettingsWindow(talk, phone, setup, computers)
+    let talk = Talk(), phone = Phone(), setup = Setup(), computers = Computers(), s = SettingsWindow(talk, phone, setup, computers, Update())
     if CommandLine.arguments.count > 1 { pictures(s, CommandLine.arguments[1]); exit(0) }
     s.build(); let w = s.window!
     func js(_ c: String) -> String { Self.js(s, c) }
@@ -90,7 +91,8 @@ enum Voice {
     click("[data-arg=phone]"); expect(!text().contains("awake while plugged in"), "only the switch while it's off"); s.phone(true); expect(Settings.phone || setup.opened == ["phone"], "on, or the setup it needs first"); Run.all = []; Settings.phone = true; try? Data("k".utf8).write(to: URL(fileURLWithPath: Paths.data + "/phone.key")); var m = s.now; m.phoneOn = true; m.phone = .on("https://example.invalid/not-a-real-link"); s.fake = m; s.refresh(); wait(0.2)
     expect(js("document.querySelector('img.qr').src.slice(0, 22)") == "data:image/png;base64,", "the code"); click("[data-act=ask]"); expect(text().contains("Reset the link?") && FileManager.default.fileExists(atPath: Paths.data + "/phone.key"), "it asks first"); click("[data-act=keep]"); expect(!text().contains("Reset the link?"), "never mind"); click("[data-act=ask]"); s.fake = nil; click("[data-act=reset]")
     expect(!FileManager.default.fileExists(atPath: Paths.data + "/phone.key") && s.now.phone == .working && js("document.querySelector('img.qr')") == "", "a reset throws the key away, and the old code is gone at once"); click("[data-act=phone]"); expect(!Settings.phone, "off")
-    others(s, computers, talk); click("[data-arg=about]"); expect(text().contains("Version") && text().contains("GitHub"), "about")
+    others(s, computers, talk); click("[data-arg=about]"); expect(text().contains("Version") && text().contains("GitHub") && text().contains("Check for updates"), "about"); updates(s, text); click("[data-act=updates]"); expect(!Settings.updates && !on("updates"), "not once a day"); Settings.updates = true
+    s.page = .general; expect(text().contains("Something not right?") && !text().contains("Yo Lasso is running"), "restart"); s.page = .voices; s.openAgain(); wait(0.2); expect(text("h1") == "General" && text().contains("It’s the lasso in your menu bar") && js("document.querySelectorAll('[data-act=restart]').length") == "1", "opened again: \(text())"); s.window?.orderOut(nil)
     // Closing.
     // Leaving the voices: what's still on its way isn't heard, and old trouble is gone.
     let late = Voice.catalog[20].name; s.page = .voices; s.hear(late); s.page = .general; Voice.coming?(true); expect(talk.sampling != late, "not once you've left"); s.page = .voices; s.hear(late); Voice.coming?(false); s.page = .general; s.page = .voices; wait(0.1); expect(s.now.trouble.isEmpty, "no old trouble"); s.page = .about; wait(0.1)
@@ -192,6 +194,15 @@ enum Voice {
     let last = Run.of("list")!; last.say(["ev": "computer", "id": "mac", "name": "This Mac", "state": "here"]); last.say(["ev": "end", "missing": []]); last.end(); Run.of("remove", "h1")?.end(); s.refresh(); wait(0.3)
     expect(s.now.pc == "mac" && !text().contains("Pick a computer"), "only this Mac again: \(s.pc) \(c.list.map(\.id)) \(text().prefix(300))"); s.page = .general
   }
+  // A new version, from found to in place, and trouble on the way.
+  static let next = Update.New(version: "0.6.2", notes: "Faster replies · Tables <b>on</b> the phone", page: "", zip: URL(string: "https://x.example")!, size: 115_000_000, sha: "")
+  static func updates(_ s: SettingsWindow, _ text: (String) -> String) {
+    var n = s.now
+    for (state, new, want) in [(Update.State.current, nil, "You’re up to date"), (.checking, nil, "Looking for updates"), (.ready, next, "0.6.2 is ready"), (.ready, next, "Tables <b>on</b> the phone"), (.loading(0.42), next, "42% of 115 MB"), (.installing, next, "Putting 0.6.2 in place"), (.failed("No room."), next, "No room."), (.failed("No answer."), nil, "Try again")] as [(Update.State, Update.New?, String)] {
+      n.update = state; n.new = new; s.fake = n; s.refresh(); wait(0.1); expect(text("main").contains(want), "update, \(want): \(text("main"))")
+    }
+    s.fake = nil; s.refresh(); wait(0.1)
+  }
   static func js(_ s: SettingsWindow, _ code: String) -> String {
     var out: String?; s.web?.evaluateJavaScript(code) { v, e in out = e.map { "\($0)" } ?? (v is NSNull ? "" : v.map { "\($0)" } ?? "") }
     let until = Date() + 5; while out == nil, Date() < until { wait(0.01) }; return out ?? "no answer"
@@ -248,7 +259,8 @@ enum Voice {
     // Each part, and then what else it can look like. The last one is what's clicked first.
     let far = Voice.catalog[12].name, own = Voice.catalog[9].name, hear = { (v: String) in "document.querySelector(`[data-arg='\(v)']`).click();" }, more = "document.querySelector('[data-act=more]').click();"
     var shots: [(String, SettingsWindow.Page, (inout SettingsWindow.Shown) -> Void, String)] = SettingsWindow.Page.allCases.enumerated().map { ("\($0 + 1)-\($1.rawValue)", $1, { _ in }, "") }
-    shots += [("1b-login-waiting", .general, { $0.login = .waiting }, ""), ("1c-unfinished", .general, { $0.login = .off; $0.ready = false }, ""), ("1d-keyboard", .general, { _ in }, "document.querySelector('[data-act=fill]').focus()"),
+    shots += [("1b-login-waiting", .general, { $0.login = .waiting }, ""), ("1c-unfinished", .general, { $0.login = .off; $0.ready = false }, ""), ("1d-keyboard", .general, { _ in }, "document.querySelector('[data-act=fill]').focus()"), ("1e-again", .general, { $0.again = true }, ""),
+              ("7b-current", .about, { $0.update = .current }, ""), ("7c-ready", .about, { $0.update = .ready; $0.new = next }, ""), ("7d-loading", .about, { $0.update = .loading(0.42); $0.new = next }, ""), ("7e-failed", .about, { $0.update = .failed("This account can’t change the app where it is. Download it and replace it yourself."); $0.new = next }, ""),
               ("2b-choosing", .talking, { $0.choosing = true }, ""), ("2c-wrong-key", .talking, { $0.choosing = true; $0.wrong = true; $0.says = "That won’t work. Press one of these, on its own: \(KeyPick.keys)." }, ""), ("2d-fn", .talking, { $0.key = .fn }, ""), ("2e-not-allowed", .talking, { $0.mic = false; $0.keys = false }, ""),
               ("3b-heard", .voices, { $0.playing = "Juniper" }, hear("Juniper")), ("3c-more-voices", .voices, { $0.playing = own }, more + hear(own)), ("3d-downloading", .voices, { $0.getting = own }, more + hear(own)), ("3e-added", .voices, { $0.voices.append(Voice.catalog[12]); $0.added = [far]; $0.own["t1"] = far }, hear(far)), ("3f-offline", .voices, { $0.trouble = "Couldn’t get \(own). Are you online?" }, more + hear(own)),
               ("4b-phone-off", .phone, { $0.phoneOn = false; $0.phone = .off }, ""), ("4c-connecting", .phone, { $0.phone = .working }, ""), ("4d-trouble", .phone, { $0.phone = .approve("") }, ""), ("4e-reset", .phone, { _ in }, "document.querySelector('[data-act=ask]').click()"), ("5b-no-agents", .agents, { $0.agents = [] }, "")]

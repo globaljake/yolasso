@@ -20,14 +20,18 @@ app.run()
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
   var talk: Talk!, menu: Menu!, demo: Demo?
-  let phone = Phone(), model = Model(), computers = Computers()
+  let phone = Phone(), model = Model(), computers = Computers(), update = Update()
+  private var real = false      // the app itself, not one of its demos
   var setup: Setup!, settings: SettingsWindow!
   func applicationDidFinishLaunching(_: Notification) {
+    // A demo or a download is asked for with a word that starts with --. Anything else is the app, and there is only one of it.
+    real = !["--demo", "--get-model", "--setup-demo"].contains(where: CommandLine.arguments.contains)
+    if real { onlyOne(); Runs.began() }
     talk = Talk(); Sounds.prepare()
     setup = Setup(talk, model, phone, computers)
     if Settings.ready { Voice.teach() }      // keeps the skill up to date with the app
-    settings = SettingsWindow(talk, phone, setup, computers)
-    menu = Menu(talk, phone, setup, settings, computers); NSApp.mainMenu = menu.keys()
+    settings = SettingsWindow(talk, phone, setup, computers, update)
+    menu = Menu(talk, phone, setup, settings, computers, update); NSApp.mainMenu = menu.keys()
     // Your phone can go from this Mac's page to your other computers': the page server holds their links, from here.
     phone.others = { [computers] in computers.forPhone }; phone.wanted = { [computers, phone] in computers.fetchLinks { phone.tell() } }; computers.changed = { [phone] in phone.tell() }; computers.net = { [phone] in phone.net }
     if let i = CommandLine.arguments.firstIndex(of: "--demo") { demo = Demo(talk, Array(CommandLine.arguments[(i + 1)...])) }
@@ -37,10 +41,36 @@ app.run()
     }
     else if let i = CommandLine.arguments.firstIndex(of: "--setup-demo") { SetupDemo(setup, CommandLine.arguments[i + 1]) }
     else {
-      if Settings.ready, model.state == .ready { talk.listenForKeys() } else { setup.open() }
+      let landed = Update.landed()
+      if Settings.ready, model.state == .ready {
+        talk.listenForKeys()
+        if let landed { update.say(back: landed == "back"); settings.open(.about) } else if !atLogin { settings.openAgain() }
+      } else { setup.open() }
+      update.start()
       if Settings.phone { phone.start() } else { phone.learnNet() }      // the check on your other computers' links needs this Mac's network
       if Bundle.main.bundlePath.contains("/Applications/") { Login.first() }
     }
   }
-  func applicationWillTerminate(_: Notification) { phone.stop(); talk.ears.unload() }
+  // Opened again while it's running: always something to see, also when the icon is hidden or gone.
+  func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+    guard real else { return true }
+    log("opened again"); menu.again()
+    if setup.window != nil || !Settings.ready || model.state != .ready { setup.open() } else { settings.openAgain() }
+    return false
+  }
+  // macOS opened it because you logged in: then only the icon shows.
+  private var atLogin: Bool {
+    let e = NSAppleEventManager.shared().currentAppleEvent
+    return e?.eventID == kAEOpenApplication && e?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+  }
+  // Another copy, from another folder: both would hear the talk key. The one you just opened stays.
+  private func onlyOne() {
+    guard let id = Bundle.main.bundleIdentifier else { return }
+    let others = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+    guard !others.isEmpty else { return }
+    log("another copy is running: quitting it"); others.forEach { $0.terminate() }
+    for _ in 0..<30 where others.contains(where: { !$0.isTerminated }) { RunLoop.current.run(until: Date() + 0.1) }
+    others.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
+  }
+  func applicationWillTerminate(_: Notification) { phone.stop(); talk.ears.unload(); if real { Runs.ended() } }
 }

@@ -2,23 +2,29 @@ import AppKit
 
 // The menu-bar icon: what you need all the time. The rest is in Settings. Built fresh each time it opens.
 @MainActor final class Menu: NSObject, NSMenuDelegate {
-  private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength), talk: Talk, phone: Phone, setup: Setup, settings: SettingsWindow, computers: Computers
+  private var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+  private let talk: Talk, phone: Phone, setup: Setup, settings: SettingsWindow, computers: Computers, update: Update
 
-  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ settings: SettingsWindow, _ computers: Computers) {
-    self.talk = talk; self.phone = phone; self.setup = setup; self.settings = settings; self.computers = computers
-    super.init()
+  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ settings: SettingsWindow, _ computers: Computers, _ update: Update) {
+    self.talk = talk; self.phone = phone; self.setup = setup; self.settings = settings; self.computers = computers; self.update = update
+    super.init(); dress()
+    talk.agentsMenu = { [weak self] in self?.agentsMenu() }
+  }
+  // The icon again, new: the app was opened while it was already running, so maybe it can't be seen.
+  func again() { NSStatusBar.system.removeStatusItem(item); item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); dress() }
+  private func dress() {
     let icon = Bundle.main.url(forResource: "menubar", withExtension: "png").flatMap(NSImage.init(contentsOf:))
     icon?.size = NSSize(width: 18, height: 18); icon?.isTemplate = true
     item.button?.image = icon; item.button?.toolTip = "Yo Lasso"
     if icon == nil { item.button?.title = "Yo Lasso" }
     let m = NSMenu(); m.delegate = self; item.menu = m
-    talk.agentsMenu = { [weak self] in self?.agentsMenu() }
   }
 
   func menuNeedsUpdate(_ m: NSMenu) {
     talk.agents.refresh(); if Settings.phone { phone.check() }; computers.look()   // for next time; the menu shows what we have
     m.removeAllItems(); m.autoenablesItems = false
     for fix in missing() { m.addItem(fix) }
+    if let n = update.new { m.addItem(row("Update ready: Yo Lasso \(n.version)…") { [settings] in settings.open(.about) }); m.addItem(.separator()) }
     let target = talk.agents.target
     m.addItem(sub("Talking to: \(target?.name ?? "nobody")\(target.map { $0.place.isEmpty ? "" : "   \($0.place)" } ?? "")", agents(target)))
     m.addItem(sub("Open on your phone", phoneItems()))

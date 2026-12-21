@@ -46,7 +46,7 @@ Any agent that Rex or Herdr shows the status of, with any model.
 
 | Agent | What you get |
 |---|---|
-| Claude Code, Codex, OpenCode, Gemini CLI, Pi, Qwen Code | Its steps shown, and its replies shown and read out loud. OpenCode: only on the computer Yo Lasso runs on |
+| Claude Code, Codex, OpenCode, Gemini CLI, Pi, Oh My Pi, Qwen Code | Its steps shown, and its replies shown and read out loud. OpenCode: only on the computer Yo Lasso runs on |
 | Any other agent that tells Rex or Herdr its status | It gets your words, and you hear when it's done or needs you. You read its answer in its terminal, also from your phone |
 
 ## It stays yours

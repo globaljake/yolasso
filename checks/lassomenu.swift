@@ -3,7 +3,7 @@
 import AppKit
 
 final class NSStatusItem { static let variableLength = CGFloat(-1); var button: NSButton?, menu: NSMenu? }
-final class NSStatusBar { static let system = NSStatusBar(), one = NSStatusItem(); func statusItem(withLength _: CGFloat) -> NSStatusItem { Self.one } }
+final class NSStatusBar { static let system = NSStatusBar(), one = NSStatusItem(); func statusItem(withLength _: CGFloat) -> NSStatusItem { Self.one }; func removeStatusItem(_ i: NSStatusItem) { i.menu = nil } }
 var did: [String] = []
 enum Settings { static var phone = false, ready = true, talkBack = true }
 enum Permission { case mic, keys; static var missing: [Permission] = []; var ok: Bool { !Self.missing.contains(self) }; func ask() { did.append("ask") } }
@@ -12,7 +12,8 @@ struct Agent { var terminal = "t1", name = "calendar", place = "work"; var app: 
 @MainActor final class Talk { let agents = Agents(); var isSpeaking = false, isUp = false, agentsMenu: () -> NSMenu? = { nil }; func hush() {}; func talkBack(_ on: Bool) { Settings.talkBack = on; did.append("talk back \(on)") }; func close() {}; func openToType() {}; func choose(_ a: Agent) { did.append(a.name) } }
 @MainActor final class Phone { enum State: Equatable { case off, working, on(String) }; var state = State.off; var link: String? { if case .on(let l) = state { l } else { nil } }; func check() { did.append("check") }; static func picture(_: String) -> NSImage? { NSImage(size: .init(width: 220, height: 220)) } }
 @MainActor final class Setup { func open() { did.append("setup") } }
-@MainActor final class SettingsWindow { enum Page: String { case phone }; var pc = "mac"; func open(_ p: Page? = nil) { did.append("settings \(p?.rawValue ?? "") \(pc)") }; func copyLink() { did.append("copy") }; func copyLink(of id: String) { did.append("copy \(id)") }; func setUpPhone() { did.append("set up phone") } }
+@MainActor final class SettingsWindow { enum Page: String { case phone, about }; var pc = "mac"; func open(_ p: Page? = nil) { did.append("settings \(p?.rawValue ?? "") \(pc)") }; func copyLink() { did.append("copy") }; func copyLink(of id: String) { did.append("copy \(id)") }; func setUpPhone() { did.append("set up phone") } }
+@MainActor final class Update { struct New { var version: String }; var new: New? }
 func log(_: String) {}
 enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-menu-\(getpid())"; static func helper(_ p: String) -> String { p } }
 // What's run is only written down, and answered by the check.
@@ -28,12 +29,14 @@ enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-menu
   static func expect(_ got: [String], _ want: [String]) { if got != want { failed = true; print("✗ \(got)\n  not \(want)") } }
   static func main() {
     try? FileManager.default.createDirectory(atPath: Paths.data, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(atPath: Paths.data) }
-    setvbuf(stdout, nil, _IOLBF, 0); let talk = Talk(), phone = Phone(), computers = Computers(), menu = Menu(talk, phone, Setup(), SettingsWindow(), computers), m = NSStatusBar.one.menu!
+    setvbuf(stdout, nil, _IOLBF, 0); let talk = Talk(), phone = Phone(), computers = Computers(), update = Update(), menu = Menu(talk, phone, Setup(), SettingsWindow(), computers, update); var m = NSStatusBar.one.menu!
     func names(_ m: NSMenu) -> [String] { m.items.map { $0.isSeparatorItem ? "-" : $0.image != nil ? "QR" : $0.title } }
     func click(_ i: NSMenuItem) -> String { did = []; _ = i.target?.perform(i.action, with: nil); return did.joined() }
     func phoneMenu() -> NSMenu { menu.menuNeedsUpdate(m); return m.items.first { $0.title == "Open on your phone" }!.submenu! }
     let end = ["-", "Settings…", "Quit Yo Lasso"], top = ["Talking to: calendar   work", "Open on your phone", "Talk back", "-"]
     menu.menuNeedsUpdate(m); expect(names(m), top + ["Open convo"] + end)
+    // A new version is said on top. And a new icon, when the app is opened again, has the menu too.
+    update.new = .init(version: "0.7"); menu.again(); m = NSStatusBar.one.menu!; menu.menuNeedsUpdate(m); expect(names(m), ["Update ready: Yo Lasso 0.7…", "-"] + top + ["Open convo"] + end); expect([click(m.items[0])], ["settings about mac"]); update.new = nil
     // Talk back: a checkmark that shows Settings now (as changed in the Settings window too), and turns it off and on through the conversation.
     let back = { menu.menuNeedsUpdate(m); return m.items.first { $0.title == "Talk back" }! }
     expect([back().state == .on ? "on" : "off"], ["on"]); expect([click(back())], ["talk back false"]); expect([Settings.talkBack ? "on" : "off", back().state == .on ? "on" : "off"], ["off", "off"])

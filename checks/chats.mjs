@@ -26,6 +26,13 @@ assert.deepEqual(kinds('pi', [
   pi('assistant', [{ type: 'text', text: 'Let me look.' }, { type: 'toolCall', id: 'c', name: 'bash', arguments: { command: 'ls' } }], 'toolUse'), pi('toolResult', [{ type: 'text', text: 'a\nb\n' }]), pi('assistant', [{ type: 'text', text: ANSWER }], 'stop'),
 ]), [...expected('bash\nls'), `say ${ANSWER}`, 'end']);
 
+const omp = (args, name = 'yolasso-converse') => ({ type: 'custom_message', customType: 'skill-prompt', content: 'the whole skill', details: { name, path: '/s', args }, attribution: 'user' });
+const skilled = [{ type: 'title', v: 1, title: 'x', pad: ' ' }, { type: 'session', cwd: '/w' }, pi('user', 'typed'), pi('assistant', [{ type: 'text', text: 'long' }], 'stop'), omp('What is here?'), { type: 'model_usage', stopReason: 'stop' }, { type: 'custom_message', customType: 'other', content: 'x' },
+  pi('assistant', [{ type: 'text', text: 'Let me look.' }, { type: 'toolCall', id: 'c', name: 'bash', arguments: { command: 'ls' } }], 'toolUse'), pi('toolResult', [{ type: 'text', text: 'a\nb\n' }]), pi('assistant', [{ type: 'text', text: ANSWER }], 'stop')];
+assert.deepEqual(kinds('omp', skilled), ['you typed', 'say long', 'end', ...expected('bash\nls'), `say ${ANSWER}`, 'end']);
+assert.deepEqual(conversation(skilled.flatMap(READ.omp)).map((i) => i.text), ['What is here?', ANSWER]); assert.deepEqual(conversation([omp()].flatMap(READ.omp)).map((i) => i.text), ['Catch me up']);
+assert.equal(appOf({ foreground: { argv: ['/opt/homebrew/bin/omp'] } }), 'omp'); assert.equal(buildMessage({ words: 'Hi', skill: true, app: 'omp' }), '/skill:yolasso-converse Hi');
+
 const call = (status) => ({ type: 'gemini', id: 'g', content: 'Let me look.', toolCalls: [{ id: 'c', name: 'run_shell_command', args: { command: 'ls', description: 'List the files' }, status }] });
 assert.deepEqual(kinds('gemini', [
   { sessionId: 's', startTime: 'x' }, { $set: {} }, { type: 'user', id: 'u', content: [{ text: 'What is here?' }] }, { type: 'gemini', id: 'g', content: 'Let me look.' }, call('scheduled'), call('success'),
