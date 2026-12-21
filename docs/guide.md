@@ -15,7 +15,8 @@ app: "switch to the calendar agent", "sound like a guy", "turn talk back off".
 
 It knows your other agents too. Ask "which agents do I have", "who needs me", or say "switch me to the latest one" or "take me to
 whoever needs me". You're moved right away, and then hear that agent's name and its last message. An agent that asks gets the names,
-places and status of your agents, never what's in their chats.
+places and status of your agents, never what's in their sessions, except
+that an agent without a name goes by its chat's title.
 
 ![Demo: you say "Switch me to calendar" on the Mac. The Mac and the phone both move to the calendar agent, and you hear its last message.](switch-agents-by-voice.gif)
 
@@ -25,7 +26,7 @@ You don't have to wait for long jobs. An agent that can start helpers, like Clau
 so you can keep talking. When the helper is done, you hear what came of it, on the phone or computer you last talked from. On the
 phone, the page has to be open.
 
-Want it quiet? Turn off **Talk back**: the same short answers, only not read out loud. Tap the speaker at the top of the phone page, or
+Want it quiet? Turn off **Talk back**: the same short answers, only not read out loud. Tap the speaker at the top on your phone, or
 click the one in the bar on your Mac. It's also in the lasso menu and in **Settings… → Talking**. Each device has its own switch. Or say
 so, and it changes where you said it.
 
@@ -63,7 +64,7 @@ goes away as usual.
 
 ### Your other computers
 
-**Settings… → Phone** lists the computers your Rex and Herdr know, next to this Mac, and asks them how they are when you open it.
+**Settings… → Phone** lists the computers your Rex and/or Herdr know, next to this Mac, and asks them how they are when you open it.
 Host the phone companion app on any of your computers, as many as you like.
 Pick one to get its code, switch its **Host the phone companion app here** on or off (its link stays the same), update it,
 reset its link, or remove it. Setting one up asks first, then copies Yo Lasso over through the connection Rex or Herdr already has,
@@ -97,6 +98,8 @@ asleep or off, you stay where you are and it says so. In **Open agents**, tap **
 
 ## On a Linux server
 
+You need systemd, glibc 2.35 or later (Ubuntu 22.04, Debian 12) and, on Intel or AMD, a processor with AVX2.
+
 Log in as the user your agents run as, then:
 
 ```sh
@@ -105,7 +108,7 @@ cd yolasso
 ./install.sh
 ```
 
-It downloads about 150 MB, starts the phone companion app, and shows a code to scan with your phone's camera. If Tailscale is missing
+It downloads about 110 MB, starts the phone companion app, and shows a code to scan with your phone's camera. If Tailscale is missing
 or signed out, it tells you what to run. Everything stays in your home folder, and it starts again by itself after a restart.
 
 | Command | What it does |
@@ -126,7 +129,7 @@ You don't need to log in there at all: your Mac can do all of this for you, in *
 ## Voices
 
 Every agent speaks in the voice you picked in setup, new ones too, until you give it one of its own. It keeps that when the app or the
-computer restarts, and when you resume its chat in another pane.
+computer restarts, and when you resume its session in another pane.
 
 - **On a Mac:** **Settings… → Voices**, in the lasso menu. Tap one to hear it, then make it the default if you like it. Choose who sounds
   like what, and add from 34 more.
@@ -141,7 +144,9 @@ a list of the last 50 visits on your computer: which agent and when, never what 
 
 - **On a Mac,** your voice is turned into text on the Mac. The audio never leaves it.
 - **On your phone,** your phone's browser turns your voice into text, and may send the audio to Apple or Google for that.
+- Your words go to the agent you're talking to, such as Claude Code. Its maker's privacy policy covers what it does with them.
 - Replies are read out by a voice that runs on your computer.
+- The speech model, the voices and, on Linux, the programs it needs are downloaded from Hugging Face, GitHub and nodejs.org.
 - Your phone reaches the computer through Tailscale, which only your own devices can use. The link in the code also holds a
   secret key. Anyone with both could talk to every agent in that computer's Rex or Herdr, their other machines included, so don't share it.
 - Where the keys are. Each computer has its own: on a Mac in `~/Library/Application Support/Yo Lasso/phone.key`, on one that only hosts in
