@@ -2,10 +2,10 @@ import AppKit
 
 // The menu-bar icon: what you need all the time. The rest is in Settings. Built fresh each time it opens.
 @MainActor final class Menu: NSObject, NSMenuDelegate {
-  private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength), talk: Talk, phone: Phone, setup: Setup, settings: SettingsWindow
+  private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength), talk: Talk, phone: Phone, setup: Setup, settings: SettingsWindow, computers: Computers
 
-  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ settings: SettingsWindow) {
-    self.talk = talk; self.phone = phone; self.setup = setup; self.settings = settings
+  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ settings: SettingsWindow, _ computers: Computers) {
+    self.talk = talk; self.phone = phone; self.setup = setup; self.settings = settings; self.computers = computers
     super.init()
     let icon = Bundle.main.url(forResource: "menubar", withExtension: "png").flatMap(NSImage.init(contentsOf:))
     icon?.size = NSSize(width: 18, height: 18); icon?.isTemplate = true
@@ -16,7 +16,7 @@ import AppKit
   }
 
   func menuNeedsUpdate(_ m: NSMenu) {
-    talk.agents.refresh(); if Settings.phone { phone.check() }   // for next time; the menu shows what we have
+    talk.agents.refresh(); if Settings.phone { phone.check() }; computers.look()   // for next time; the menu shows what we have
     m.removeAllItems(); m.autoenablesItems = false
     for fix in missing() { m.addItem(fix) }
     let target = talk.agents.target
@@ -66,17 +66,44 @@ import AppKit
     return out.isEmpty ? [label("No agents found")] : out
   }
 
-  // The phone page's QR code. The link holds a secret key.
+  // The phone companion app's QR code. The link holds a secret key. With your other computers set up too, each one has its own.
   private func phoneItems() -> [NSMenuItem] {
-    let more = [.separator(), row("Phone settings…") { [settings] in settings.open(.phone) }]
+    let more = [.separator(), row("Phone settings…") { [settings] in settings.open(.phone) }], others = computers.others.filter(\.setUp)
+    if others.isEmpty { return macItems() + more }
+    return [sub("This Mac", macItems())] + others.map { c in
+      if c.state == .gone { let i = label(c.name); away(i); return i }
+      // Its code is only asked for when you open it.
+      let i = NSMenuItem(title: c.name, action: nil, keyEquivalent: ""), m = NSMenu(), later = Later { [weak self] m in self?.fill(m, c.id) }
+      m.autoenablesItems = false; m.delegate = later; m.addItem(label("…")); i.submenu = m; i.representedObject = later; return i
+    } + more
+  }
+  private func macItems() -> [NSMenuItem] {
     guard Settings.phone, let link = phone.link, let qr = Phone.picture(link) else {
-      return [Settings.phone && phone.state == .working ? label("Connecting…") : row("Set up your phone…") { [settings] in settings.setUpPhone() }] + more
+      return [Settings.phone && phone.state == .working ? label("Connecting…") : row("Set up your phone…") { [settings] in settings.setUpPhone() }]
     }
     let picture = row("") { [settings] in settings.copyLink() }; picture.image = qr; picture.setAccessibilityLabel("QR code for your phone. Copies the link")
-    return [picture, row("Copy the link") { [settings] in settings.copyLink() }] + more
+    return [picture, row("Copy the link") { [settings] in settings.copyLink() }]
+  }
+  private func away(_ i: NSMenuItem) { if #available(macOS 14.4, *) { i.subtitle = "Can’t reach it" } else { i.title += "   Can’t reach it" } }
+  // Another computer's part, as it opens, and again when its link comes.
+  func fill(_ m: NSMenu, _ id: String, tried: Bool = false) {
+    m.removeAllItems(); guard let c = computers.list.first(where: { $0.id == id }) else { return }
+    let copy = row("Copy the link") { [settings] in settings.copyLink(of: id) }
+    switch c.state {
+    case .on:
+      if let l = computers.cached(id), let qr = Phone.picture(l) {
+        let picture = row("") { [settings] in settings.copyLink(of: id) }; picture.image = qr; picture.setAccessibilityLabel("QR code for \(c.name). Copies the link"); m.addItem(picture); m.addItem(copy)
+      } else if tried { let i = label("Can’t reach it right now"); m.addItem(i) }
+      else { m.addItem(label("Getting its code…")); m.addItem(copy); computers.link(id) { [weak self, weak m] _ in if let m { self?.fill(m, id, tried: true) } } }
+    case .off: m.addItem(label("Its phone companion is off"))
+    case .busy: m.addItem(label("Busy for a moment…"))
+    default: let say = c.trouble?.say ?? "It needs a hand"; m.addItem(label(say.count > 60 ? say.prefix(59) + "…" : say))
+    }
+    m.addItem(.separator()); m.addItem(row("Phone settings…") { [settings] in settings.pc = id; settings.open(.phone) })
   }
 
   // ---- menu pieces ----
+  private final class Later: NSObject, NSMenuDelegate { let fill: (NSMenu) -> Void; init(_ f: @escaping (NSMenu) -> Void) { fill = f }; func menuNeedsUpdate(_ m: NSMenu) { fill(m) } }
   private final class Action: NSObject { let run: () -> Void; init(_ r: @escaping () -> Void) { run = r }; @objc func go() { run() } }
   private func row(_ title: String, on: Bool = false, key: String = "", _ run: @escaping () -> Void) -> NSMenuItem {
     let a = Action(run), i = NSMenuItem(title: title, action: #selector(Action.go), keyEquivalent: key)

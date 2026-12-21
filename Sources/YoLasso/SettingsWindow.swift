@@ -11,19 +11,29 @@ import WebKit
     var key = TalkKey.rightOption, choosing = false, wrong = false, says = "", mic = false, keys = false
     var standard = "", voices: [Voice.One] = [], added: Set<String> = [], own: [String: String] = [:], getting: String?, playing: String?, trouble = ""
     var phone = Phone.State.off, phoneOn = false, awake = false
+    // Your other computers: how each one is, what's being done to one, what went wrong, which one you picked and its link.
+    var computers: [Computer] = [Computer.mac], looking = false, missing: [String] = [], doing: [String: Computers.Doing] = [:], failed: [String: Computers.Failure] = [:], pc = "mac", pcLink: String?
     var agents: [Agent] = [], target: String?
     var version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
   }
-  var page = Page.general { didSet { if page != oldValue { pick.cancel(); voices.leave(); looked = .distantPast; refresh(); draw() } } }
+  var page = Page.general { didSet { if page != oldValue { pick.cancel(); voices.leave(); looked = .distantPast; if page == .phone { computers.look() }; ask(); refresh(); draw() } } }
+  var pc = "mac" { didSet { if pc != oldValue { ask(); refresh() } } }      // the computer picked in Settings > Phone
+  // A link is a key: copied as one that clipboard managers leave alone, and gone from the clipboard after a minute.
+  var copy: (String) -> Void = { s in
+    let p = NSPasteboard.general; p.clearContents(); p.setString(s, forType: .string)
+    for t in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] { p.setString("", forType: .init(t)) }
+    let n = p.changeCount; DispatchQueue.main.asyncAfter(deadline: .now() + 60) { if p.changeCount == n { p.clearContents() } }
+  }
+  var copyText: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }      // a command: not a secret
   private(set) var now = Shown() { didSet { if now != oldValue { draw() } } }
   var fake: Shown?            // pretend values, for pictures (checks/settings.swift)
   private(set) var window: NSWindow?, web: WKWebView?
-  private let talk: Talk, phone: Phone, setup: Setup, voices: Voices
+  private let talk: Talk, phone: Phone, setup: Setup, voices: Voices, computers: Computers
   private lazy var pick = KeyPick(changed: { [weak self] in self?.refresh() }, picked: { [weak self] in self?.talk.keyChanged() })
-  private var timer: Timer?, looked = Date.distantPast
+  private var timer: Timer?, looked = Date.distantPast, linked: (String, Date)?
 
-  init(_ talk: Talk, _ phone: Phone, _ setup: Setup) {
-    self.talk = talk; self.phone = phone; self.setup = setup; voices = Voices(talk); super.init()
+  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ computers: Computers) {
+    self.talk = talk; self.phone = phone; self.setup = setup; self.computers = computers; voices = Voices(talk); super.init()
     voices.changed = { [weak self] in self?.refresh() }
   }
 
@@ -37,25 +47,35 @@ import WebKit
     let bar = NSToolbar(identifier: "settings"); w.toolbar = bar; w.toolbarStyle = .unified; w.titlebarSeparatorStyle = .none      // empty, but with one the window's buttons sit well in the sidebar
     if #available(macOS 15, *) { bar.allowsDisplayModeCustomization = false }
     w.delegate = self; web = p
-    window = w; refresh()
-    let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+    window = w; if page == .phone { computers.look() }; ask(); refresh()
+    let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.ask(); self?.refresh() } }
     RunLoop.main.add(t, forMode: .common); timer = t
   }
   func windowWillClose(_: Notification) { timer?.invalidate(); timer = nil; pick.cancel(); voices.close(); Look.forget(web); web = nil; window = nil }
 
-  func refresh() {
-    if let fake { return now = fake }
-    guard window != nil else { return }
-    // These are asked of other programs, so now and then, and only while you look at them.
+  // What's asked of other programs: now and then, and only while you look at them. Never while drawing.
+  func ask() {
+    guard fake == nil, window != nil else { return }
     if looked.timeIntervalSinceNow < -5 {
       if page == .phone { phone.check() }
       if [.voices, .agents].contains(page), !talk.agents.looking { talk.agents.refresh() }
       looked = Date()
     }
-    let list = talk.agents.list
+    // The picked computer's link, for its QR code: asked for when it's about to show, and not again for a while when it can't be had.
+    let all = computers.list; if !all.contains(where: { $0.id == pc }) { pc = "mac" }
+    if computers.doing[pc] != nil { linked = nil }      // after a change, its new link
+    if page == .phone, pc != "mac", computers.cached(pc) == nil, all.first(where: { $0.id == pc })?.state == .on, computers.doing[pc] == nil, linked.map({ $0.0 != pc || $0.1.timeIntervalSinceNow < -30 }) ?? true {
+      linked = (pc, Date()); computers.link(pc) { [weak self] _ in self?.refresh() }
+    }
+  }
+  func refresh() {
+    if let fake { return now = fake }
+    guard window != nil else { return }
+    let list = talk.agents.list, all = computers.list, pc = all.contains(where: { $0.id == self.pc }) ? self.pc : "mac", link = pc == "mac" ? nil : computers.cached(pc)      // one that's gone: This Mac
     let s = Shown(speak: Settings.speak, fill: Settings.fill, login: page == .general ? Login.state : now.login, ready: Settings.ready, key: Settings.key, choosing: pick.on, wrong: pick.wrong, says: pick.says, mic: Permission.mic.ok, keys: Permission.keys.ok,
                   standard: Voice.standard, voices: Voice.all, added: Voice.added, own: Voice.owned(list.map(\.terminal)), getting: voices.getting, playing: talk.sampling, trouble: voices.trouble,
-                  phone: phone.state, phoneOn: Settings.phone, awake: Settings.awake, agents: list, target: talk.agents.target?.terminal)
+                  phone: phone.state, phoneOn: Settings.phone, awake: Settings.awake, computers: all, looking: computers.looking, missing: computers.missing, doing: computers.doing, failed: computers.failed, pc: pc, pcLink: link,
+                  agents: list, target: talk.agents.target?.terminal)
     if s != now { now = s }
   }
   // Sends everything to the page. Only with the phone part open does that hold the link, in its QR code.
@@ -66,11 +86,19 @@ import WebKit
       "key": ["name": k.title, "symbol": k.symbol, "note": k.note], "capturing": now.choosing, "wrong": now.wrong, "says": now.says, "mic": now.mic, "keys": now.keys,
       "voices": now.voices.map(Self.json), "more": Voice.catalog.filter { c in !now.voices.contains { $0.name == c.name } }.map(Self.json), "added": now.added.sorted(), "standard": now.standard,
       "getting": now.getting ?? "", "playing": now.playing ?? "", "trouble": now.trouble, "phoneOn": now.phoneOn, "awake": now.awake, "phone": Phone.json(now.phone, qr: phone),
+      "computers": now.computers.map { Self.json($0, now.agents) }, "pc": now.pc, "pcQr": phone ? now.pcLink.flatMap(Phone.png) ?? "" : "", "looking": now.looking, "missing": now.missing,
+      "doing": now.doing.mapValues { ["what": $0.what, "steps": $0.steps] }, "failed": now.failed.mapValues { f in (Self.dict(f.trouble) ?? [:]).merging(["what": f.what]) { $1 } },
       "target": now.target ?? "", "agents": now.agents.map { ["terminal": $0.terminal, "name": $0.name, "place": $0.place, "app": $0.app ?? "", "space": $0.space ?? "", "machine": $0.machine ?? "", "status": $0.status ?? "", "voice": now.own[$0.terminal] ?? ""] },
     ]
     web?.evaluateJavaScript("set(\(Bar.json(s)))")
   }
   private static func json(_ v: Voice.One) -> [String: String] { ["name": v.name, "about": v.about] }
+  private static func dict(_ v: some Encodable) -> [String: Any]? { (try? JSONEncoder().encode(v)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
+  // A computer, with how many of your agents are on it: those whose terminal starts with one of its `machines`.
+  private static func json(_ c: Computer, _ agents: [Agent]) -> [String: Any] {
+    let n = agents.filter { a in c.machines?.contains(a.terminal.range(of: "/", options: .backwards).map { String(a.terminal[..<$0.lowerBound]) } ?? "") ?? false }.count
+    return (dict(c) ?? [:]).merging(["agents": n, "setUp": c.setUp]) { $1 }
+  }
 
   // ---- what you can do ----
 
@@ -98,10 +126,19 @@ import WebKit
     case "awake": awake(on)
     case "copy": copyLink()
     case "reset": resetLink()
+    case "resetAll": resetAll()
+    case "pc": pc = arg
+    case "pcAct": computers.act(arg, pc)
+    case "pcPage": computers.act(on ? "on" : "off", pc)
+    case "pcCopy": copyLink(of: pc)
+    case "pcOk": computers.dismiss(pc)
+    case "look": computers.look(again: true)
+    case "copyText": copyText(arg)
+    case "openUrl": if arg.hasPrefix("https://"), let u = URL(string: arg) { NSWorkspace.shared.open(u) }
     case "source": NSWorkspace.shared.open(URL(string: "https://github.com/globaljake/yolasso")!)
     default: break
     }
-    refresh()
+    ask(); refresh()
   }
 
   func speak(_ on: Bool) { talk.converse(on) }
@@ -120,7 +157,13 @@ import WebKit
   }
   func setUpPhone() { setup.open("phone") }
   func awake(_ on: Bool) { Settings.awake = on; phone.keepAwake() }
-  func copyLink() { guard let l = phone.link else { return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l, forType: .string) }
+  func copyLink() { if let l = phone.link { copy(l) } }
+  func copyLink(of id: String) { if id == "mac" { return copyLink() }; computers.link(id) { [weak self] l in if let l { self?.copy(l) } } }
   func resetLink() { phone.reset(); refresh() }
+  // Lost your phone: this Mac's link first, then every other computer's.
+  func resetAll() {
+    if Settings.phone { phone.reset() }
+    for c in computers.others where [.on, .off, .stuck].contains(c.state) { computers.act("reset", c.id) }
+  }
   func runSetup() { setup.open(Settings.ready ? Setup.steps[0] : nil) }      // unfinished: where you were
 }

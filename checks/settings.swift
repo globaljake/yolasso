@@ -1,7 +1,7 @@
 // Checks the Settings window (SettingsWindow.swift) with made-up settings, voices and agents. Nothing is on the screen, and nothing
 // of this Mac's is looked at or changed. With a folder after it, it also puts a picture of each part there.
 //   cp Resources/{settings.html,look.css,look.js} .build/
-//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Phone}.swift -o .build/check && .build/check [folder]
+//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Phone,Computers}.swift -o .build/check-settings && .build/check-settings [folder]
 import AppKit
 import WebKit
 
@@ -18,7 +18,14 @@ struct Agent: Equatable { var terminal: String, name: String; var app: String? =
               Agent(terminal: "t3", name: "garden planner", app: "OpenCode", machine: "", space: "home", status: "done"), Agent(terminal: "t4", name: "billing", app: "Claude Code", machine: "server", space: "api", status: "blocked")]
   var target: Agent? { list.first }
 }
-@MainActor final class Run { static var all: [[String]] = []; init(_ path: String, _ args: [String], errors: Bool = false, line: ((String) -> Void)? = nil, ended: @escaping (Int32) -> Void = { _ in }) { Run.all.append(args) }; func stop() {} }
+// What's run is only written down. A check can answer for it: `say` its lines, then `end`.
+@MainActor final class Run {
+  static var all: [[String]] = [], made: [Run] = []; let args: [String], line: (String) -> Void, ended: (Int32) -> Void
+  init(_ path: String, _ args: [String], errors: Bool = false, input: Bool = false, line: ((String) -> Void)? = nil, ended: @escaping (Int32) -> Void = { _ in }) { self.args = args; self.line = line ?? { _ in }; self.ended = ended; Run.all.append(args); Run.made.append(self) }
+  func stop() {}; func send(_: String) {}
+  static func of(_ a: String...) -> Run? { made.last { Array($0.args.dropFirst()) == a } }
+  func say(_ o: [String: Any]...) { for o in o { line(Bar.json(o)) } }; func end(_ code: Int32 = 0) { ended(code) }
+}
 @MainActor final class Talk {
   let agents = Agents(); var sampling: String?, keys = 0
   func sample(_ v: String) { sampling = v }; func hush() { sampling = nil }; func converse(_ on: Bool) { Settings.speak = on }; func keyChanged() { keys += 1 }
@@ -39,9 +46,9 @@ enum Voice {
   static func expect(_ ok: Bool, _ what: String) { if !ok { failed = true; print("✗ \(what)") } }
   static func wait(_ s: Double) { RunLoop.main.run(until: Date() + s) }
   static func main() {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited); setvbuf(stdout, nil, _IOLBF, 0)
     try? FileManager.default.createDirectory(atPath: Paths.data, withIntermediateDirectories: true)
-    let talk = Talk(), phone = Phone(), setup = Setup(), s = SettingsWindow(talk, phone, setup)
+    let talk = Talk(), phone = Phone(), setup = Setup(), computers = Computers(), s = SettingsWindow(talk, phone, setup, computers)
     if CommandLine.arguments.count > 1 { pictures(s, CommandLine.arguments[1]); exit(0) }
     s.build(); let w = s.window!
     func js(_ c: String) -> String { Self.js(s, c) }
@@ -73,12 +80,95 @@ enum Voice {
     click("[data-arg=phone]"); expect(!text().contains("awake while plugged in"), "only the switch while it's off"); s.phone(true); expect(Settings.phone || setup.opened == ["phone"], "on, or the setup it needs first"); Run.all = []; Settings.phone = true; try? Data("k".utf8).write(to: URL(fileURLWithPath: Paths.data + "/phone.key")); var m = s.now; m.phoneOn = true; m.phone = .on("https://example.invalid/not-a-real-link"); s.fake = m; s.refresh(); wait(0.2)
     expect(js("document.querySelector('img.qr').src.slice(0, 22)") == "data:image/png;base64,", "the code"); click("[data-act=ask]"); expect(text().contains("Reset the link?") && FileManager.default.fileExists(atPath: Paths.data + "/phone.key"), "it asks first"); click("[data-act=keep]"); expect(!text().contains("Reset the link?"), "never mind"); click("[data-act=ask]"); s.fake = nil; click("[data-act=reset]")
     expect(!FileManager.default.fileExists(atPath: Paths.data + "/phone.key") && s.now.phone == .working && js("document.querySelector('img.qr')") == "", "a reset throws the key away, and the old code is gone at once"); click("[data-act=phone]"); expect(!Settings.phone, "off")
-    click("[data-arg=about]"); expect(text().contains("Version") && text().contains("GitHub"), "about")
+    others(s, computers, talk); click("[data-arg=about]"); expect(text().contains("Version") && text().contains("GitHub"), "about")
     // Closing.
     // Leaving the voices: what's still on its way isn't heard, and old trouble is gone.
     let late = Voice.catalog[20].name; s.page = .voices; s.hear(late); s.page = .general; Voice.coming?(true); expect(talk.sampling != late, "not once you've left"); s.page = .voices; s.hear(late); Voice.coming?(false); s.page = .general; s.page = .voices; wait(0.1); expect(s.now.trouble.isEmpty, "no old trouble"); s.page = .about; wait(0.1)
     s.hear("Harper"); s.window?.performClose(nil); w.close(); expect(talk.sampling == nil && s.window == nil && s.web == nil && Voice.tidied > 0, "closing stops the voice"); s.build(); ready(); expect(text("h1") == "Yo Lasso", "it opens where you were"); s.page = .phone; wait(0.2); expect(text("h1") == "Your phone", "or where it's told to"); s.window?.close()
+    network()
     try? FileManager.default.removeItem(atPath: Paths.data); print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
+  }
+  // ---- this Mac's Tailscale network, asked for at start: the check on links needs it, Settings open or not ----
+  static func network() {
+    expect(Phone.net(in: #"{"Self":{"DNSName":"studio.Tail9.ts.net."}}"#) == "tail9.ts.net", "the network from Tailscale's answer")
+    expect(Phone.net(in: #"{"Self":{"DNSName":"studio.example.com."}}"#) == nil && Phone.net(in: "not json") == nil && Phone.net(in: "") == nil, "and nothing from anything else")
+    let p = Phone(); Run.made = []; p.learnNet()
+    if let r = Run.made.last(where: { $0.args == ["status", "--json"] }) {      // only where Tailscale is installed
+      expect(p.net == nil, "not known before it answers"); r.say(["Self": ["DNSName": "studio.tail9.ts.net."]]); r.end(); expect(p.net == "tail9.ts.net", "known once it answers: \(p.net ?? "nil")")
+      Run.made = []; p.learnNet(); expect(Run.made.isEmpty, "and kept: asked once")
+    }
+    var home = Computer(id: "h1", name: "home", state: .on); home.address = "https://home.tail9.ts.net"
+    let link = "https://home.tail9.ts.net/?k=abc-1"
+    expect(home.takes(link, net: "tail9.ts.net") && home.takes(link, net: nil), "its own address, in this network")
+    expect(!home.takes(link, net: "tail2.ts.net"), "not when this Mac is in another network")
+    var deep = home; deep.address = "https://a.home.tail9.ts.net"
+    expect(!deep.takes("https://a.home.tail9.ts.net/?k=abc-1", net: "tail9.ts.net"), "not a name below a computer's")
+  }
+  // ---- your other computers, pretend ones: what computers.mjs would say ----
+
+  static let fake = "https://home.tail1.ts.net/?k=not-a-real-key"
+  static func others(_ s: SettingsWindow, _ c: Computers, _ talk: Talk) {
+    func js(_ c: String) -> String { Self.js(s, c) }
+    func text(_ what: String = "main") -> String { js("document.querySelector('\(what)')?.textContent ?? ''") }      // all of it, also what a window nobody sees hasn't laid out
+    func click(_ what: String) { s.refresh(); wait(0.1); _ = js("(document.querySelector(`\(what)`) ?? { click() { document.title = 'nothing to click' } }).click()"); wait(0.15); expect(js("document.title") != "nothing to click", "to click: \(what)"); _ = js("document.title = 'ok'"); s.refresh(); wait(0.1) }
+    func ran(_ a: String...) -> Bool { Run.all.contains { Array($0.dropFirst()) == a } }
+    _ = js("document.head.insertAdjacentHTML('beforeend', '<style>* { animation: none !important; transition: none !important; }</style>')")      // a window nobody sees pauses them, half shown
+    var copied: [String] = []; s.copy = { copied.append($0) }; s.copyText = { copied.append($0) }; c.net = { "tail1.ts.net" }
+    talk.agents.list.append(Agent(terminal: "home/t9", name: "photo sorter", app: "Claude Code", machine: "home server", space: "", status: "idle"))
+    expect(Run.of("list") != nil, "it looks when the phone part opens"); Run.all = []; s.page = .general; s.page = .phone; expect(!ran("list"), "and not again while it looks")
+    // They come in one by one. The page stays simple until there's another.
+    let list = Run.of("list")!; list.say(["ev": "computer", "id": "mac", "name": "This Mac", "state": "here", "machines": [""]]); s.refresh(); wait(0.2); expect(!text().contains("Pick a computer"), "only this Mac: as it was")
+    let home: [String: Any] = ["ev": "computer", "id": "h1", "name": "home server", "state": "on", "version": "0.6", "old": true, "from": ["Rex"], "machines": ["home"], "user": "dev", "address": "https://home.tail1.ts.net", "key": "0123abcd"]
+    let rest: [[String: Any]] = [["ev": "computer", "id": "w1", "name": "workshop", "state": "none", "from": ["Herdr"]], ["ev": "computer", "id": "s1", "name": "studio", "state": "gone", "from": ["Rex"]],
+             ["ev": "computer", "id": "x1", "name": "<img src=x onerror=\"document.title='bad'\">a very long name for a computer that goes on and on", "state": "cannot", "trouble": ["code": "systemd", "say": "It has no systemd.", "run": "sudo apt install systemd"], "from": ["Rex"]],
+             ["ev": "computer", "id": "b1", "name": "box", "state": "stuck", "trouble": ["code": "approve", "say": "Tailscale wants you to allow this once.", "url": "https://login.tailscale.com/a/fake"], "note": ["code": "linger", "say": "It stops when you sign out there.", "run": "loginctl enable-linger dev"], "from": ["Herdr"]]]
+    list.say(home); for r in rest { list.say(r) }; list.say(["ev": "end", "missing": ["Herdr"]]); list.end(); s.refresh(); wait(0.3)
+    let cards = js("[...document.querySelectorAll('.pcs button')].map((b) => b.innerText.trim().replace(/\\n+/g, ' / ')).join(' | ')")
+    expect(cards.hasPrefix("This Mac / Off · 4 agents | home server / On · 1 agent | workshop / Not set up | studio / Can’t reach it | <img src=x") && cards.hasSuffix("box / Needs you"), "the list: \(cards)")
+    expect(js("document.title") != "bad" && js("document.querySelector('main img')") == "", "a name is only a name"); expect(text().contains("Herdr didn’t answer"), "who didn't answer")
+    expect(text().contains("Talk from anywhere") || text().contains("Not connected"), "This Mac is picked first")
+    // One that's on: its code is asked for only now, and copied.
+    click("[data-arg=h1]"); expect(s.pc == "h1" && ran("link", "h1"), "its link, when its code is about to show"); expect(text().contains("Getting its code"), "meanwhile")
+    Run.of("link", "h1")!.say(["ev": "link", "link": fake]); Run.of("link", "h1")!.end(); wait(0.6)
+    expect(js("document.querySelector('img.qr')?.src.slice(0, 22) ?? ''") == "data:image/png;base64," && text().contains("Scan it to reach home server") && text().contains("An update is ready"), "its code, and an update")
+    click("[data-act=pcCopy]"); expect(copied == [fake], "copied"); expect(Run.all.filter { $0.dropFirst().first == "link" }.count == 1, "the link is asked for once")
+    // Reset asks first. Then it's done there, and it looks again.
+    click("[data-act=ask][data-arg=reset]"); expect(text().contains("Every phone using home server needs the new code"), "reset asks"); click("[data-act=keep]"); expect(!text().contains("Reset the link?") && !ran("reset", "h1"), "never mind")
+    click("[data-act=ask][data-arg=reset]"); click("[data-act=pcAct][data-arg=reset]"); expect(ran("reset", "h1") && text().contains("Resetting the link on home server"), "reset")
+    Run.all = []; Run.of("reset", "h1")!.say(["ev": "done", "state": "on", "key": "4567cdef"]); Run.of("reset", "h1")!.end(); expect(ran("list") && c.cached("h1") == nil, "and it looks again, without the old link")
+    var home2 = home; home2["key"] = "4567cdef"; let again = Run.of("list")!; again.say(home2); for r in rest { again.say(r) }; again.end(); wait(0.6); expect(ran("link", "h1"), "the new link, for the new code")
+    // It's checked that the link did change: the same one again says so.
+    var answered = Set<ObjectIdentifier>(); for _ in 0..<30 where c.failed["h1"] == nil { if let l = Run.made.last(where: { Array($0.args.dropFirst()) == ["link", "h1"] }), !answered.contains(ObjectIdentifier(l)) { answered.insert(ObjectIdentifier(l)); l.say(["ev": "link", "link": fake]); l.end() }; wait(0.1) }
+    s.refresh(); wait(0.3); expect(c.failed["h1"]?.what == "reset" && text().contains("The link didn’t change"), "a reset that didn’t change it: \(c.failed["h1"].debugDescription) \(c.list.count) \(Run.made.filter { $0.args.contains("link") }.count) \(text().prefix(300))"); click("[data-act=pcOk]")
+    // A link that isn't its own address, or from before a change, isn't taken.
+    Run.all = []; s.refresh(); wait(0.1); let odd = Run.of("link", "h1") ?? { c.link("h1") { _ in }; return Run.of("link", "h1")! }(); odd.say(["ev": "link", "link": "https://other.tail1.ts.net/?k=x"]); odd.end(); expect(c.cached("h1") == nil, "not its own address")
+    var stale: String? = "none"; Run.all = []; c.link("h1") { stale = $0 }; let slow = Run.of("link", "h1")!; c.act("on", "h1"); slow.say(["ev": "link", "link": fake]); slow.end(); expect(stale == nil && c.cached("h1") == nil, "from before a change")
+    Run.of("on", "h1")!.end(); Run.of("list")?.say(home2); Run.of("list")?.end(); wait(0.3)
+    // A new fingerprint: the link it had is forgotten.
+    Run.all = []; c.link("h1") { _ in }; Run.of("link", "h1")!.say(["ev": "link", "link": fake]); Run.of("link", "h1")!.end(); expect(c.cached("h1") == fake, "taken"); c.look(again: true); home2["key"] = "89abcdef"; Run.of("list")!.say(home2); expect(c.cached("h1") == nil, "a new key, so not that link"); Run.of("list")!.end(); wait(0.6)
+    Run.all = []; s.refresh(); wait(0.1); if let l = Run.of("link", "h1") { l.say(["ev": "link", "link": "https://home.tail1.ts.net/?k=another-fake"]); l.end() } else { c.link("h1") { _ in }; Run.of("link", "h1")!.say(["ev": "link", "link": "https://home.tail1.ts.net/?k=another-fake"]); Run.of("link", "h1")!.end() }; wait(0.3)
+    // Lost your phone: every link, this Mac's first.
+    Run.all = []; click("[data-act=ask][data-arg=resetAll]"); expect(text().contains("Reset every link?"), "reset every link asks"); click("[data-act=resetAll]"); expect(ran("reset", "h1") && !ran("reset", "w1") && !ran("reset", "s1"), "every one that has it")
+    Run.of("reset", "h1")!.say(["ev": "done", "state": "on", "key": "fedcba98"]); Run.of("reset", "h1")!.end(); Run.of("list")?.say(home2); Run.of("list")?.end(); wait(0.6); Run.of("link", "h1")?.end(1); c.dismiss("h1"); Run.of("reset", "b1")?.end(); c.dismiss("b1"); Run.of("list")?.end(); wait(0.3)
+    // An update that didn't work: the old one still does.
+    click("[data-act=pcAct][data-arg=update]"); let up = Run.of("update", "h1")!; up.say(["ev": "step", "step": "copy"], ["ev": "error", "code": "download", "say": "Couldn’t download what it needs. The version it had still works.", "kept": true]); up.end(1); s.refresh(); wait(0.3)
+    expect(text().contains("Couldn’t update home server") && text().contains("still works") && text().contains("Scan it to reach"), "an update that didn't work: \(text())"); click("[data-act=pcOk]"); expect(!text().contains("Couldn’t update"), "and OK")
+    // One that isn't set up: asks first, and shows the four steps.
+    click("[data-arg=w1]"); expect(text().contains("Reach workshop any time"), "not set up"); click("[data-act=ask][data-arg=setup]"); expect(text().contains("Install it on workshop?") && !ran("setup", "w1"), "it asks first")
+    click("[data-act=pcAct][data-arg=setup]"); let set = Run.of("setup", "w1")!; set.say(["ev": "step", "step": "copy"], ["ev": "step", "step": "download"]); s.refresh(); wait(0.3)
+    let steps = js("[...document.querySelectorAll('.steps li')].map((l) => l.innerText).join('|')"); expect(steps == "✓ Copying Yo Lasso over|● Downloading what it needs|○ Starting the phone companion app|○ Connecting with Tailscale", "the steps: \(steps)")
+    expect(js("document.querySelector('[data-arg=w1] small').innerText") == "Setting up…", "and in the list")
+    set.say(["ev": "error", "code": "linger", "say": "It needs one command, once.", "run": "loginctl enable-linger dev"]); set.end(1); s.refresh(); wait(0.3)
+    expect(text().contains("Couldn’t set up workshop") && text().contains("loginctl enable-linger dev"), "what went wrong, and what to run: \(text())"); click("[data-act=copyText]"); expect(copied.last == "loginctl enable-linger dev" && text().contains("Copied"), "the command, copied")
+    click("[data-act=pcAct][data-arg=setup]"); expect(Run.all.filter { $0.dropFirst().elementsEqual(["setup", "w1"]) }.count == 2, "try again")
+    // Can't be reached, can't have it, needs a hand.
+    click("[data-arg=s1]"); expect(text().contains("Can’t reach studio") && !text().contains("Remove Yo Lasso"), "away"); Run.of("list")?.end(1); expect(c.list.count == 6, "a list cut short keeps them all"); Run.all = []; click("[data-act=look]"); expect(ran("list"), "try again looks again")
+    click("[data-arg=x1]"); expect(text().contains("It has no systemd.") && text().contains("sudo apt install systemd"), "can't have it"); click("[data-arg=b1]"); expect(text().contains("box needs you") && js("document.querySelector('[data-act=openUrl]')?.dataset.arg ?? ''") == "https://login.tailscale.com/a/fake" && text().contains("loginctl enable-linger"), "needs a hand, with a page to open and what could be better: \(text().prefix(300))")
+    // Remove asks first.
+    click("[data-arg=h1]"); click("[data-act=ask][data-arg=remove]"); expect(text().contains("Remove it from home server?") && !ran("remove", "h1"), "remove asks first"); click("[data-act=pcAct][data-arg=remove]"); expect(ran("remove", "h1"), "removed")
+    // Gone from the list: This Mac again.
+    let last = Run.of("list")!; last.say(["ev": "computer", "id": "mac", "name": "This Mac", "state": "here"]); last.say(["ev": "end", "missing": []]); last.end(); Run.of("remove", "h1")?.end(); s.refresh(); wait(0.3)
+    expect(s.now.pc == "mac" && !text().contains("Pick a computer"), "only this Mac again: \(s.pc) \(c.list.map(\.id)) \(text().prefix(300))"); s.page = .general
   }
   static func js(_ s: SettingsWindow, _ code: String) -> String {
     var out: String?; s.web?.evaluateJavaScript(code) { v, e in out = e.map { "\($0)" } ?? (v is NSNull ? "" : v.map { "\($0)" } ?? "") }
@@ -140,6 +230,20 @@ enum Voice {
               ("2b-choosing", .talking, { $0.choosing = true }, ""), ("2c-wrong-key", .talking, { $0.choosing = true; $0.wrong = true; $0.says = "That won’t work. Press one of these, on its own: \(KeyPick.keys)." }, ""), ("2d-fn", .talking, { $0.key = .fn }, ""), ("2e-not-allowed", .talking, { $0.mic = false; $0.keys = false }, ""),
               ("3b-heard", .voices, { $0.playing = "Juniper" }, hear("Juniper")), ("3c-more-voices", .voices, { $0.playing = own }, more + hear(own)), ("3d-downloading", .voices, { $0.getting = own }, more + hear(own)), ("3e-added", .voices, { $0.voices.append(Voice.catalog[12]); $0.added = [far]; $0.own["t1"] = far }, hear(far)), ("3f-offline", .voices, { $0.trouble = "Couldn’t get \(own). Are you online?" }, more + hear(own)),
               ("4b-phone-off", .phone, { $0.phoneOn = false; $0.phone = .off }, ""), ("4c-connecting", .phone, { $0.phone = .working }, ""), ("4d-trouble", .phone, { $0.phone = .approve("") }, ""), ("4e-reset", .phone, { _ in }, "document.querySelector('[data-act=ask]').click()"), ("5b-no-agents", .agents, { $0.agents = [] }, "")]
+    // Your other computers, made up.
+    typealias T = Computer.Trouble
+    let pcs = [Computer.mac, Computer(id: "h1", name: "home server", state: .on, version: "0.6", old: true, machines: ["home"]), Computer(id: "w1", name: "workshop", state: .none), Computer(id: "p1", name: "printer", state: .off, machines: ["printer"]),
+               Computer(id: "s1", name: "studio", state: .gone, known: true), Computer(id: "b1", name: "box", state: .stuck, trouble: T(code: "approve", say: "Tailscale on box wants you to allow this once, on its website.", url: "https://login.tailscale.com/a/fake"), note: T(code: "linger", say: "The phone companion app on box stops when dev logs out. This keeps it on.", run: "sudo loginctl enable-linger dev")),
+               Computer(id: "l1", name: "lab", state: .cannot, trouble: T(code: "systemd", say: "Yo Lasso needs systemd to keep its phone companion app running, and it and lab doesn’t have it (signed in as dev).", run: "sudo apt install systemd"))]
+    let with = { (pc: String, change: @escaping (inout SettingsWindow.Shown) -> Void) -> (inout SettingsWindow.Shown) -> Void in { $0.computers = pcs; $0.pc = pc; $0.agents.append(Agent(terminal: "home/t9", name: "photo sorter", app: "Claude Code", machine: "home server", space: "", status: "idle")); change(&$0) } }
+    let long = "a-computer-with-a-very-long-name-that-goes-on-and-on.example"
+    shots += [("6a-computers-this-mac", .phone, with("mac") { _ in }, ""), ("6b-computer-on", .phone, with("h1") { $0.pcLink = "https://home.example.invalid/?k=not-a-real-key" }, ""), ("6b2-computer-on-rows", .phone, with("h1") { $0.pcLink = "https://home.example.invalid/?k=not-a-real-key" }, "document.querySelector('main').scrollTop = 999"), ("6i2-off-rows", .phone, with("p1") { _ in }, "document.querySelector('main').scrollTop = 999"), ("6l2-stuck-rows", .phone, with("b1") { _ in }, "document.querySelector('main').scrollTop = 999"), ("6c-getting-its-code", .phone, with("h1") { _ in }, ""),
+              ("6d-not-set-up", .phone, with("w1") { _ in }, ""), ("6e-install-asks", .phone, with("w1") { _ in }, "document.querySelector('[data-act=ask][data-arg=setup]').click()"),
+              ("6f-setting-up", .phone, with("w1") { $0.doing = ["w1": .init(what: "setup", steps: ["copy", "download"])] }, ""), ("6g-setup-failed", .phone, with("w1") { $0.failed = ["w1": .init(what: "setup", trouble: T(code: "linger", say: "The phone companion app on workshop stops when dev logs out. This keeps it on.", run: "sudo loginctl enable-linger dev"))] }, ""),
+              ("6h-update-failed-kept", .phone, with("h1") { $0.pcLink = "https://home.example.invalid/?k=not-a-real-key"; $0.failed = ["h1": .init(what: "update", trouble: T(code: "download", say: "Couldn’t download what it needs. The version it had still works.", kept: true))] }, ""),
+              ("6i-off", .phone, with("p1") { _ in }, ""), ("6j-cant-reach", .phone, with("s1") { _ in }, ""), ("6k-cannot", .phone, with("l1") { _ in }, ""), ("6l-stuck", .phone, with("b1") { _ in }, ""),
+              ("6m-reset-asks", .phone, with("h1") { $0.pcLink = "https://home.example.invalid/?k=not-a-real-key" }, "document.querySelector('[data-act=ask][data-arg=reset]').click()"), ("6n-remove-asks", .phone, with("h1") { $0.pcLink = "https://home.example.invalid/?k=not-a-real-key" }, "document.querySelector('[data-act=ask][data-arg=remove]').click(); document.querySelector('main').scrollTop = 999"),
+              ("6o-long-names", .phone, with("x1") { $0.computers.append(Computer(id: "x1", name: long, state: .none)); $0.computers[2].name = "<b>workshop</b> & “garage”" }, ""), ("6p-someone-missing", .phone, with("mac") { $0.missing = ["Herdr"] }, "")]
     for (name, page, change, first) in shots {
       var m = n; change(&m); s.page = page == .about ? .general : .about; s.fake = m; s.page = page; s.refresh(); wait(0.2); if !first.isEmpty { _ = js(s, "{ \(first) }") }; wait(0.3)
       // macOS stops drawing a page that's out of sight, so ask for a picture of it and lay that in the window, under its buttons.

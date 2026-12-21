@@ -2,7 +2,7 @@
 //   node checks/sync.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const { mark, sync, speaker, speaking } = new Function(fs.readFileSync(new URL('../helpers/sync.js', import.meta.url), 'utf8') + '; return { mark, sync, speaker, speaking };')();
+const { mark, sync, speaker, speaking, linked, plain } = new Function(fs.readFileSync(new URL('../helpers/sync.js', import.meta.url), 'utf8') + '; return { mark, sync, speaker, speaking, linked, plain };')();
 
 const page = () => {
   const box = { children: [], insertBefore(e, at) { e.remove(); box.children.splice(box.children.indexOf(at), 0, e); } };
@@ -38,4 +38,13 @@ globalThis.document = { createElement: () => ({ attrs: {}, setAttribute(k, v) { 
 const reply = { on: false, append(b) { this.button = b; }, querySelector() { return this.button; }, classList: { toggle(_, on) { reply.on = on; } } }, taps = [];
 speaker(reply, 'A', (r, text) => taps.push([r, text])); reply.button.onclick({ stopPropagation() {} }); assert.deepEqual(taps, [[reply, 'A']]);
 assert.equal(reply.button.attrs['aria-label'], 'Say this again'); speaking(reply, true); assert.equal(reply.button.attrs['aria-label'], 'Stop'); assert.ok(reply.on); speaking(reply, false); assert.ok(!reply.on);
+// Web addresses become links, and nothing else does. Everything is escaped.
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), html = (s, code) => linked(s, esc, code).replace(/ target="_blank" rel="noopener noreferrer" draggable="false"/g, '');
+const a = (u, words = u) => `<a href="${u}">${words}</a>`, X = 'https://example.com/x';
+for (const [from, to] of [[`See ${X}.`, `See ${a(X)}.`], [`(${X}), ok`, `(${a(X)}), ok`], [`${X}_(y)!`, `${a(X + '_(y)')}!`], [`**${X}**`, `**${a(X)}**`], [`<${X}>`, a(X)], [`"${X}"`, `&quot;${a(X)}&quot;`], [`\`${X}\``, `\`${a(X)}\``],
+  [`[the page](${X}_(y)) now`, `${a(X + '_(y)', 'the page')} now`], [`[a "b" <i>](${X} "title")`, a(X, 'a &quot;b&quot; &lt;i&gt;')], [`[${X}](${X})`, a(X)], [`![shot](${X})`, a(X, 'shot')], [`${X}?a=1&b=2`, a(`${X}?a=1&amp;b=2`)], ['HTTP://EXAMPLE.COM', a('HTTP://EXAMPLE.COM')],
+  ['[no](javascript:alert(1)) ftp://x.y file:///etc data:text/html,x', '[no](javascript:alert(1)) ftp://x.y file:///etc data:text/html,x'], ['https:// and http://', 'https:// and http://'], [`${X}"onclick="alert(1)`, `${a(X)}&quot;onclick=&quot;alert(1)`], [`${X}<script>`, `${a(X)}&lt;script&gt;`], ['\uE0000\uE001', '0'], [`one ${X}/1\ntwo ${X}/2`, `one ${a(X + '/1')}\ntwo ${a(X + '/2')}`]]) assert.equal(html(from), to);
+assert.equal(html(`[a](${X})`, true), `[a](${a(X)})`); const far = X + '/' + 'y'.repeat(90); assert.equal(html(far), `<a href="${far}" class="long">${far}</a>`);
+assert.equal(plain(`# Done\n**Two** \`files\`, see [the page](${X}) and <${X}>, or ${X}.`), `Done\nTwo files, see the page (${X}) and ${X}, or ${X}.`);
+const slow = Date.now(); for (const s of ['['.repeat(20000), 'https://a' + '('.repeat(20000), '[a](https://b' + '(c'.repeat(9000), 'https://a' + ')'.repeat(5000)]) { html(s); plain(s); } assert.ok(Date.now() - slow < 2000, 'quick, whatever it says');
 console.log('ok');

@@ -36,14 +36,57 @@ function sync(box, items, make) {
   return gone.size + before.length + after.length > 0;
 }
 
+// Web addresses become links, only http and https: [words](address), <address>, or one on its own, without the punctuation after it.
+// `draw` turns the rest of the text into safe html; it gets a mark in place of each link. `code`: there [words](…) stays as it is.
+const WEB = /!?\[([^\[\]\n]+)\]\(\s*<?(https?:\/\/(?:[^\s()<>"]|\([^\s()<>"]*\))+)>?(?:\s+"[^"\n]*")?\s*\)|<(https?:\/\/[^\s<>"]+)>|https?:\/\/[^\s<>"`]+/gi, BARE = /https?:\/\/[^\s<>"`]+/gi;
+const bareUrl = (u) => {
+  for (;;) { const c = u.at(-1), open = { ')': '(', ']': '[', '}': '{' }[c]; if (open ? u.split(c).length > u.split(open).length : /[.,;:!?'*…’”»。，）]/.test(c)) u = u.slice(0, -1); else return u; }
+};
+const linked = (text, draw, code) => {
+  const all = [], safe = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const marked = text.replace(/[\uE000-\uE003]/g, '').replace(code ? BARE : WEB, (was, words, to, angle) => {
+    if (code) to = angle = undefined;      // BARE has no groups
+    const url = to ?? angle ?? bareUrl(was); if (!/^https?:\/\/[^\s/?#]/i.test(url)) return was;
+    const n = all.push(url) - 1; return to ? `\uE000${n}\uE002${words}\uE003` : `\uE000${n}\uE001${angle ? '' : was.slice(url.length)}`;
+  });
+  const a = (n, cls = '') => `<a href="${safe(all[n])}"${cls} target="_blank" rel="noopener noreferrer" draggable="false">`;
+  return draw(marked).replace(/\uE000(\d+)\uE001/g, (_, n) => `${a(n, all[n].length > 80 ? ' class="long"' : '')}${safe(all[n])}</a>`).replace(/\uE000(\d+)\uE002/g, (_, n) => a(n)).replace(/\uE003/g, '</a>');
+};
+// A message as you'd paste it somewhere else: no markdown, and every address in full.
+const plain = (text) => text.replace(WEB, (was, words, to, angle) => (to ? (words === to ? to : `${words} (${to})`) : angle ?? was)).replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/^#{1,6} +/gm, '').trim();
+
 // The little speaker at the end of a reply: tap to hear it again, and once more to stop. Only the reply's words go to the voice.
 const speaker = (reply, text, tap) => {
   const b = document.createElement('button'); b.type = 'button'; b.className = 'again'; b.setAttribute('aria-label', 'Say this again');
   b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6v4h2.5L8 13V3L4.5 6z" fill="currentColor"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.3 6.3 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
   b.onclick = (e) => { e.stopPropagation(); tap(reply, text); };
-  reply.append(b); return reply;
+  beside(reply, b); return reply;
+};
+// A small button goes right behind the last word, and stays on its line.
+const beside = (reply, b) => {
+  const was = reply.querySelector?.('.tail'), end = [...reply.children ?? []].find((e) => e.matches?.('.rope')), put = (x) => (end ? end.before(x) : reply.append(x)); if (was) return was.append(b);
+  let n = end ? end.previousSibling : reply.lastChild; while (n?.lastChild) n = n.lastChild;
+  const m = n?.nodeType === 3 && !n.parentElement.closest('a, code, pre') && n.data.match(/(^|\s)(\S{1,24}\s*)$/); if (!m || (m.index === 0 && !m[1] && n !== reply.firstChild && /\w/.test(m[2]))) return put(b);      // not half a word, after bold or so
+  const t = document.createElement('span'); t.className = 'tail'; const last = n.splitText(m.index + m[1].length); last.after(t); t.append(last, b);
 };
 const speaking = (reply, on) => { reply.classList.toggle('saying', on); reply.querySelector('.again')?.setAttribute('aria-label', on ? 'Stop' : 'Say this again'); };
+
+// The lasso you talk with, on both: a dark lasso in a circle that has the colour of what's going on. Never only the colour: there are
+// words next to it, its bars and its size move, and it has a name.
+const STATES = { idle: '#ffc93c', listen: '#ff4d5a', sent: '#3ecf8e', work: '#7aa2ff', talk: '#b18cff' };
+const LASSO = '<svg class="la" viewBox="-1 -2.5 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 42C12 38 8 32 8 25C8 14 18 6 32 6S56 14 56 25S46 44 32 44C22 44 24 58 10 58"/><path class="b" d="M22 22V28"/><path class="b" d="M32 17V33"/><path class="b" d="M42 22V28"/></g></svg>';      // a little down and right: its tail makes it look off centre
+const BUTTON = `.lasso { position: relative; z-index: 0; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #15171e; transition: background .2s, transform .18s cubic-bezier(.2,1.5,.4,1); }
+  ${Object.entries(STATES).map(([k, c]) => `.lasso.${k} { --c: ${c}; }`).join(' ')}
+  .lasso::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: var(--c); opacity: 0; pointer-events: none; } .lasso.listen::before { opacity: .28; animation: breathe 1.2s ease-in-out infinite; }
+  .lasso .la { display: block; overflow: visible; } .lasso .b { transform-box: fill-box; transform-origin: center; }
+  .lasso:is(.listen, .talk) .b { animation: bars .9s ease-in-out infinite; } .lasso.work .b { animation: wait 1.2s ease-in-out infinite; } .lasso .b:nth-of-type(3) { animation-delay: -.6s !important; } .lasso .b:nth-of-type(4) { animation-delay: -.3s !important; }
+  @keyframes breathe { 50% { transform: scale(1.24); opacity: .14; } } @keyframes bars { 0%, 100% { transform: scaleY(.6); } 40% { transform: scaleY(1.5); } 70% { transform: scaleY(.9); } } @keyframes wait { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .lasso, .lasso * , .lasso::before { animation: none !important; transition: none !important; } }`;
+// Puts it in that button, or only changes its state.
+const lasso = (el, state) => {
+  if (!el.querySelector('.la')) { document.head.insertAdjacentHTML('beforeend', `<style>${BUTTON}</style>`); el.insertAdjacentHTML('afterbegin', LASSO); el.classList.add('lasso'); }
+  for (const k in STATES) el.classList.toggle(k, k === state);
+};
 
 // Each message sits in a lasso, like the logo: one rope that goes round the words and trails off below. `size`: 1 is the phone's.
 const rope = (d, size = 1) => {

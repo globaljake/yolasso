@@ -18,9 +18,12 @@ const env = { ...process.env, PATH: [process.env.PATH, path.join(HOME, '.local/b
 for (const k of Object.keys(env)) if (k.startsWith('REX_')) delete env[k];      // inside a Rex terminal these point at that terminal
 
 // Runs a program: its output as bytes. `input` goes to it as if typed.
+// It's stopped when it takes longer than `ms`, and by stopAll (when the program that asked is ending).
+const live = new Set();
+export const stopAll = () => { for (const p of live) p.kill(); };
 const run = (program, args, { input, ms = 10000 } = {}) => new Promise((resolve, reject) => {
-  const p = execFile(program, args, { env, encoding: 'buffer', maxBuffer: 2e7, timeout: ms }, (e, out, err) => (e ? reject(Object.assign(e, { said: String(err).trim().replace(/^Error: /, '') })) : resolve(out)));
-  p.stdin.on('error', () => {}); p.stdin.end(input);
+  const p = execFile(program, args, { env, encoding: 'buffer', maxBuffer: 2e7, timeout: ms }, (e, out, err) => { live.delete(p); if (e) reject(Object.assign(e, { said: String(err).trim().replace(/^Error: /, '') })); else resolve(out); });
+  live.add(p); p.stdin.on('error', () => {}); p.stdin.end(input);
 });
 
 // ---- other computers -------------------------------------------------------------------------------------------
@@ -124,7 +127,7 @@ function hidden(h, session, script, args, ms) {
       try {
         const lines = JSON.parse(await run('rex', ['--autostart=false', '-S', h.label, 'do', '--args', '-', '-e', HIDDEN], { input: JSON.stringify({ script: all, session }), ms: ms || 15000 })).split('\n');
         w.forEach((x, i) => {
-          const out = zlib.gunzipSync(Buffer.from(lines[i] ?? '', 'base64')), at = out.lastIndexOf(88), code = +out.subarray(at + 1);      // 88: the X
+          const out = zlib.gunzipSync(Buffer.from(lines[i] ?? '', 'base64'), { maxOutputLength: 2e7 }), at = out.lastIndexOf(88), code = +out.subarray(at + 1);      // 88: the X
           if (code === 0) x.resolve(out.subarray(0, at)); else x.reject(Object.assign(new Error(`exit ${code}`), { code }));
         });
       } catch (e) { for (const x of w) x.reject(e); }      // those that have their answer already don't mind
@@ -132,6 +135,10 @@ function hidden(h, session, script, args, ms) {
   }
   return new Promise((resolve, reject) => w.push({ script, args, resolve, reject }));
 }
+// For computers.mjs: the other computers, each once, and a script on one of them. A connection that doesn't answer isn't waited
+// for long when there's another way to it.
+export const others = () => hosts(true);
+export const runOn = async (h, script, args, ms) => ((await overSsh(h, h.net)) ? far(h, script, args, { ms }) : hidden(h, undefined, script, args, ms));
 // Runs a small script on the computer that terminal is on: its output, as bytes.
 export async function sh(address, script, ...args) { const h = await hostOf(machineOf(address)); return (await overSsh(h)) ? far(h, script, args) : hidden(h, sessions.get(idOf(address)), script, args); }
 

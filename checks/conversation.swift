@@ -1,5 +1,5 @@
 // Checks the conversation in the Mac app (Talk.swift) with a made-up bar, voice, microphone and agents: no window, no sound.
-//   swiftc -swift-version 5 -parse-as-library checks/conversation.swift Sources/YoLasso/Talk.swift -o .build/check && .build/check
+//   swiftc -swift-version 5 -parse-as-library checks/conversation.swift Sources/YoLasso/Talk.swift -o .build/check-conversation && .build/check-conversation
 import AppKit
 
 struct NSSound { init?(named: String) { nil }; func play() {}; static func beep() {} }
@@ -35,7 +35,7 @@ enum Voice {
   var message: ([String: Any]) -> Void = { _ in }, swipedAway = {}, hasKeyboard = false, menuOpen = false, mouseOver = false, opened = false, up = false, did: [String] = []
   func ui(_ fn: String, _ a: Any? = nil) { let d = a as? [String: Any]; did.append(fn + (d?["of"].map { " \($0)" } ?? "")) }
   var typed = ""; func value(_ got: @escaping (String) -> Void) { got(typed) }
-  func show() { up = true }; func hide() { up = false; opened = false }; func shrink() { opened = false; did.append("shrink") }; func listening(_: Bool) {}; func takeKeyboard() {}; func giveKeyboardBack() {}; func open(_: NSMenu, right _: Double, bottom _: Double) {}
+  var selected = ""; func unselect() { selected = ""; did.append("unselect") }; func show() { up = true }; func hide() { up = false; opened = false }; func shrink() { opened = false; did.append("shrink") }; func listening(_: Bool) {}; func takeKeyboard() {}; func giveKeyboardBack() {}; func open(_: NSMenu, right _: Double, bottom _: Double) {}
 }
 
 @main @MainActor struct Check {
@@ -76,6 +76,11 @@ enum Voice {
     // The speaker on a reply.
     t = start(); answer(t); Run.running("voice")!.end(); t.bar.message(["again": "Hello."]); expect(speech == ["t1", "Hello."], "a reply again"); t.bar.message(["again": ""]); expect(speech == nil && t.bar.did.contains("again"), "and stop")
     t.bar.message(["again": "Hello."]); t.press(); expect(speech == nil, "talking stops it"); t.bar.did = []; t.bar.message(["again": "Hello."]); expect(speech == nil && t.bar.did.contains("again"), "not while you talk, and the speaker doesn't stay lit")
+    // Links and copying.
+    t = start(); var went: [String] = [], copied: [String] = []; t.browse = { went.append($0.absoluteString) }; t.copy = { copied.append($0) }
+    for s in ["https://example.com/a?b=1&c=2", "HTTP://example.com", "file:///etc/passwd", "javascript:alert(1)", "x-apple.systempreferences:", "https://", ""] { t.bar.message(["link": s]) }; expect(went == ["https://example.com/a?b=1&c=2", "HTTP://example.com"], "only web pages open: \(went)")
+    t.bar.message(["copy": "Some words"]); expect(copied == ["Some words"], "⌘C"); copied = []; var m = t.copyMenu("Hi.", ""); let pick = { (i: Int) in _ = m.items[i].target!.perform(m.items[i].action!) }; expect(m.items.map(\.title) == ["Copy"], "the right button on a message"); pick(0); expect(copied == ["Hi."], "copies it")
+    m = t.copyMenu("Hi.", "https://example.com"); expect(m.items.map(\.title) == ["Copy", "Copy Link", "Open Link"], "on a link"); pick(1); pick(2); expect(copied.last == "https://example.com" && went.last == "https://example.com", "that link")
     // News that came together is all read out, one after the other.
     t = start(); answer(t); Run.running("voice")!.end(); Run.running("follow")!.say(chat("a", news: ["One.", "Two."])); expect(speech?.last == "One.", "news"); Run.running("voice")!.end(); wait(1.3); expect(speech?.last == "Two.", "the second news")
     // Talking by a click on the lasso, by the key, and by both.
@@ -93,6 +98,8 @@ enum Voice {
     t.bar.message(["again": "Hello."]); t.bar.message(["close": true]); expect(!t.bar.up && speech == nil && Run.running("bridge.mjs") == nil, "the x closes it, and stops the speech")
     // Left alone it becomes a glance, counted from when the last thing was over.
     let opened = { t = start(); t.openFor = 0.6; answer(t); Run.running("voice")!.end(); t.bar.opened = true; t.bar.message(["opened": true]) }
+    opened(); t.bar.selected = "words"; t.bar.hasKeyboard = true; wait(0.9); expect(t.bar.opened, "not with words selected"); t.bar.message(["escape": true]); t.bar.hasKeyboard = false; expect(t.bar.did.last == "unselect" && t.bar.opened && t.bar.up, "escape first ends that"); wait(0.8); expect(!t.bar.opened, "then it's small again")
+    opened(); t.bar.selected = "words"; wait(1.7); expect(!t.bar.opened, "words left selected after the keyboard went back don't hold it"); t.bar.selected = ""
     opened(); wait(0.4); expect(t.bar.opened, "not too soon"); wait(0.5); expect(!t.bar.opened && t.bar.up && t.bar.did.contains("shrink"), "small again, and still there"); t.bar.message(["rest": true]); wait(0.5); expect(!t.bar.up, "then it goes away as always")
     let holds: [(String, () -> Void, () -> Void)] = [("the mouse", { t.bar.mouseOver = true }, { t.bar.mouseOver = false }), ("the menu", { t.bar.menuOpen = true }, { t.bar.menuOpen = false }), ("typing", { t.bar.hasKeyboard = true }, { t.bar.hasKeyboard = false }),
       ("talking", { t.press() }, { t.bar.message(["escape": true]) }), ("a replay", { t.bar.message(["again": "Hello."]) }, { Run.running("voice")!.end() }), ("the agent working", { t.bar.message(["submit": "go"]) }, { Run.running("bridge.mjs")!.end() })]

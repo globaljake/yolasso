@@ -25,6 +25,10 @@ import CoreImage.CIFilterBuiltins
   private var asked: Date?        // a question to Tailscale is under way
   private var connecting: Date?   // connecting, until then at most: "not there yet" isn't "off"
   private var server: Run?, opening: Run?, awake: Run?, gen = 0
+  // Your other computers' pages, so your phone can go to them: [{name, origin, link}], nil before they're known. They go to the
+  // page server over its input, so the keys in them stay in memory. `wanted`: a phone asked for them.
+  var others: () -> [[String: String]]? = { nil }, wanted: () -> Void = {}
+  private var told = ""
   private let key = Paths.data + "/phone.key"
   private static let tailscale = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
     .first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -44,7 +48,25 @@ import CoreImage.CIFilterBuiltins
   }
   func stop() { gen += 1; server?.stop(); server = nil; opening?.stop(); opening = nil; awake?.stop(); awake = nil }
   // A new key: every phone that has the old link is out.
-  func reset() { stop(); try? FileManager.default.removeItem(atPath: key); state = .working; connecting = Date() + 15; start() }
+  // Then it's checked that the key did change.
+  func reset() { was = (try? String(contentsOfFile: key, encoding: .utf8)) ?? ""; stop(); try? FileManager.default.removeItem(atPath: key); state = .working; connecting = Date() + 15; start() }
+  private var was: String?
+  // This Mac's Tailscale network, like tail1234.ts.net: links to your other computers must be in it.
+  private(set) var net: String?
+  static func net(in status: String) -> String? {
+    let o = (try? JSONSerialization.jsonObject(with: Data(status.utf8))) as? [String: Any]
+    guard let n = ((o?["Self"] as? [String: Any])?["DNSName"] as? String)?.lowercased().split(separator: ".").dropFirst().joined(separator: "."), n.hasSuffix(".ts.net") else { return nil }
+    return n
+  }
+  // At start, so the check on links always has it: asks Tailscale once, quietly, and gives up after 5 s. Changes nothing else.
+  private var learning: Run?
+  func learnNet() {
+    guard net == nil, learning == nil, let ts = Self.tailscale else { return }
+    var out = ""
+    let r = Run(ts, ["status", "--json"], line: { out += $0 }) { [self] _ in learning = nil; if net == nil { net = Self.net(in: out) } }
+    learning = r
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [self] in MainActor.assumeIsolated { if learning === r { r.stop(); learning = nil } } }
+  }
 
   // While plugged in, with the lid open: macOS always sleeps a closed laptop that has no screen attached.
   func keepAwake() {
@@ -54,12 +76,19 @@ import CoreImage.CIFilterBuiltins
 
   private func serve(_ g: Int) {
     guard g == gen else { return }
-    server = Run(Paths.node, [Paths.helper("server.mjs"), String(Self.port), key], ended: { [self] code in
+    told = ""
+    server = Run(Paths.node, [Paths.helper("server.mjs"), String(Self.port), key], input: true, line: { [self] l in if l == "want-computers" { wanted() } }, ended: { [self] code in
       log("phone page stopped (\(code)), starting it again in 5 s")
       DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { self.serve(g) } }
     })
+    tell()
   }
 
+  func tell() {
+    guard let list = others() else { return }      // not known yet: the page server says nothing rather than none
+    let s = Bar.json(["computers": list]); guard s != told, let server else { return }
+    told = s; server.send(s)
+  }
   // ---- Tailscale ----
 
   // Where things stand. Asked for whenever it's on screen, since it changes outside the app.
@@ -71,14 +100,16 @@ import CoreImage.CIFilterBuiltins
     var out = ""
     _ = Run(ts, ["status", "--json"], line: { out += $0 }) { [self] _ in
       asked = nil
-      let up = ((try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any])?["BackendState"] as? String
+      let o = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any], up = o?["BackendState"] as? String
+      if let n = Self.net(in: out) { net = n }
       guard let up else { log("tailscale: no answer: \(out.prefix(120))"); return state = .failed("Tailscale didn't answer. Is it open?") }
       if case .failed = state, up == "Running", !Settings.phone { state = .off }      // it answers again
       guard up == "Running" else { return state = .signedOut }
       guard Settings.phone else { return state = .off }
       web { [self] ours, _ in
         let k = (try? String(contentsOfFile: key, encoding: .utf8)) ?? ""
-        if let ours, !k.isEmpty { state = .on("https://\(ours.host)\(ours.port == 443 ? "" : ":\(ours.port)")/?k=\(k)"); connecting = nil }
+        if ours != nil, !k.isEmpty, let w = was, k == w, connecting.map({ $0 < Date() }) ?? true { was = nil; state = .failed("The link didn’t change. Try Reset again.") }
+        else if let ours, !k.isEmpty, k != was { was = nil; state = .on("https://\(ours.host)\(ours.port == 443 ? "" : ":\(ours.port)")/?k=\(k)"); connecting = nil }
         else if case .approve = state {} else if case .failed = state {} else if let connecting, connecting > Date() { state = .working } else { state = .off }
       }
     }

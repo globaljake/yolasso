@@ -2,18 +2,23 @@ import AppKit
 import WebKit
 
 // The bar moves with the mouse from wherever you press on it, also in another app: here and not in the page, so it's never
-// behind. A press that ends where it began is a click, and goes on to what's there. Neither takes the keyboard.
+// behind. A press that ends where it began is a click, and goes on to what's there. Neither takes the keyboard. Only on an open
+// conversation the page is asked first (`asks`): on its words you select. Meanwhile the bar waits, and then catches up.
 private final class Panel: NSPanel {
   static let still = 3.0      // px: less is a click
   var mouse = { NSEvent.mouseLocation }, grabs: (NSPoint) -> Bool = { _ in false }, dropped: (NSPoint, Bool) -> Void = { _, _ in }
-  var grab: (from: CGPoint, corner: CGPoint, moved: Bool)?, allowed = false      // corner: the window's top left one
+  var grab: (from: CGPoint, corner: CGPoint, moved: Bool, sure: Bool)?, allowed = false      // corner: the window's top left one
+  var asks: (NSPoint) -> Bool = { _ in false }, copy: () -> Bool = { false }
+  // lent: it only has the keyboard for ⌘C. Any other key gives it back; so does another window taking it.
+  var lent: () -> Bool = { false }, giveBack: () -> Void = {}, resigned: () -> Void = {}
+  override func resignKey() { super.resignKey(); resigned() }
   override var canBecomeKey: Bool { allowed }
   override func sendEvent(_ e: NSEvent) {
     switch e.type {
-    case .leftMouseDown: allowed = isKeyWindow; grab = grabs(e.locationInWindow) ? (mouse(), .init(x: frame.minX, y: frame.maxY), false) : nil
+    case .leftMouseDown: allowed = isKeyWindow; grab = grabs(e.locationInWindow) ? (mouse(), .init(x: frame.minX, y: frame.maxY), false, !asks(e.locationInWindow)) : nil
     case .rightMouseDown: allowed = isKeyWindow
     case .leftMouseDragged:
-      guard let g = grab else { break }
+      guard let g = grab, g.sure else { break }
       let m = mouse(), d = CGPoint(x: m.x - g.from.x, y: m.y - g.from.y)
       if hypot(d.x, d.y) > Panel.still { grab?.moved = true }
       return setFrameTopLeftPoint(.init(x: g.corner.x + d.x, y: g.corner.y + d.y))
@@ -24,12 +29,26 @@ private final class Panel: NSPanel {
       let up = g.moved ? NSEvent.mouseEvent(with: .leftMouseUp, location: .init(x: -999, y: -999), modifierFlags: [], timestamp: e.timestamp, windowNumber: windowNumber, context: nil, eventNumber: e.eventNumber, clickCount: 0, pressure: 0) : e
       super.sendEvent(up ?? e); return dropped(e.locationInWindow, g.moved)
     case .scrollWheel where grab != nil: return      // a finger that slips while you drag isn't a swipe
+    case .keyDown where lent() && !(e.modifierFlags.intersection([.command, .shift, .option, .control]) == .command && e.charactersIgnoringModifiers == "c"): return giveBack()
     default: break
     }
     super.sendEvent(e)
   }
+  override func performKeyEquivalent(with e: NSEvent) -> Bool {
+    if e.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, e.charactersIgnoringModifiers == "c", copy() { return true }
+    return super.performKeyEquivalent(with: e)
+  }
 }
-// The lasso and the x, which the page only draws. A view of its own has a tooltip and a name for VoiceOver in any app, and a
+// The cursor, also while you're in another app: macOS normally leaves that to the app you're in, and takes this one's only when asked so.
+private enum Cursor {
+  static let allowed: Void = {
+    typealias Main = @convention(c) () -> Int32; typealias Set = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+    let all = UnsafeMutableRawPointer(bitPattern: -2)      // RTLD_DEFAULT
+    if let m = dlsym(all, "CGSMainConnectionID"), let s = dlsym(all, "CGSSetConnectionProperty") { let me = unsafeBitCast(m, to: Main.self)(); _ = unsafeBitCast(s, to: Set.self)(me, me, "SetsCursorInBackground" as CFString, kCFBooleanTrue) }
+  }()
+  static func set(_ c: NSCursor) { _ = allowed; c.set() }
+}
+// The lasso and the x, both round, which the page only draws. A view of its own has a tooltip and a name for VoiceOver in any app, and a
 // click on it doesn't take the keyboard.
 private final class Spot: NSView {
   var click: () -> Void = {}
@@ -40,7 +59,9 @@ private final class Spot: NSView {
   }
   override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
   override func mouseDown(with _: NSEvent) {}
-  override func mouseUp(with e: NSEvent) { if e.clickCount < 2, bounds.contains(convert(e.locationInWindow, from: nil)) { click() } }      // a double click is one click
+  func has(_ p: NSPoint) -> Bool { let q = convert(p, from: nil); return hypot(q.x - bounds.midX, q.y - bounds.midY) <= bounds.width / 2 }      // p: in the window
+  override func hitTest(_ p: NSPoint) -> NSView? { !isHidden && has(superview?.convert(p, to: nil) ?? p) ? self : nil }
+  override func mouseUp(with e: NSEvent) { if e.clickCount < 2, has(e.locationInWindow) { click() } }      // a double click is one click
   override func accessibilityPerformPress() -> Bool { click(); return true }
 }
 private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true } }
@@ -51,6 +72,17 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
   var message: ([String: Any]) -> Void = { _ in }, swipedAway: () -> Void = {}
   private(set) var visible = false
   var hasKeyboard: Bool { panel.isKeyWindow }
+  // The words you selected in the open conversation. For ⌘C the bar needs the keyboard: it takes it when you've selected them, your app
+  // stays in front, and it gets the keyboard back when you've copied them or nothing is selected any more.
+  private(set) var selected = ""
+  private var borrowed = false
+  lazy var keyboard: (Bool) -> Void = { [weak self] in $0 ? self?.takeKeyboard() : self?.giveKeyboardBack() }
+  private func select(_ s: String) {
+    selected = s
+    if s.isEmpty { if borrowed { borrowed = false; keyboard(false) } } else if !panel.isKeyWindow { borrowed = true; keyboard(true) }
+  }
+  private func copySelected() -> Bool { guard !selected.isEmpty else { return false }; message(["copy": selected]); select(""); ui("forget"); return true }
+  func unselect() { ui("unselect") }
   private let panel: Panel, page: WKWebView
   private var height = 46.0, swipe: Swipe?
 
@@ -73,12 +105,17 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
     panel.level = .popUpMenu
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
     panel.allowsToolTipsWhenApplicationIsInactive = true
-    panel.grabs = { [weak self] p in self.map { $0.swipe == nil && $0.card.contains(p) && ($0.x.isHidden || !$0.x.convert($0.x.bounds, to: nil).contains(p)) } ?? false }
+    panel.grabs = { [weak self] p in self.map { $0.swipe == nil && $0.card.contains(p) && ($0.x.isHidden || !$0.x.has(p)) } ?? false }
+    panel.asks = { [weak self] p in self.map { $0.opened && p.y < $0.card.maxY - 45 } ?? false }
+    panel.copy = { [weak self] in self?.copySelected() ?? false }
+    panel.lent = { [weak self] in self?.borrowed ?? false }
+    panel.giveBack = { [weak self] in self?.select(""); self?.ui("forget") }
+    panel.resigned = { [weak self] in if self?.selected.isEmpty == false { self?.unselect(); self?.borrowed = false; self?.selected = "" } }
     panel.dropped = { [weak self] p, moved in
       guard let self else { return }
       if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) } else { place() }
       // A click on words you can edit: then you want to type.
-      if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - 44, p.x > card.minX + 51, p.x < card.maxX - nameWidth { takeKeyboard() }
+      if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - 44, p.x > card.minX + 45, p.x < card.maxX - nameWidth { takeKeyboard() }
     }
     let first = ["hint": "Hold \(Settings.key.title) to talk"] as [String: Any]
     let html = (try? String(contentsOf: Bundle.main.url(forResource: "bar", withExtension: "html")!, encoding: .utf8)) ?? ""
@@ -89,8 +126,8 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
       let s = Spot(.init(x: x, y: page.isFlipped ? y : page.bounds.height - y - size, width: size, height: size), name, click)
       s.autoresizingMask = page.isFlipped ? .maxYMargin : .minYMargin; page.addSubview(s); return s
     }
-    lasso = spot(36, 30, 32, "Talk") { [weak self] in self?.message(["talk": true]) }
-    x = spot(15, 15, 24, "Close") { [weak self] in self?.message(["close": true]) }; x.isHidden = true
+    lasso = spot(31, 31, 32, "Talk") { [weak self] in self?.message(["talk": true]) }
+    x = spot(14, 14, 24, "Close") { [weak self] in self?.message(["close": true]) }; x.isHidden = true
     place()
   }
 
@@ -101,6 +138,8 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
     if let on = b["editable"] as? Bool { editable = on }
     if b["name"] != nil { nameWidth = num("name") }
     if b["still"] != nil, panel.grab?.moved == false { panel.grab = nil; place() }      // pressed on something that doesn't drag
+    if b["drag"] != nil { panel.grab?.sure = true }
+    if let s = b["selected"] as? String { select(s) }
     if b["opened"] != nil { opened = true; x.isHidden = false }
     switch b["swipe"] as? String {
     case "move": moveSwipe(.init(x: num("x"), y: num("y")))
@@ -148,15 +187,34 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
     moves = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { _ in see() }      // at once when it comes onto the bar, so a quick press isn't lost
   }
   func shrink() { opened = false; x.isHidden = !spots[0]; ui("shrink") }
-  func hide() { panel.orderOut(nil); visible = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") } }
+  func hide() { panel.orderOut(nil); visible = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false }
 
   // ---- where the mouse is, also while you're in another app: only then does the x show, and only on the bar do clicks count ----
 
   private var watch: Timer?, moves: Any?, spots = [false, false, false]
+  // What the mouse would do there: a pointing hand on what you can click, the text cursor on words, and an open hand where you drag the bar.
+  var cursor: (NSCursor) -> Void = { Cursor.set($0) }
+  private var hand: NSCursor?, asked = CGPoint.zero, ticks = 0      // hand: the one it has now, nil beside the bar
+  private func point(_ p: CGPoint, pressed: Bool) {
+    if panel.grab?.moved == true { return cursor(.closedHand) }
+    if pressed { return }
+    let q = panel.convertPoint(fromScreen: p)
+    guard card.contains(q) || (!x.isHidden && x.has(q)) else { if hand != nil { hand = nil; cursor(.arrow) }; return }
+    ticks += 1
+    if lasso.has(q) || (!x.isHidden && x.has(q)) { hand = .pointingHand } else if hand == nil || q != asked || ticks % 8 == 0 {      // now and then also when only what's under it moved
+      asked = q
+      page.evaluateJavaScript("ui.what(\(q.x), \(panel.frame.height - q.y))") { [weak self] w, _ in
+        guard let self, hand != nil, q == asked else { return }; hand = w as? String == "click" ? .pointingHand : w as? String == "words" ? .iBeam : .openHand
+      }
+      hand = hand ?? .openHand
+    }
+    hand.map(cursor)      // each time: the app below sets its own
+  }
   private var card: NSRect { NSRect(origin: .zero, size: panel.frame.size).insetBy(dx: pad, dy: pad) }      // in the window
   func look(_ mouse: CGPoint?, pressed: Bool = false) {
+    if let mouse, swipe == nil { point(mouse, pressed: pressed) } else if mouse == nil, hand != nil { hand = nil; cursor(.arrow) }
     guard !pressed, swipe == nil else { return }      // in the middle of a drag or a swipe, all stays as it is
-    let p = mouse.map(panel.convertPoint(fromScreen:)), on = { (s: Spot) in p.map { s.convert(s.bounds, to: nil).contains($0) } ?? false }
+    let p = mouse.map(panel.convertPoint(fromScreen:)), on = { (s: Spot) in p.map(s.has) ?? false }
     let overX = on(x) && (spots[0] || opened), over = p.map(card.contains) == true || overX, now = [over, on(lasso) && !overX, overX]
     // Clicks beside the bar, in its clear edge, go to what's under it.
     let beside = !over && p.map(NSRect(origin: .zero, size: panel.frame.size).contains) == true; if panel.ignoresMouseEvents != beside { panel.ignoresMouseEvents = beside }

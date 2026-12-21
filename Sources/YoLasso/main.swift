@@ -9,7 +9,7 @@
 //   Setup  the first-launch window (Resources/setup.html)   Model  downloads the speech model
 //   SettingsWindow  everything you can change (Resources/settings.html), with Voices for its voices
 //   Look   the kind of window both of those are: a page (Resources/look.css and look.js)
-//   Phone  the phone page, while it's turned on
+//   Phone  the phone companion app, while it's turned on     Computers  your other computers, and the phone companion app on each
 import AppKit
 
 let app = NSApplication.shared
@@ -20,14 +20,16 @@ app.run()
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
   var talk: Talk!, menu: Menu!, demo: Demo?
-  let phone = Phone(), model = Model()
+  let phone = Phone(), model = Model(), computers = Computers()
   var setup: Setup!, settings: SettingsWindow!
   func applicationDidFinishLaunching(_: Notification) {
     talk = Talk()
-    setup = Setup(talk, model, phone)
+    setup = Setup(talk, model, phone, computers)
     if Settings.ready { Voice.teach() }      // keeps the skill up to date with the app
-    settings = SettingsWindow(talk, phone, setup)
-    menu = Menu(talk, phone, setup, settings); NSApp.mainMenu = menu.keys()
+    settings = SettingsWindow(talk, phone, setup, computers)
+    menu = Menu(talk, phone, setup, settings, computers); NSApp.mainMenu = menu.keys()
+    // Your phone can go from this Mac's page to your other computers': the page server holds their links, from here.
+    phone.others = { [computers] in computers.forPhone }; phone.wanted = { [computers, phone] in computers.fetchLinks { phone.tell() } }; computers.changed = { [phone] in phone.tell() }; computers.net = { [phone] in phone.net }
     if let i = CommandLine.arguments.firstIndex(of: "--demo") { demo = Demo(talk, Array(CommandLine.arguments[(i + 1)...])) }
     else if CommandLine.arguments.contains("--get-model") {   // only the download, then quit
       model.changed = { [model] in print(model.text); if model.state == .ready { exit(0) }; if case .failed = model.state { exit(1) } }
@@ -36,7 +38,7 @@ app.run()
     else if let i = CommandLine.arguments.firstIndex(of: "--setup-demo") { SetupDemo(setup, CommandLine.arguments[i + 1]) }
     else {
       if Settings.ready, model.state == .ready { talk.listenForKeys() } else { setup.open() }
-      if Settings.phone { phone.start() }
+      if Settings.phone { phone.start() } else { phone.learnNet() }      // the check on your other computers' links needs this Mac's network
       if Bundle.main.bundlePath.contains("/Applications/") { Login.first() }
     }
   }

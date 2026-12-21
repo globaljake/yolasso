@@ -6,7 +6,9 @@ import Foundation
   private var buf = Data(), open = 2, stopped = false
   private let line: (String) -> Void, ended: (Int32) -> Void
 
-  init(_ path: String, _ args: [String], errors: Bool = false, line: ((String) -> Void)? = nil, ended: @escaping (Int32) -> Void = { _ in }) {
+  private var input: FileHandle?
+  // input: what's sent with `send` reaches it, and nothing else does (not its arguments, which anyone on this Mac can see).
+  init(_ path: String, _ args: [String], errors: Bool = false, input: Bool = false, line: ((String) -> Void)? = nil, ended: @escaping (Int32) -> Void = { _ in }) {
     self.line = line ?? { _ in }; self.ended = ended
     p.executableURL = URL(fileURLWithPath: path); p.arguments = args
     // Not this app's own environment: inside a Herdr terminal, hc would sign messages as coming from that terminal.
@@ -15,6 +17,7 @@ import Foundation
     p.environment?["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]      // where ssh finds your keys, for other computers in Rex
     p.environment?["YOLASSO_DATA"] = Paths.data      // the voices you picked and added
     p.standardInput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    if input { signal(SIGPIPE, SIG_IGN); let i = Pipe(); p.standardInput = i; self.input = i.fileHandleForWriting }      // one that has stopped can't take the app with it
     let main: @Sendable (@escaping @MainActor () -> Void) -> Void = { f in DispatchQueue.main.async { MainActor.assumeIsolated(f) } }
     if line == nil { p.standardOutput = FileHandle.nullDevice; open = 1 } else {
       let out = Pipe(); p.standardOutput = out; if errors { p.standardError = out }
@@ -30,7 +33,8 @@ import Foundation
       DispatchQueue.main.async { MainActor.assumeIsolated { if !self.stopped { self.ended(-1) } } }
     }
   }
-  func stop() { stopped = true; if p.isRunning { p.terminate() } }
+  func stop() { stopped = true; try? input?.close(); input = nil; if p.isRunning { p.terminate() } }
+  func send(_ s: String) { guard p.isRunning, let input else { return }; do { try input.write(contentsOf: Data((s + "\n").utf8)) } catch { self.input = nil } }
 
   private func take(_ d: Data) {
     buf.append(d)

@@ -32,9 +32,26 @@ import AVFoundation
       if b["talk"] != nil { if talking { release() } else { press(); clicked = talking } }      // the lasso: click to talk, click to send
       if b["rest"] != nil { putAway(typing: b["focused"] as? Bool ?? false) }
       if b["agents"] != nil, let x = b["right"] as? Double, let y = b["bottom"] as? Double { RunLoop.main.perform { MainActor.assumeIsolated { self.agentsMenu().map { self.bar.open($0, right: x, bottom: y) } } } }      // after the page is done with the click; not in the main queue, which would stand still while the menu is open
+      if let s = b["link"] as? String, let url = Talk.web(s) { browse(url) }
+      if let text = b["menu"] as? String, let x = b["x"] as? Double, let y = b["y"] as? Double { let m = copyMenu(text, b["url"] as? String ?? ""); RunLoop.main.perform { MainActor.assumeIsolated { self.bar.open(m, right: x + m.size.width, bottom: y) } } }
+      if let words = b["copy"] as? String { copy(words) }      // ⌘C
       if let text = b["again"] as? String { again(text) }
       if let words = b["submit"] as? String, !words.isEmpty, !talking { send(words) }
     }
+  }
+
+  // Links in a message, and copying one.
+  var browse: (URL) -> Void = { NSWorkspace.shared.open($0) }, copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
+  static func web(_ s: String) -> URL? { URL(string: s).flatMap { ["http", "https"].contains($0.scheme?.lowercased()) && $0.host?.isEmpty == false ? $0 : nil } }
+  private final class Item: NSMenuItem {
+    var run: () -> Void = {}
+    convenience init(_ title: String, _ run: @escaping () -> Void) { self.init(title: title, action: #selector(go), keyEquivalent: ""); target = self; self.run = run }
+    @objc func go() { run() }
+  }
+  func copyMenu(_ text: String, _ link: String) -> NSMenu {
+    let m = NSMenu(); m.addItem(Item("Copy") { [self] in copy(text) })
+    if let url = Talk.web(link) { m.addItem(Item("Copy Link") { [self] in copy(link) }); m.addItem(Item("Open Link") { [self] in browse(url) }) }
+    return m
   }
 
   func listenForKeys() {
@@ -106,7 +123,7 @@ import AVFoundation
     talking = false; finishing = false; keys.escape(on: false); bar.ui("idle", ["stopped": true])
   }
   // Esc closes the bar, but not an open conversation: there it drops what you were saying.
-  private func escape() { if bar.opened { cancel(); bar.giveKeyboardBack() } else { close() } }
+  private func escape() { if !bar.selected.isEmpty { bar.unselect() } else if bar.opened { cancel(); bar.giveKeyboardBack() } else { close() } }
 
   func openToType() { gen += 1; appear(); bar.ui("type"); bar.takeKeyboard() }
 
@@ -273,7 +290,7 @@ import AVFoundation
     keys.escape(on: false); bar.hide(); open = false; away = false
   }
 
-  private var inUse: Bool { bar.menuOpen || bar.mouseOver || talking || bridge != nil || speech != nil || filler != nil || greeting != nil }
+  private var inUse: Bool { bar.menuOpen || (!bar.selected.isEmpty && bar.hasKeyboard) || bar.mouseOver || talking || bridge != nil || speech != nil || filler != nil || greeting != nil }
 
   // An open conversation that nothing has happened with for a while goes back to a glance, which then fades out as always.
   var openFor = 15.0

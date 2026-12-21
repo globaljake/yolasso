@@ -15,7 +15,8 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
   static func main() {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory)
     let bar = Bar(); bar.screens = { [NSRect(x: -40000, y: -40000, width: 80000, height: 80000)] }; let panel = NSApp.windows.first { $0 is NSPanel }!; var got: [String] = []
-    bar.message = { got += $0.keys.filter { !["h", "editable", "right", "bottom", "name", "still", "focused", "rest"].contains($0) } }
+    bar.message = { got += $0.keys.filter { !["h", "editable", "right", "bottom", "name", "still", "focused", "rest", "drag", "selected"].contains($0) } }
+    var cursors: [NSCursor] = [], keys: [Bool] = []; bar.cursor = { cursors.append($0) }; bar.keyboard = { keys.append($0) }      // yours stay as they are
     panel.alphaValue = 0; panel.orderFrontRegardless(); wait(2)
     (panel.contentView as! WKWebView).evaluateJavaScript("requestAnimationFrame = (f) => setTimeout(f, 8); 1")      // WebKit draws no frames for a window nobody can see
     bar.ui("reset"); bar.ui("who", ["name": "calendar"]); bar.ui("idle", ["stopped": true]); wait(0.5)
@@ -36,12 +37,12 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
     bar.ui("listen"); wait(0.3); _ = click(28, 22, 1); expect(!panel.canBecomeKey, "nor does the lasso while you talk"); bar.ui("idle"); wait(0.3)
     let lasso = panel.contentView!.subviews.first { $0.accessibilityLabel() == "Talk" }!; expect(lasso.accessibilityRole() == .button && lasso.toolTip == "Talk", "the lasso is a button with a tooltip"); bar.listening(true); expect(lasso.accessibilityLabel() == "Send", "that says what a click does")
     bar.look(nil); expect(x().isHidden, "gone when the mouse is")
-    // Press and move: from anywhere but the x and a speaker, and then nothing is clicked. Moving a little is still a click.
+    // Press and move: from anywhere but the x, a speaker and the words of an open conversation, and then nothing is clicked. Moving a little is still a click.
     bar.ui("chat", ["of": "t1 a", "items": (1...9).flatMap { [["kind": "you", "text": "Question \($0)"], ["kind": "say", "text": "Answer \($0), long enough to fill a line of the bar and go on to the next one."]] }]); bar.ui("spoken"); wait(1)
     var hand = CGPoint.zero; bar.mouse = { hand }
     let send = { (t: NSEvent.EventType, p: NSPoint) in panel.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
     let drag = { (x: Double, y: Double, by: Double, pause: Double) -> (first: Double, moved: Double, got: [String]) in
-      let from = panel.frame, p = at(x, y); got = []; hand = .zero; send(.leftMouseDown, p); wait(pause)
+      let from = panel.frame, p = at(x, y); got = []; hand = .zero; send(.leftMouseDown, p); wait(max(pause, bar.opened ? 0.15 : 0))      // open, it asks the page first
       hand.x = min(by, 2); send(.leftMouseDragged, p); let first = panel.frame.minX - from.minX
       hand.x = by; hand.y = -by; send(.leftMouseDragged, p); let moved = panel.frame.minX - from.minX; expect(abs((from.maxY - panel.frame.maxY) - moved) < 0.01, "up and down too")
       send(.leftMouseUp, p); wait(0.4); return (first, moved, got)
@@ -49,10 +50,17 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
     let speaker = { (x: Double, y: Double) in      // of the last reply
       var r: [Double] = []; (panel.contentView as! WKWebView).evaluateJavaScript("(() => { const r = [...document.querySelectorAll('.again')].at(-1).getBoundingClientRect(); return [r.x + r.width / 2 - 24, r.y + r.height / 2 - 24] })()") { v, _ in r = v as? [Double] ?? [] }; wait(0.3); return (r[0], r[1])
     }
+    let middle = { (what: String) in
+      var r: [Double] = []; (panel.contentView as! WKWebView).evaluateJavaScript("(() => { const r = [...document.querySelectorAll('\(what)')].at(-1).getBoundingClientRect(); return [r.x + r.width / 2 - 24, r.y + r.height / 2 - 24] })()") { v, _ in r = v as? [Double] ?? [0, 0] }; wait(0.3); return (r[0], r[1])
+    }
+    // The rim of the last reply, beside its words.
+    let bubble = { () -> (Double, Double) in
+      var r: [Double] = []; (panel.contentView as! WKWebView).evaluateJavaScript("(() => { const r = [...document.querySelectorAll('.reply')].at(-1).getBoundingClientRect(); return [r.x + 6 - 24, r.y + r.height / 2 - 24] })()") { v, _ in r = v as? [Double] ?? [0, 0] }; wait(0.3); return (r[0], r[1])
+    }
     for open in [false, true] {
       let how = open ? "open" : "glance"
       if open { hand = .zero; _ = drag(60, 130, 0, 0); expect(bar.opened, "a click on the conversation opens it"); mouse(200, 20); wait(0.5) }
-      for (what, x, y) in [("the top line", 200.0, 20.0), ("the lasso", 28, 22), ("the name", 430, 22), ("a bubble", 60, 130), ("between the bubbles", 30, 60)] {
+      for (what, x, y) in [("the top line", 200.0, 20.0), ("the lasso", 28, 22), ("the name", 430, 22), (open ? "a bubble's edge" : "a bubble", open ? bubble().0 : 60, open ? bubble().1 : 130), ("between the bubbles", 30, 60)] {
         let was = panel.frame, d = drag(x, y, 40, 0); expect(d.first == 2 && d.moved == 40, "\(how): \(what) drags, from the first pixel (\(d))"); expect(d.got == [] && bar.opened == open, "\(how): and isn't clicked: \(what) \(d.got)")
         expect(Settings.pos.map { abs($0.x - (was.minX + 64)) < 0.01 } ?? false, "\(how): it stays where you put it, from \(what)")
       }
@@ -67,6 +75,49 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
     expect(!panel.canBecomeKey && !panel.isKeyWindow, "dragging doesn't take the keyboard")
     // A screen that's gone.
     let was = Settings.pos!; bar.screens = { [NSRect(x: 0, y: 0, width: 1440, height: 900)] }; expect(bar.seen(was) == nil && bar.seen(.init(x: 1400, y: was.y)) == nil && bar.seen(.init(x: -300, y: 200)) != nil, "it's never out of reach"); bar.screens = { [NSRect(x: -40000, y: -40000, width: 80000, height: 80000)] }; expect(bar.seen(was) == was, "and back where you had it")
+    // A link opens, and that's all: the conversation stays closed. Pressing on it and moving is still a drag. The right button is for copying.
+    NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in let m = n.object as? NSMenu; MainActor.assumeIsolated { m?.cancelTrackingWithoutAnimation(); expect(false, "a web page's menu: \(m?.items.map(\.title) ?? [])") } }
+    bar.ui("idle", ["stopped": true])
+    for open in [false, true] {
+      bar.ui("glance"); wait(0.2); var last: [String: Any] = [:]; let was = bar.message; bar.message = { if $0["link"] != nil || $0["menu"] != nil || $0["opened"] != nil { last = $0 }; was($0) }
+      bar.ui("chat", ["of": "t2 a", "items": []]); bar.ui("chat", ["of": "t2 a", "items": [["kind": "you", "text": "See https://example.com/you."], ["kind": "say", "text": "It's **on** [this page](https://example.com/x?a=1&b=2)."]]]); wait(0.6)
+      if open { let (lx, ly) = middle(".reply"); _ = drag(lx - 60, ly, 0, 0); wait(0.5); last = [:] }
+      for (what, to) in [(".you a", "https://example.com/you"), (".reply a", "https://example.com/x?a=1&b=2")] {
+        let (lx, ly) = middle(what), f = panel.frame; last = [:]; expect(drag(lx, ly, 0, 0).got == ["link"] && last["link"] as? String == to && panel.frame == f, "\(open) \(what): a click opens \(last)"); last = [:]
+        if open { continue }; let d = drag(lx, ly, 40, 0); expect(d.moved == 40 && d.got == [] && last.isEmpty, "\(open) \(what): drags \(d)")
+      }
+      let (lx, ly) = middle(".reply a"), right = { (x: Double, y: Double) in last = [:]; for t in [NSEvent.EventType.rightMouseDown, .rightMouseUp] { send(t, at(x, y)) }; wait(0.4) }
+      right(lx, ly); expect(last["menu"] as? String == "It's on this page (https://example.com/x?a=1&b=2)." && last["url"] as? String == "https://example.com/x?a=1&b=2", "\(open): the right button on a link: \(last)")
+      let (bx, by) = middle(".you"); right(bx - 92, by); expect(last["menu"] as? String == "See https://example.com/you." && last["url"] as? String == "", "\(open): and beside one: \(last)"); right(200, 20); expect(last.isEmpty, "\(open): not on the top line")
+      expect(!panel.canBecomeKey && !panel.isKeyWindow, "\(open): none of it takes the keyboard"); bar.message = was
+    }
+    // The words of an open conversation: dragging selects them, ⌘C copies them, and nothing moves or changes meanwhile.
+    let js = { (code: String) -> Any? in var r: Any?, done = false; (panel.contentView as! WKWebView).evaluateJavaScript(code) { v, _ in r = v; done = true }; while !done { wait(0.01) }; return r }
+    let long = [["kind": "you", "text": "Did the tests pass?"], ["kind": "say", "text": "Two failed, **both** in the date parser."]]
+    bar.ui("chat", ["of": "t3 a", "items": long]); wait(0.5); if !bar.opened { _ = drag(60, 100, 0, 0); wait(0.5) }; keys = []
+    var copied: [String] = []; let before = bar.message; bar.message = { if let s = $0["copy"] as? String { copied.append(s) }; before($0) }
+    let words = { (_: Int) -> [Double] in js("(() => { const r = [...document.querySelectorAll('.reply .w')].at(-1).getClientRects()[0]; return [r.left - 24, r.right - 24, r.top + r.height / 2 - 24] })()") as! [Double] }
+    let select = { (from: Double, to: Double, y: Double) in send(.leftMouseDown, at(from, y)); wait(0.15); for i in 1...6 { hand.x = Double(i) * 10; send(.leftMouseDragged, at(from + (to - from) * Double(i) / 6, y)); wait(0.03) }; send(.leftMouseUp, at(to, y)); wait(0.3) }
+    var r = words(0); let home = panel.frame; hand = .zero; select(r[0] + 1, r[1] - 21.5, r[2])
+    expect(panel.frame == home, "selecting doesn't move the bar"); expect(bar.selected == "Two failed, both in the date parser.", "selected: \(bar.selected)"); expect(keys == [true], "only then it takes the keyboard: \(keys)")
+    bar.ui("chat", ["of": "t3 a", "items": long + [["kind": "you", "text": "And now?"], ["kind": "say", "text": "All of them pass."]]]); bar.ui("event", ["ev": "text", "text": "New."]); wait(0.5)
+    expect(js("String(getSelection()).trim() + document.querySelectorAll('.reply').length") as? String == "Two failed, both in the date parser.1", "an update waits")
+    let cmdC = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8)!
+    expect(panel.performKeyEquivalent(with: cmdC) && copied == ["Two failed, both in the date parser."], "⌘C copies the words: \(copied)"); expect(keys == [true, false], "and your app has the keyboard again"); expect(js("String(getSelection()).trim()") as? String != "", "they stay selected")
+    got = []; _ = click(r[0] + 60, r[2], 1); expect(bar.opened && got.isEmpty && bar.selected == "", "a click on words only ends that"); wait(0.5); expect(js("[...document.querySelectorAll('.reply')].at(-1).raw") as? String == "New.", "then it catches up")
+    _ = js("ui.reset(); ui.idle({ stopped: true })"); bar.ui("chat", ["of": "t3 a", "items": long]); wait(0.5); r = words(0); keys = []; select(r[0] + 1, r[0] + 70, r[2]); expect(!bar.selected.isEmpty, "selected again"); _ = click(8, r[2] + 60, 1); wait(0.2); expect(bar.selected == "" && keys == [true, false] && bar.opened, "a click beside them ends it too")
+    select(r[0] + 1, r[0] + 70, r[2]); expect(drag(250, 20, 40, 0).moved == 40 && !bar.selected.isEmpty, "you can move the bar with words selected"); bar.ui("you", ["text": "Go", "of": "t3"]); wait(0.3); expect(bar.selected == "", "sending ends it"); bar.message = before
+    // It only borrows the keyboard for ⌘C: another key gives it back, so does another window taking it. The same words again take it again.
+    _ = js("ui.reset(); ui.idle({ stopped: true })"); bar.ui("chat", ["of": "t3 a", "items": long]); wait(0.5); r = words(0); keys = []; select(r[0] + 1, r[0] + 70, r[2]); let a = bar.selected
+    panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0)!); wait(0.2)
+    expect(!a.isEmpty && keys == [true, false] && bar.selected == "", "another key gives the keyboard back: \(keys)"); keys = []; _ = js("getSelection().removeAllRanges()"); wait(0.1); select(r[0] + 1, r[0] + 70, r[2]); expect(bar.selected == a && keys == [true], "the same words again: \(keys)")
+    panel.resignKey(); wait(0.2); expect(bar.selected == "" && js("String(getSelection())") as? String == "", "another window took the keyboard: nothing selected")
+    bar.ui("event", ["ev": "thinking"]); wait(0.1); expect(js("document.getElementById('t').placeholder") as? String == "Working…", "working"); bar.ui("event", ["ev": "error", "text": "Herdr didn’t answer."]); wait(0.2)
+    expect(js("document.getElementById('t').placeholder") as? String == "Not sent" && (js("document.querySelector('.err')?.innerText") as? String ?? "").hasSuffix("Hold Right Option to try again."), "not sent: \(js("document.querySelector('.err')?.innerText") ?? "")")
+    let link = [["kind": "say", "text": "See [this very page](https://example.com/x) for more."]]; bar.ui("idle", ["stopped": true]); bar.ui("chat", ["of": "t4 a", "items": link]); wait(0.5); r = words(0); let (lx, ly) = middle(".reply a"); got = []; select(lx - 20, lx + 20, ly); expect(got.isEmpty && bar.selected.count > 3 && "this very page".contains(bar.selected), "a drag that starts on a link selects: \(bar.selected) \(got)"); bar.unselect(); wait(0.2)
+    // The cursor says what a press does.
+    bar.ui("idle", ["stopped": true]); bar.ui("chat", ["of": "t3 a", "items": long]); wait(0.5); r = words(0); let cursor = { (x: Double, y: Double) -> NSCursor? in for _ in 0..<2 { mouse(x, y); wait(0.1) }; mouse(x, y); return cursors.last }
+    for (what, x, y, want) in [("the lasso", 23.0, 23.0, NSCursor.pointingHand), ("the name", 430, 22, .pointingHand), ("the x", 2, 2, .pointingHand), ("the top line", 200, 20, .openHand), ("words", r[0] + 40, r[2], .iBeam), ("a bubble's edge", r[0] - 8, r[2], .openHand), ("beside a bubble", 440, r[2], .openHand), ("the app below", -10, 60, .arrow)] { expect(cursor(x, y) == want, "the cursor on \(what)") }
     // Small again: the same place, smoothly, with the newest exchange.
     bar.ui("chat", ["of": "t1 a", "items": (1...9).flatMap { [["kind": "you", "text": "Question \($0)"], ["kind": "say", "text": "Answer \($0)."]] }]); wait(0.5)
     if !bar.opened { _ = drag(60, 100, 0, 0) }; wait(0.5); f = panel.frame; bar.shrink(); var heights: [Double] = [], still = true

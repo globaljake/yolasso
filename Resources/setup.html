@@ -40,6 +40,13 @@
   /* 7: the phone */
   #qr { width: 208px; height: 208px; border-radius: 18px; margin-top: 18px; background: #fff; }
   .steps { width: 100%; margin-top: 24px; } .num { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #2b303d; font: 600 13px ui-rounded, system-ui; } .now .num { background: var(--rope); color: #15171e; } .did .num { background: none; color: var(--ok); font-size: 17px; } .row.todo { opacity: .45; }
+  /* which computers host the phone companion app, and their codes */
+  .rows.pick.host { max-height: 300px; } .rows.pick .row.no { cursor: default; opacity: .5; } .box { width: 22px; height: 22px; flex: none; border-radius: 7px; border: 2px solid rgba(255,255,255,.22); display: grid; place-items: center; color: #15171e; font-size: 14px; font-weight: 800; } .sel .box { background: var(--rope); border-color: var(--rope); }
+  .codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; justify-content: center; max-width: 100%; } .codes button { max-width: 220px; padding: 6px 12px; border-radius: 12px; color: var(--dim); border: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .codes .on { color: var(--rope); border-color: var(--rope); }
+  .row.bad .num { background: none; color: #ff8b94; }
+  .rows.pick.host.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent); mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
+  .cmd { display: flex; align-items: center; gap: 8px; margin-top: 6px; } .cmd code { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; background: #0b0d12; border: 1px solid var(--line); font: 12px/1.4 ui-monospace, Menlo, monospace; color: #d6dae3; white-space: pre; overflow-x: auto; -webkit-user-select: text; cursor: text; }
+  .cmd button { flex: none; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--line); color: var(--dim); font-size: 13px; } .row b { overflow-wrap: anywhere; } div#qr { display: grid; place-items: center; color: #6d7689; background: var(--card); font-size: 13px; }
   /* 6: who to talk to */
   .rows.pick { max-height: 238px; margin-top: 22px; } .pick .row { padding: 11px 20px; } .pick .row:hover { background: rgba(255,255,255,.04); } .pick .sel b { color: var(--rope); }
   .loop { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); } .sel .loop { border: 4px solid var(--rope); }
@@ -84,6 +91,7 @@
         <div class="rows tight"><div class="row"><div><b>Conversation mode</b><small>Talk back and forth: your agents answer in a sentence or two, out loud, and the details stay in their session. Want it quiet, with the full answers? Turn it off any time in Settings or on your phone.</small></div></div></div>`,
       next: 'Continue', hint: '' }),
     phone: (s) => {
+      if (s.hosts) return hostScreen(s);
       const at = s.phone.at, n = { get: 0, signin: 1, off: 2, working: 2, failed: 2, approve: 2, on: 3 }[at];
       const line = (i, name, why, button) => `<div class="row ${i < n ? 'did' : i === n ? 'now' : 'todo'}"><span class="num">${i < n ? '✓' : i + 1}</span><div><b>${name}</b><small>${why}</small></div>${i === n && button ? `<button class="go small" data-act="tailscale">${button}</button>` : ''}</div>`;
       return {
@@ -93,13 +101,38 @@
             ${line(0, 'Get Tailscale', 'Install it on this Mac and on your phone.', 'Get it')}
             ${line(1, 'Sign in', 'Use the same account on both.', 'Open Tailscale')}
             ${line(2, 'Connect', at === 'approve' ? 'Tailscale wants you to allow this once, on its website.' : at === 'failed' ? esc(s.phone.why) : 'Gives this Mac a private address that only your devices can open.', at === 'approve' ? 'Allow it' : at === 'working' ? '' : at === 'failed' ? 'Try again' : 'Connect')}</div>`,
-        next: 'Start talking', hint: at === 'working' ? 'Connecting…' : at === 'on' ? 'Works while this Mac is awake' : '' };
+        next: 'Start talking', hint: at === 'working' ? 'Connecting…' : at === 'on' ? 'Serves while this Mac is awake' : '' };
     },
   };
 
+  // Once this Mac is connected and there are other computers: pick the ones that host it, put it on them, then their codes.
+  const either = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} or ${l.at(-1)}` : l[0]);
+  const hostScreen = (s) => {
+    const name = (id) => esc(s.hosts.find((h) => h.id === id)?.name ?? '');
+    if (s.part === 'pick') {
+      const row = (h) => { const sel = !h.no && s.picked.includes(h.id);
+        return `<div class="row ${sel ? 'sel' : ''} ${h.no ? 'no' : ''}" data-act="${h.no ? '' : 'toggle'}" data-arg="${esc(h.id)}" role="checkbox" aria-checked="${sel}" ${h.no ? 'aria-disabled="true"' : 'tabindex="0"'}><span class="box">${sel ? '✓' : ''}</span><div><b>${esc(h.name)}</b><small>${esc(h.linux && !h.no && !sel ? 'Can serve around the clock' : h.why)}</small></div></div>`; };
+      const n = s.hosts.filter((h) => !h.no && s.picked.includes(h.id)).length;
+      return { html: `<h1>Host your phone companion app</h1><p>Pick the computers that serve the phone companion app. More than one is fine.</p><div class="rows pick host">${s.hosts.map(row).join('')}</div>`,
+        next: 'Start hosting', act: 'host', ready: n > 0, hint: !s.picked.length ? 'Looking for your computers…' : n ? `${n} picked` : 'Pick at least one' };
+    }
+    if (s.part === 'busy') {
+      const mine = s.hosts.filter((h) => s.hosting.includes(h.id)), bad = mine.filter((h) => h.failed).length;
+      return { html: `<h1>${s.busy || !bad ? `Setting up ${mine.length > 1 ? 'your computers' : 'the phone companion app'}…` : bad > 1 ? `${bad} computers need a hand` : 'One computer needs a hand'}</h1><div class="rows steps">${mine.map((h) => `<div class="row ${h.done ? 'did' : h.failed ? 'bad' : 'now'}"><span class="num">${h.done ? '✓' : h.failed ? '!' : '…'}</span><div><b>${esc(h.name)}</b><small>${esc(h.now)}</small>${h.failed && h.run ? `<div class="cmd"><code>${esc(h.run)}</code><button data-act="copyText" data-arg="${esc(h.run)}" aria-label="Copy the command">${ran === h.run ? 'Copied' : 'Copy'}</button></div>` : ''}</div></div>`).join('')}</div>`,
+        next: 'Next', act: 'hosted', ready: !s.busy, hint: s.busy ? 'This takes about a minute' : bad ? 'You can fix it later in Settings → Phone' : '' };
+    }
+    const others = s.up.filter((id) => id !== s.shown), here = s.hosts.find((h) => h.id === s.shown);
+    if (!here) return { html: '<h1>Nothing hosts it yet</h1><p>You can set it up any time in Settings → Phone.</p>', next: 'Start talking' };
+    return { html: `<h1>Scan it with your phone</h1><p>${here.linux ? `This is ${esc(here.name)}’s code. It keeps working while your Mac sleeps.` : 'Use the Camera app.'}${others.length ? ` Switch to ${either(others.map((id) => (id === 'mac' ? 'this Mac' : name(id))))} later, in the phone companion app’s Settings.` : ''}</p>${s.qr ? `<img id="qr" src="${esc(s.qr)}" alt="QR code for ${esc(here.name)}">` : `<div id="qr">${s.lost ? 'Can’t reach it right now' : 'Getting its code…'}</div>`}${s.up.length > 1 ? `<div class="codes">${s.up.map((id) => `<button class="${id === s.shown ? 'on' : ''}" data-act="show" data-arg="${esc(id)}">${name(id)}</button>`).join('')}</div>` : ''}`,
+      next: 'Start talking', hint: 'Your phone needs Tailscale too' };
+  };
+
+  // A list that goes on below shows that it does.
+  const fade = () => { const l = $('.rows.pick.host'); l?.classList.toggle('more', l.scrollHeight - l.scrollTop - l.clientHeight > 4); };
+  document.addEventListener('scroll', fade, true);
   let drawn = '', step = '';
   const set = (s) => {
-    document.body.classList.toggle('still', !!s.still);
+    last = s; document.body.classList.toggle('still', !!s.still);
     const v = screens[s.step](s), i = s.steps.indexOf(s.step);
     $('#top').innerHTML = i < 0 ? '' : s.steps.map((_, n) => `<i class="${n === i ? 'now' : n < i ? 'was' : ''}"></i>`).join('');
     if (v.html !== drawn) {
@@ -110,13 +143,20 @@
       if (step === s.step) { for (const e of $('main').children) e.style.animation = 'none'; document.querySelectorAll('main svg *').forEach((e) => (e.style.animation = 'none')); }   // the entrance plays once per screen
       for (const [q, was, top] of at) if (top && $(q)?.className === was) $(q).scrollTop = top;
     }
+    fade();
     step = s.step;
     $('#key')?.classList.toggle('down', !!s.held); $('#key')?.classList.toggle('wait', !!s.capturing);
     $('#back').style.visibility = i > 0 ? 'visible' : 'hidden';
     $('#hint').textContent = v.hint; $('#next').textContent = v.next; $('#next').disabled = v.ready === false; $('#next').dataset.act = v.act ?? 'next';
   };
-  document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) post(b.dataset.act, b.dataset.arg); });
+  let ran = '', last = null;      // the command just copied, and what was drawn
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'copyText') { const r = (ran = b.dataset.arg); setTimeout(() => { if (ran === r) { ran = ''; if (last) set(last); } }, 1500); if (last) set(last); }
+    post(b.dataset.act, b.dataset.arg);
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('#next').disabled && document.activeElement === document.body) post($('#next').dataset.act); });
+  document.addEventListener('keydown', (e) => { const r = e.target.closest?.('.row[data-act=toggle]'); if (r && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); post('toggle', r.dataset.arg); } }, true);
   post('loaded');
 </script>
 </body></html>

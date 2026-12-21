@@ -1,310 +1,440 @@
 <!doctype html>
-<html><head>
+<html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-title" content="Yo Lasso">
+<meta name="theme-color" content="#0f1116">
 <title>Yo Lasso</title>
 <style>
-  :root { --bg: #0d0f14; --card: #191c24; --line: rgba(255,255,255,.1); --dim: #8a93a6; --c: #ffc93c; --ink: #15171e; }
-  /* one colour per state, the same as the desktop bar */
-  body[data-s=listen] { --c: #ff4d5a; --ink: #fff; } body[data-s=work] { --c: #7aa2ff; } body[data-s=talk] { --c: #b18cff; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: #e8eaf0; font: 17px/1.5 -apple-system, system-ui; overflow: hidden; }
-  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
-         display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+  :root { --bg: #0f1116; --card: #191c24; --line: rgba(255,255,255,.1); --dim: #98a1b3; --yel: #ffc93c; --gray: #8a93a6; --ink: #15171e; --ok: #3ecf8e; --blue: #7aa2ff; }
+  * { box-sizing: border-box; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }      /* no double-tap zoom (#orb has its own) */
+  html, body { margin: 0; height: 100%; background: var(--bg); color: #eef0f5; font: 17px/1.4 -apple-system, system-ui; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; display: flex; flex-direction: column; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; } button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 
-  header { display: flex; justify-content: center; padding: 10px 16px 4px; flex: none; }
-  #who { position: relative; max-width: 84%; min-height: 44px; padding: 5px 34px 5px 20px; border-radius: 24px; background: var(--card); border: 1px solid var(--line); font-size: 15px; line-height: 1.3;
-         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #who b, #who small { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; } #who small { color: var(--dim); font-size: 12px; font-weight: 400; }
-  #who::after { content: '▾'; position: absolute; right: 14px; top: calc(50% - 10px); color: var(--dim); }
+  header { flex: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
+  .ib { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); } .ib svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #back[aria-checked=true] { color: var(--yel); } #back[aria-checked=true] .off, #back[aria-checked=false] .on { display: none; }
+  #who { min-width: 0; min-height: 44px; text-align: center; } #who b { display: block; font: 650 18px/1.2 ui-rounded, system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #who small { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font-size: 13px; white-space: nowrap; } #who small span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); } .dot.done, .dot.idle { background: var(--ok); } .dot.working { background: var(--blue); } .dot.blocked { background: var(--yel); } .dot.error { background: #ff8b94; }
 
-  #mode { flex: none; align-self: center; display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 12px; color: var(--dim); font-size: 14px; }
-  #mode i { width: 36px; height: 22px; padding: 2px; border-radius: 11px; background: #2e3443; transition: background .2s; } #mode i::after { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
-  #mode[aria-checked=true] { color: #e8eaf0; } #mode[aria-checked=true] i { background: #ffc93c; } #mode[aria-checked=true] i::after { transform: translateX(14px); }
-
-  /* Conversation: talk bubbles made of rope, yours on the right, theirs on the left. A new one is thrown: the rope runs round and settles. */
-  body:not(.chat) #feed { display: flex; flex-direction: column; padding: 16px 20px 36px; }
-  body:not(.chat) #feed > :first-child { margin-top: auto; }
-  body:not(.chat) #feed :is(.you, .reply) { position: relative; flex: none; max-width: 84%; padding: 10px 17px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; color: #e8eaf0; }
-  body:not(.chat) #feed .you { align-self: flex-end; margin: 24px 0 0; font-size: 17px; --rope: #ffc93c; }
-  body:not(.chat) #feed .reply { align-self: flex-start; margin: 22px 0 0; font-size: 18px; --rope: #8a93a6; }
+  /* Talk bubbles made of rope, yours on the right, theirs on the left. A new one is thrown: the rope runs round and settles. */
+  #feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 10px calc(20px + env(safe-area-inset-right)) 26px calc(20px + env(safe-area-inset-left)); -webkit-overflow-scrolling: touch; -webkit-mask: linear-gradient(transparent, #000 26px); mask: linear-gradient(transparent, #000 26px); }
+  #feed::-webkit-scrollbar, #panel::-webkit-scrollbar { width: 0; } #feed > :first-child { margin-top: auto !important; }
+  #feed :is(.you, .reply) { position: relative; flex: none; max-width: 82%; margin-top: 22px; padding: 10px 17px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
+  #feed .you { align-self: flex-end; --rope: var(--yel); } #feed .reply { align-self: flex-start; --rope: var(--gray); } #feed .old { opacity: .6; }
   .rope { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--rope); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
   .you .rope { transform: scaleX(-1); }
   .thrown .rope { animation: settle .75s ease-out; } .thrown .rope path { stroke-dasharray: 1; animation: throw .5s ease-out both; }
   @keyframes throw { from { stroke-dashoffset: 1; } }
   @keyframes settle { from { rotate: -4deg; scale: 1.08; } 60% { rotate: 1deg; scale: .985; } }
-  @media (prefers-reduced-motion: reduce) { .thrown, .thrown .rope, .thrown .rope path { animation: none !important; } }
-
-  /* Chat: the full answers, to read. The talk button steps back and typing is always there. */
-  .chat #feed { -webkit-user-select: text; user-select: text; padding: 12px 18px 20px; } .chat .old { opacity: 1; }
-  .chat #feed .reply { font-size: 16px; line-height: 1.5; } .chat #feed .you { align-self: flex-end; max-width: 84%; margin: 18px 0 8px auto; width: fit-content; padding: 9px 15px; border-radius: 18px; background: #2a3142; color: #fff; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .chat #type { display: flex; padding-top: 4px; } .chat #kb { visibility: hidden; } .chat footer { padding: 8px 24px 10px; }
-  .chat #orb { width: 62px; height: 62px; } .chat #orb::after { inset: 6px; } .chat #orb svg { inset: 18px; width: 26px; height: 26px; }
-  .do, .out { margin: 0 0 8px; font: 12.5px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .do { color: #ffc93c; } .out { color: var(--dim); padding-left: 10px; border-left: 2px solid var(--line); }
-  #feed .do, #feed .out { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } #feed .all { display: block; }   /* tap for all of it */
-  .chat #feed .pend { opacity: .55; }
   .reply pre { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; }
-
-  #feed { flex: 1; overflow-y: auto; padding: 16px 24px 28px; -webkit-overflow-scrolling: touch;
-          -webkit-mask: linear-gradient(transparent, #000 20px, #000 calc(100% - 28px), transparent); }
-  #feed > :first-child { margin-top: auto; }
-  .you { color: var(--dim); font-size: 15px; margin: 26px 0 6px; }
-  .reply { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; }
   .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 14px ui-monospace, Menlo; }
-  /* hear it again: small, but easy to hit */
-  .again { position: relative; width: 16px; height: 16px; margin-left: 8px; vertical-align: -2px; color: var(--dim); opacity: .75; } .again::after { content: ''; position: absolute; inset: -14px; }
-  .again svg { display: block; width: 16px; height: 16px; } .saying .again { color: #b18cff; opacity: 1; }
-  .err { color: #ff8b94; font-size: 14px; margin: 6px 0; }
-  .old { opacity: .6; }
-  .reply:not(.old) { font-size: 20px; line-height: 1.42; }
-  .you, .reply, .err { animation: rise .25s ease-out; transition: opacity .3s; }
-  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .err { flex: none; margin: 16px 4px 0; color: #ff8b94; font-size: 14px; } .retry { margin-left: 8px; min-height: 44px; padding: 0 4px; color: var(--yel); font-size: 14px; font-weight: 600; }
+  .quiet { flex: none; margin: auto 0 8px; color: var(--dim); font-size: 14px; text-align: center; overflow-wrap: anywhere; }
+  .stop { margin: auto 0; padding: 0 8px; text-align: center; } .stop b { display: block; font: 650 20px/1.25 ui-rounded, system-ui; margin-bottom: 8px; } .stop p { margin: 0 0 18px; color: var(--dim); font-size: 15px; } .stop a { display: inline-grid; place-items: center; text-decoration: none; }
+  /* hear it again, and copy it: small, but easy to hit */
+  .again { position: relative; width: 16px; height: 16px; margin-left: 8px; vertical-align: -2px; color: var(--dim); opacity: .85; } .again::after { content: ''; position: absolute; inset: -14px; }
+  .again svg { display: block; width: 16px; height: 16px; } .saying .again { color: var(--yel); opacity: 1; }
+  /* any message can be selected and copied, the way it works everywhere on the phone */
+  #feed, #stream { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  .again, .copy { -webkit-user-select: none; user-select: none; }
+  .tail { white-space: nowrap; }
+  .copy { position: relative; width: 16px; height: 16px; margin-left: 14px; vertical-align: -2px; color: var(--dim); opacity: .85; } .copy::after { content: ''; position: absolute; inset: -14px -14px -14px -12px; }
+  .copy svg { display: block; width: 16px; height: 16px; } .copy.ok { color: var(--ok); opacity: 1; }
+  #feed a, #stream a { color: #9db9ff; text-decoration: underline; text-underline-offset: 2px; padding: 9px 2px; margin: 0 -2px; overflow-wrap: anywhere; }
+  a.long { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; vertical-align: bottom; word-break: break-all; }      /* two lines of it; all of it when you open or copy it */
+  #feed a.long, #stream a.long { padding: 0; margin: 0; }
 
-  #said { flex: none; max-height: 30vh; overflow-y: auto; padding: 0 26px; text-align: center; font-size: 21px; line-height: 1.35; color: #fff; }
-  #line { flex: none; min-height: 34px; padding: 4px 26px 0; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dim); font-size: 14px; }
-  #status { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #term { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--card); border: 1px solid var(--line); color: #9db9ff; font-size: 13px; }
+  /* it's working on an answer */
+  .dots { display: flex; gap: 6px; height: 24px; align-items: center; } .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--gray); animation: hop 1.1s ease-in-out infinite; } .dots i:nth-child(2) { animation-delay: .14s; } .dots i:nth-child(3) { animation-delay: .28s; }
+  @keyframes hop { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-6px); opacity: 1; } }
+  /* your words while you say them: the rope sways. Tap them to fix them: the rope is dashed. */
+  #feed .mine { -webkit-user-select: none; user-select: none; cursor: text; min-width: 64px; } .live .mine { animation: sway 1.5s ease-in-out infinite; transform-origin: 85% 100%; }
+  @keyframes sway { 0%, 100% { rotate: -.8deg; } 50% { rotate: .9deg; scale: 1.015; } }
+  .wave { display: inline-flex; gap: 3px; align-items: center; height: 18px; vertical-align: -3px; } .mine span:not(:empty) + .wave { margin-left: 8px; } body:not(.live) .wave { display: none; }
+  .wave i { width: 3.5px; height: 100%; border-radius: 2px; background: var(--yel); animation: wave .8s ease-in-out infinite; } .wave i:nth-child(2) { animation-delay: -.5s; } .wave i:nth-child(3) { animation-delay: -.25s; } .wave i:nth-child(4) { animation-delay: -.65s; }
+  @keyframes wave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+  .mine [contenteditable] { display: block; min-height: 1.38em; outline: 0; -webkit-user-select: text; user-select: text; caret-color: var(--yel); } #feed .edit .rope path { stroke-dasharray: .018 .014; }
 
-  footer { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 16px 24px 20px; }
-  footer > .side { justify-self: start; } footer > :last-child { justify-self: end; }
-  .side { min-width: 64px; height: 44px; padding: 0 14px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); color: var(--dim); font-size: 14px; }
-  #end { visibility: hidden; } body:not([data-s=idle]) #end { visibility: visible; }
-  #orb { position: relative; width: 116px; height: 116px; border-radius: 50%; touch-action: none; --lvl: 0; }
-  #orb::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--c); opacity: .22; transition: transform .09s linear;
-                 transform: scale(calc(1 + var(--lvl) * .22)); }
-  #orb::after { content: ''; position: absolute; inset: 14px; border-radius: 50%; background: var(--c); transition: transform .12s; }
-  #orb.down::after { transform: scale(.92); }
-  #orb svg { position: absolute; inset: 33px; width: 50px; height: 50px; z-index: 1; color: var(--ink); }
-  #orb .b { transform-box: fill-box; transform-origin: center; }
-  body[data-s=listen] #orb .b { animation: bars .9s ease-in-out infinite; }
-  body[data-s=listen] #orb .b:nth-of-type(3) { animation-delay: -.6s; } body[data-s=listen] #orb .b:nth-of-type(4) { animation-delay: -.3s; }
-  @keyframes bars { 0%, 100% { transform: scaleY(.6); } 40% { transform: scaleY(1.5); } 70% { transform: scaleY(.9); } }
-  body[data-s=talk] #orb .b { transform: scaleY(calc(.6 + var(--lvl) * 1.1)); }   /* the bars follow the voice */
-  body[data-s=listen] #orb::before { animation: breathe 1.3s ease-in-out infinite; }
-  body[data-s=work] #orb::before { animation: breathe 2s ease-in-out infinite; }
-  @keyframes breathe { 50% { transform: scale(1.14); opacity: .1; } }
+  #line { flex: none; min-height: 22px; padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)); text-align: center; font-size: 13px; line-height: 18px; color: var(--dim); } #hint { position: relative; cursor: default; } #hint:not(:disabled) { cursor: pointer; } #hint:not(:disabled)::after { content: ''; position: absolute; inset: -12px -24px; }
+  #hint:disabled { color: inherit; } #hint b { color: var(--yel); font-weight: 500; } #hint.bad { color: #ff8b94; }
+  footer { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 6px calc(16px + env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); } .keys footer { padding-bottom: 8px; }
+  form { display: contents; }
+  #t { flex: 1; min-width: 0; height: 48px; max-height: 130px; margin: 0 0 6px; resize: none; border-radius: 24px; border: 1px solid var(--line); background: var(--card); color: #fff; font: 17px/24px -apple-system, system-ui; padding: 11px 18px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  #t:focus { border-color: rgba(255,255,255,.26); } #t::placeholder { color: var(--dim); }      /* 6.5:1 on the box */
+  #drop { display: none; flex: 1; height: 48px; margin-bottom: 6px; border-radius: 24px; border: 1px solid var(--line); color: var(--dim); } .taken #t { display: none; } .taken #drop { display: block; }
+  #orb { flex: none; width: 60px; height: 60px; touch-action: none; }      /* its look: sync.js */
+  #orb svg { width: 34px; height: 34px; } #orb .ar, .arrow #orb .la { display: none; } .arrow #orb .ar { display: block; }
+  .live #orb { transform: scale(1.12); }
+  .offline #orb.lasso { --c: #343a49; color: #98a1b3; }      /* no connection: grey */
 
-  #type { display: none; gap: 8px; padding: 10px 14px 0; flex: none; }
-  body.typing #type { display: flex; }
-  #t { flex: 1; min-width: 0; height: 46px; background: var(--card); color: #fff; border: 1px solid var(--line); border-radius: 23px; padding: 11px 18px; resize: none; max-height: 34vh;
-       font: 16px/22px -apple-system, system-ui; outline: 0; -webkit-user-select: text; user-select: text; }
-  #type { align-items: flex-end; } #go { flex: none; width: 46px; height: 46px; border-radius: 50%; background: #7aa2ff; color: #0b1020; font-size: 20px; font-weight: 700; }
+  #sheet { position: fixed; inset: 0; z-index: 2; background: rgba(0,0,0,.55); opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; display: flex; align-items: flex-end; } #sheet.on { opacity: 1; visibility: visible; }
+  #panel { width: 100%; max-height: 82%; overflow-y: auto; background: #14171e; border-radius: 28px 28px 0 0; padding: 24px calc(18px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); outline: 0; transform: translateY(40px); transition: transform .28s cubic-bezier(.2,.9,.3,1); } #sheet.on #panel { transform: none; }
+  h1 { font: 650 24px/1.15 ui-rounded, system-ui; margin: 0 4px 14px; } h1 button { margin-right: 10px; padding: 6px 10px 6px 0; color: var(--dim); font-weight: 500; } h2 { font: 600 14px ui-rounded, system-ui; color: var(--dim); margin: 20px 6px 8px; }
+  .rows { border: 1px solid var(--line); border-radius: 18px; background: var(--card); overflow: hidden; } .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 11px 16px; text-align: left; } .row + .row { border-top: 1px solid var(--line); } .row:focus-visible { outline-offset: -3px; }
+  .row > div { flex: 1; min-width: 0; } .row b { display: block; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; } .row small { display: block; color: var(--dim); font-size: 13.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row small.w { white-space: normal; }
+  .row em { flex: none; max-width: 45%; font-style: normal; color: var(--dim); font-size: 13px; } .row.sel b { color: var(--yel); } .none { margin: 0 6px; color: var(--dim); font-size: 15px; }
+  .sw { flex: none; width: 48px; height: 29px; border-radius: 15px; background: #343a49; position: relative; transition: background .2s; } .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 23px; height: 23px; border-radius: 50%; background: #fff; transition: transform .2s; } [aria-checked=true] .sw { background: var(--yel); } [aria-checked=true] .sw::after { transform: translateX(19px); background: var(--ink); }
+  .side { min-width: 64px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); color: #eef0f5; font-size: 15px; }
+  .pick { position: sticky; bottom: -1px; display: flex; gap: 10px; padding-top: 14px; background: #14171e; } .pick .side { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  #sheet { position: fixed; inset: 0; z-index: 2; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .2s; display: flex; align-items: flex-end; }
-  #sheet.on { opacity: 1; pointer-events: auto; }
-  #panel { width: 100%; max-height: 78vh; overflow-y: auto; background: var(--card); border-radius: 24px 24px 0 0; padding: 10px 20px calc(20px + env(safe-area-inset-bottom));
-           transform: translateY(30px); transition: transform .25s cubic-bezier(.2,.9,.3,1); }
-  #sheet.on #panel { transform: none; }
-  #peek { position: fixed; inset: 0; z-index: 3; background: var(--bg); display: flex; flex-direction: column; opacity: 0; pointer-events: none; transform: translateY(24px); transition: opacity .2s, transform .25s cubic-bezier(.2,.9,.3,1); }
-  #peek.on { opacity: 1; pointer-events: auto; transform: none; }
-  #peekhead { display: flex; align-items: center; gap: 10px; flex: none; padding: calc(10px + env(safe-area-inset-top)) 20px 6px; }
-  #peekwho { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #peekhead small { flex: 1; color: var(--dim); font-size: 13px; }
-  .running { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 10px 20px; } .running:empty { display: none; } body:not(.chat) #live { display: none; }
-  .running button { flex: none; max-width: 260px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .running small { color: #7aa2ff; margin-right: 7px; font-size: 12px; } .running .fin { color: var(--dim); } .running .fin small { color: #5fd39b; }
-  #stream.term { padding: 10px 12px; overflow-x: auto; } #stream pre { margin: 0; font-family: ui-monospace, Menlo, monospace; line-height: 1.25; white-space: pre; color: #d6dae3; }
-  #stream { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 20px calc(24px + env(safe-area-inset-bottom)); }
-  #stream > div { margin: 0 0 10px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
-  #stream .you { color: #9db9ff; margin-top: 20px; } #stream .do, #stream .out { font: 12.5px/1.45 ui-monospace, Menlo, monospace; }
-  * { touch-action: manipulation; }   /* no double-tap zoom (#orb has its own) */
-  .mac { font-size: 17px; font-weight: 650; margin: 20px 0 0; } .mac:first-child { margin-top: 10px; }
-  .grp { color: var(--dim); font-size: 13px; margin: 12px 0 2px; }
-  .row { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px; text-align: left; border-bottom: 1px solid var(--line); }
-  .pick { display: flex; gap: 10px; margin: 16px 0 6px; } .pick button { flex: 1; min-width: 0; color: #e8eaf0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row small { color: var(--dim); font-size: 13px; } .row.sel { color: #9db9ff; font-weight: 600; }
-  .agent { display: block; padding: 11px 0; } .agent > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .agent small { flex: none; font-weight: 400; } .agent small.working { color: #7aa2ff; } .agent small.blocked { color: #ffc93c; font-weight: 600; } .agent small.done { color: #5fd39b; }
-  .agent p { margin: 3px 0 0; color: var(--dim); font-size: 14px; line-height: 1.35; font-weight: 400; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  #peek { position: fixed; inset: 0; z-index: 3; background: var(--bg); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transform: translateY(24px); transition: opacity .2s, visibility .2s, transform .25s cubic-bezier(.2,.9,.3,1); } #peek.on { opacity: 1; visibility: visible; transform: none; }
+  .from { margin: 0 4px 14px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; } h1 + .from { margin-top: -10px; } button.from { display: block; min-height: 44px; padding: 0; text-align: left; } .rows + .from { margin: 16px 0 0; text-align: center; }
+  #peekhead { display: flex; align-items: center; gap: 10px; flex: none; padding: calc(10px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 6px calc(20px + env(safe-area-inset-left)); } #peekwho { min-width: 0; font: 650 18px/1.2 ui-rounded, system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #peekhead small { flex: 1; color: var(--dim); font-size: 13px; }
+  #stream { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px calc(20px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
+  #stream.term { padding: 10px 12px; overflow-x: auto; } #stream pre { margin: 0; font-family: ui-monospace, Menlo, monospace; line-height: 1.25; white-space: pre; color: #d6dae3; } #stream .reply pre, #stream .say pre { overflow-x: auto; }
+  #stream > div { margin: 0 0 10px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; } #stream .you { color: #9db9ff; margin-top: 20px; } #stream .do, #stream .out { font: 12.5px/1.45 ui-monospace, Menlo, monospace; } #stream .do { color: var(--yel); } #stream .out { color: var(--dim); padding-left: 10px; border-left: 2px solid var(--line); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body data-s="idle">
-<header><button id="who">…</button></header>
-<button id="mode" role="switch" aria-checked="true">Conversation mode<i></i></button>
-<div id="live" class="running"></div>
-<div id="feed"></div>
-<div id="said"></div>
-<div id="line"><span id="status"></span><button id="term">Terminal</button></div>
-<form id="type"><textarea id="t" rows="1" placeholder="Type a message" enterkeyhint="send" autocomplete="off"></textarea><button id="go" aria-label="Send">↑</button></form>
+<header>
+  <button class="ib" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="7.5" r="2.4"/><path d="M10.8 7.5H20M4 7.5h1.6M13.2 16.5H4M20 16.5h-1.6"/><circle cx="16" cy="16.5" r="2.4"/></svg></button>
+  <button id="who" aria-label="Switch agent">…</button>
+  <button class="ib" id="back" role="switch" aria-checked="true" aria-label="Talk back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+</header>
+<div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
+<div id="line" role="status"><button id="hint" disabled></button></div>
 <footer>
-  <button id="kb" class="side">Type</button>
-  <button id="orb" aria-label="Talk"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 42C12 38 8 32 8 25C8 14 18 6 32 6S56 14 56 25S46 44 32 44C22 44 24 58 10 58"/><path class="b" d="M22 22V28"/><path class="b" d="M32 17V33"/><path class="b" d="M42 22V28"/></g></svg></button>
-  <button id="end" class="side">Stop</button>
+  <form id="type"><textarea id="t" rows="1" enterkeyhint="send" autocomplete="off"></textarea></form>
+  <button id="drop">Never mind</button>
+  <button id="orb" aria-label="Talk"><svg class="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
 </footer>
-<div id="sheet"><div id="panel"></div></div>
-<div id="peek"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="stream"></div></div>
+<div id="sheet"><div id="panel" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="peek" role="dialog" aria-modal="true" aria-labelledby="peekwho"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="stream"></div></div>
 <script>
 __SYNC__
   const $ = (id) => document.getElementById(id);
-  const KEY = new URLSearchParams(location.search).get('k');
-  const api = (p) => `${p}${p.includes('?') ? '&' : '?'}k=${encodeURIComponent(KEY)}`;
+  // The key: from the link this page was opened with, kept for this address only, and out of the address at once. It goes in a
+  // header, never in an address. No other computer's page ever has it.
+  const KEY = (() => {
+    const u = new URL(location.href), k = u.searchParams.get('k'); if (!k) return localStorage.getItem('key') || '';
+    localStorage.setItem('key', k); u.searchParams.delete('k'); history.replaceState(null, '', u.pathname + u.search + u.hash); return k;
+  })();
+  const api = (p) => p, call = (p, o = {}) => fetch(p, { ...o, headers: { ...o.headers, 'x-yolasso-key': KEY } });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const inline = (s) => esc(s).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1').replace(/^#{1,6} +(.+)$/gm, '<b>$1</b>').replace(/^( *)[-*] +/gm, '$1• ');
+  const inline = (s) => linked(s, (s) => esc(s).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,6} +(.+)$/gm, '<b>$1</b>').replace(/^( *)[-*] +/gm, '$1• '));
   const md = (s) => blocks(s).replace(/\n*(<pre>[\s\S]*?<\/pre>)\n*/g, '$1');      // code and tables bring their own space
-  const blocks = (s) => s.split(/^(```[^\n]*\n[\s\S]*?(?:\n```|$(?![\s\S])))/m).map((p) => (p.startsWith('```') ? `<pre>${esc(p.replace(/^```[^\n]*\n/, '').replace(/\n```$/, ''))}</pre>` : /^ *\|.*\|/m.test(p) ? p.split(/((?:^ *\|.*\| *\n?)+)/m).map((x) => (/^ *\|/.test(x) ? `<pre>${esc(x.trimEnd())}</pre>` : inline(x))).join('') : inline(p))).join('');
-  // Home-screen icon. Added here because the address needs the key.
-  for (const rel of ['apple-touch-icon', 'icon']) document.head.append(Object.assign(document.createElement('link'), { rel, href: api('/icon.png') }));
-  const HINT = 'Tap to talk, or hold';
-
-  // ---- What is on screen ------------------------------------------------------------------------------------
-  const status = (s) => { $('status').textContent = s; };
-  let lock = null;   // keeps the screen on until it's idle again
-  const awake = async (on) => { try { if (on) lock ??= await navigator.wakeLock?.request('screen') ?? null; else { const l = lock; lock = null; await l?.release(); } } catch {} };
-  const state = (s, txt) => { document.body.dataset.s = s; awake(s !== 'idle'); if (txt !== undefined) status(txt); };
-  addEventListener('resize', () => { if (speakOn) $('feed').querySelectorAll(':scope > .you, :scope > .reply').forEach((d) => rope(d)); });
-  const add = (cls, html, still) => {
-    if (cls === 'you') $('feed').querySelectorAll(':scope > *').forEach((e) => e.classList.add('old'));
-    const d = document.createElement('div'); d.className = cls; d.innerHTML = html;
-    $('feed').appendChild(d); if (speakOn && /^(you|reply)/.test(cls)) { rope(d); if (!still) d.classList.add('thrown'); }
-    if (speakOn || cls !== 'reply' && !['you', 'do', 'out'].includes(cls)) $('feed').scrollTo({ top: 1e9, behavior: 'smooth' }); return d;      // the live chat scrolls itself
-  };
-  const said = (s) => { $('said').textContent = s; $('said').scrollTop = 1e9; };
-
-  // ---- Who you're talking to (and the one setting) ------------------------------------------------------------
+  const blocks = (s) => s.split(/^(```[^\n]*\n[\s\S]*?(?:\n```|$(?![\s\S])))/m).map((p) => (p.startsWith('```') ? `<pre>${linked(p.replace(/^```[^\n]*\n/, '').replace(/\n```$/, ''), esc, true)}</pre>` : /^ *\|.*\|/m.test(p) ? p.split(/((?:^ *\|.*\| *\n?)+)/m).map((x) => (/^ *\|/.test(x) ? `<pre>${linked(x.trimEnd(), esc)}</pre>` : inline(x))).join('') : inline(p))).join('');
+  // Home-screen icon.
+  for (const rel of ['apple-touch-icon', 'icon']) document.head.append(Object.assign(document.createElement('link'), { rel, href: '/icon.png' }));
   const store = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  // Your computers, to go from one's page to another's, by name and address only. Your Mac's page server knows them (/computers).
+  // This phone keeps them, for this address, and takes them along in the address's #part, which is never sent to a server: the
+  // next page takes it out of the address at once. An address counts only when it's https, in this page's own Tailscale network.
+  // `from`: the page you came from, for the way back.
+  const HERE = location.origin, NET = /^[a-z0-9-]+\.([a-z0-9-]+\.ts\.net)$/i.exec(location.hostname)?.[1].toLowerCase();
+  const ours = (o) => { if (!NET || typeof o !== 'string' || !/^https:\/\/[a-z0-9-]+\.[a-z0-9.-]+(:\d{1,5})?$/i.test(o)) return false; const h = new URL(o).hostname.toLowerCase(); return h.endsWith('.' + NET) && h.split('.').length === NET.split('.').length + 1; };
+  const tidy = (l) => (Array.isArray(l) ? l : []).filter((c) => typeof c?.name === 'string' && c.name.length <= 80 && ours(c.origin)).slice(0, 20).map(({ name, origin, key }) => ({ name, origin, ...(/^[0-9a-f]{8}$/.test(key ?? '') && { key }) }));
+  // Pure: a list from somewhere else joined with the one this phone has. The new one's names and order win; none is lost.
+  const merge = (now, had) => [...now, ...had.filter((c) => !now.some((x) => x.origin === c.origin))].slice(0, 20);
+  let computers = tidy(stored('computers')), cameFrom = sessionStorage.getItem('from') ?? '';
+  { const h = location.hash.slice(1); if (h) history.replaceState(null, '', location.pathname + location.search); let o = null; try { o = h.length < 8000 ? JSON.parse(decodeURIComponent(h)) : null; } catch {}
+    if (o && ours(o.from)) sessionStorage.setItem('from', (cameFrom = o.from)); const l = tidy(o?.list); if (KEY && l.length) store('computers', (computers = merge(l, computers)));
+    if (!KEY && l.length) sessionStorage.setItem('names', JSON.stringify(l)); }      // without a key it's only for the way back's name
+  // This phone, for the computer: the device you used last is the one that speaks up later.
+  const ME = localStorage.getItem('me') ?? String(Math.random()).slice(2); localStorage.setItem('me', ME);
+  // back: replies are read out loud. Off, they're the same short ones, only quiet. (Kept as `speak`, which used to be conversation mode.)
+  // fillOn: say "still working on it" during long waits.
+  let back = localStorage.getItem('speak') !== '0', fillOn = localStorage.getItem('fill') === '1';
+
+  // ---- What is on screen ------------------------------------------------------------------------------------
+  // Everything follows from a few things: `mode` (what your words are doing), `busy` (your message being answered), and `waiting`
+  // (replies still to be read out).
+  // mode: '' | 'hold' and 'listen' (you're talking) | 'end' (the last words are coming in, then it's sent) | 'edit' (you fix them)
+  let mode = '', live = null, busy = null, waiting = 0, deaf = '', trouble = '', noted = '', noteTimer = 0;      // live: your words in their bubble; trouble: no connection
+  let lock = null;   // keeps the screen on until it's idle again
+  const awake = async (on) => { try { if (on) lock ??= await navigator.wakeLock?.request('screen') ?? null; else { const l = lock; lock = null; await l?.release(); } } catch {} };
+  const helpers = () => running.filter((x) => !x.done);
+  function paint() {
+    const body = document.body, talking = mode === 'hold' || mode === 'listen', typed = !!$('t').value.trim(), n = helpers().length, was = body.dataset.s;
+    body.dataset.s = mode ? 'listen' : waiting ? 'talk' : busy ? 'work' : 'idle'; if (was !== body.dataset.s) awake(body.dataset.s !== 'idle');
+    body.classList.toggle('live', talking); body.classList.toggle('taken', !!mode); body.classList.toggle('offline', reach === false); body.classList.toggle('arrow', mode === 'edit' || (!mode && typed));
+    // Red as long as you talk, whatever else is going on. The arrow, for words you typed or fix, is always on yellow.
+    lasso($('orb'), talking ? 'listen' : mode === 'edit' || (!mode && typed) ? 'idle' : mode || (busy && !busy.out) ? 'sent' : waiting ? 'talk' : busy ? 'work' : 'idle'); $('orb').setAttribute('aria-label', mode || typed ? 'Send' : 'Talk');
+    const [text, act] = mode ? [{ hold: deaf || 'Let go to send', listen: deaf || 'Tap again to send, or tap your words to fix them', end: 'Sending…', edit: noted || 'Fix your words, then send' }[mode]] : noted ? [noted] : trouble ? [trouble]
+      : waiting ? ['Reading out loud. Tap to stop', 'stop'] : skipped ? ['A reply couldn’t play. Tap to hear it', 'replay'] : n ? [`${n} helper${n > 1 ? 's' : ''} still working ›`, 'helpers'] : [$('feed').children.length < 5 && !typed ? 'Tap to talk, or hold' : ''];
+    if ($('hint').textContent !== text) $('hint').textContent = text; $('hint').dataset.act = act ?? ''; $('hint').disabled = !act; $('hint').hidden = !text;
+    $('hint').classList.toggle('bad', !!trouble && text === trouble);      // the connection's trouble, in red
+  }
+  // A few words under the conversation, for a while.
+  const note = (s, ms = 7000) => { noted = s; clearTimeout(noteTimer); if (s) noteTimer = setTimeout(() => note(''), ms); paint(); };
+  $('hint').onclick = () => { const a = $('hint').dataset.act; if (a === 'stop') { hush(); paint(); } else if (a === 'replay') replay(); else if (a === 'helpers') openSheet('settings'); };
+
+  const bottom = (how = 'instant') => $('feed').scrollTo({ top: 1e9, behavior: how });
+  // The rope goes round again when the words get more room, or less. Not when it's only being thrown.
+  const round = new ResizeObserver((all) => { for (const { target: d } of all) { const z = `${d.offsetWidth} ${d.offsetHeight}`; if (d.isConnected && d.offsetWidth && d.z !== z) { d.z = z; d.classList.remove('thrown'); rope(d); } } });
+  const add = (cls, html, still) => {
+    const d = document.createElement('div'); d.className = cls; d.innerHTML = html; $('feed').insertBefore(d, live);
+    if (/^(you|reply|reply left)$/.test(cls)) { d.setAttribute('role', 'article'); d.setAttribute('aria-label', cls === 'you' ? 'You' : dest?.name ?? 'Agent'); }      // who said it, for VoiceOver
+    if (/^(you|reply)/.test(cls)) { rope(d); d.z = `${d.offsetWidth} ${d.offsetHeight}`; if (!still) d.classList.add('thrown'); round.observe(d); }
+    dim(); bottom(still ? 'instant' : 'smooth'); return d;
+  };
+  const dim = () => { const all = $('feed').querySelectorAll(':scope > .you, :scope > .reply'); all.forEach((e, i) => e.classList.toggle('old', i < all.length - 3)); };
+  // Three dots while it works on an answer.
+  let dots = null;
+  const wait = (on) => { if (on && !dots) dots = add('reply wait', '<span class="dots" role="img" aria-label="Working on it"><i></i><i></i><i></i></span>'); else if (!on) { dots?.remove(); dots = null; } };
+  // The keyboard takes its part of the screen: the page gets what's left, so the top stays in sight.
+  const fit = () => { const v = window.visualViewport; if (!v || v.scale > 1.01) return; const keys = innerHeight - v.height > 120, low = $('feed').scrollHeight - $('feed').scrollTop - $('feed').clientHeight < 60; document.body.classList.toggle('keys', keys); document.body.style.height = keys ? `${v.height}px` : ''; if (keys) scrollTo(0, 0); if (low && !selecting()) bottom(); };
+  window.visualViewport?.addEventListener('resize', fit);
+  // While you have words of a message selected, or say or fix yours, the conversation stands still. Then it catches up.
+  let later = [];
+  const inText = (n) => $('feed').contains(n) || $('stream').contains(n);
+  const selecting = () => { const s = getSelection(); return !s.isCollapsed && (inText(s.anchorNode) || inText(s.focusNode)); };
+  const catchUp = () => { later.splice(0).forEach((f) => f()); if (noted === 'New reply') note(''); }, still = () => selecting() || !!live, calm = (f) => { if (still()) later.push(f); else f(); };
+  const unselect = () => { if (selecting()) getSelection().removeAllRanges(); catchUp(); };
+  document.addEventListener('selectionchange', () => { if (later.length && !still()) catchUp(); });
+  document.addEventListener('click', (e) => { if (!inText(e.target) && selecting()) unselect(); });
+  // Only the words: no colours of ours in what you paste.
+  document.addEventListener('copy', (e) => { if (!selecting()) return; e.clipboardData.setData('text/plain', String(getSelection()).trim()); e.preventDefault(); });
+  // The whole reply.
+  const COPY = '<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8.5" rx="2"/><path d="M3.5 10.5a1.5 1.5 0 0 1-1-1.4V4a2 2 0 0 1 2-2H9a1.5 1.5 0 0 1 1.4 1"/></g></svg>', DONE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const copier = (d, text) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'copy'; b.setAttribute('aria-label', 'Copy'); b.innerHTML = COPY;
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(plain(text)); } catch { return getSelection().selectAllChildren(d); }      // not allowed here: it's selected, so you can
+      b.classList.add('ok'); b.innerHTML = DONE; b.setAttribute('aria-label', 'Copied'); setTimeout(() => { b.classList.remove('ok'); b.innerHTML = COPY; b.setAttribute('aria-label', 'Copy'); }, 1400);
+    };
+    beside(d, b); return d;
+  };
+
+  // ---- Who you're talking to -----------------------------------------------------------------------------------
   // dest: the agent you're talking to, {terminal, name}.
-  let agents = [], computer = '', reach = null, dest = stored('dest'), speakOn = localStorage.getItem('speak') !== '0', fillOn = localStorage.getItem('fill') === '1';   // fillOn: say "still working on it" during long waits
-  const NOTE = { working: 'working', blocked: 'needs you', done: 'done' };
+  let agents = [], computer = '', reach = null, dest = stored('dest'), doing = '', running = [];      // doing: its status now; running: the helpers and commands it started
+  const WORD = { working: 'Working', blocked: 'Needs you', done: 'Done', idle: 'Ready', error: 'Stopped' };
   // Pure: how long ago, short.
   const ago = (ms, now = Date.now()) => { const m = Math.floor((now - ms) / 60000); return !ms || m < 1 ? '' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
   const isDest = (x) => x.terminal === dest?.terminal;
-  // Agents as computer > workspace > agent, the way Herdr shows them.
-  const rowHtml = (x) => `<button class="row agent ${isDest(x) ? 'sel' : ''}" data-t="${esc(x.terminal)}"><div><span>${esc(x.name)}</span><small class="${esc(x.status ?? '')}">${esc([x.app, NOTE[x.status], ago(x.since)].filter(Boolean).join(' · '))}</small></div>${x.last ? `<p>${esc(x.last)}</p>` : ''}</button>`;
+  const placeOf = (x) => (x.space ? `in ${x.space}` + (x.machine ? ` on ${x.machine}` : '') : `on ${x.machine || computer || 'your computer'}`);
   const by = (list, f) => { const m = new Map(); for (const x of list) m.set(f(x), [...(m.get(f(x)) ?? []), x]); return [...m]; };
-  const listHtml = () => (agents.length ? '' : `<div class="mac">${esc(computer)}</div><div class="grp">${reach === null ? 'Connecting…' : reach ? 'No agents running' : 'Offline'}</div>`)
-    + by(agents, (x) => x.machine || computer).map(([m, on]) => `<div class="mac">${esc(m)}</div>` + by(on, (x) => x.space || 'no workspace').map(([w, rows]) => `<div class="grp">${esc(w)}</div>` + rows.map(rowHtml).join('')).join('')).join('');
-  let panelHtml = '';
+  const statusNow = () => (busy ? 'working' : doing || agents.find(isDest)?.status || '');
+  // Who, and how it's doing, and where.
+  const drawWho = () => {
+    const s = statusNow(), line = dest && [reach === false ? 'Offline' : WORD[s], placeOf(dest)].filter(Boolean).join(' · ');
+    const html = dest ? `<b>${esc(dest.name)}</b><small><i class="dot ${reach === false ? '' : esc(s)}"></i><span>${esc(line)}</span> ▾</small>` : `<b>Yo Lasso</b><small><span>${reach === null ? 'Connecting…' : reach ? 'No agents running' : 'Offline'}</span> ▾</small>`;
+    if (html !== $('who').was) { $('who').innerHTML = $('who').was = html; $('who').setAttribute('aria-label', dest ? `${dest.name}, ${line}. Switch agent` : 'Agents'); }
+    const ask = dest ? `Message ${dest.name}` : 'Message', fits = short(ask); if ($('t').placeholder !== fits) { $('t').placeholder = fits; $('t').setAttribute('aria-label', ask); }
+  };
+  // On one line: a long name ends in "…".
+  const measure = document.createElement('canvas').getContext('2d');
+  const short = (s) => {
+    const room = $('t').clientWidth - 38; if (room <= 0) return s; measure.font = '17px -apple-system, system-ui';
+    if (measure.measureText(s).width <= room) return s; let n = s.length; while (n > 1 && measure.measureText(s.slice(0, n) + '…').width > room) n--; return s.slice(0, n).trimEnd() + '…';
+  };
+  addEventListener('resize', () => { $('t').placeholder = ''; drawWho(); });
+
+  // ---- The sheet: your herd, settings, voices ---------------------------------------------------------------------
+  let sheet = '', panelHtml = '', from = null;
   // The voices: tap one to hear it, then say who gets it. `trying`: the one you tapped.
-  let voices = [], general = '', inVoices = false, trying = '';
+  let voices = [], general = '', trying = '';
   const own = () => agents.find(isDest)?.voice ?? '';
-  const voicesHtml = () => `<button class="row" data-back><span>‹ Voice</span><small>Tap one to hear it</small></button>`
-    + voices.map((v) => `<button class="row ${v.name === (trying || own() || general) ? 'sel' : ''}" data-try="${esc(v.name)}"><span>${esc(v.name)}</span><small>${esc(v.about)}</small></button>`).join('')
-    + `<div class="pick">${dest ? `<button class="side" data-use="one">For ${esc(dest.name)}</button>` : ''}<button class="side" data-use="all">For everyone</button></div>`
-    + (own() ? `<button class="row" data-use="general"><span>Back to the default voice</span><small>${esc(general)}</small></button>` : '');
+  const row = (data, b, small = '', em = '', cls = '', dot = '') => `<button class="row ${cls}" ${data}>${dot}<div><b>${esc(b)}</b>${small}</div>${em && `<em>${esc(em)}</em>`}</button>`, small = (s, w) => (s ? `<small${w ? ' class="w"' : ''}>${esc(s)}</small>` : '');
+  // Which computer this page comes from: you can have one on several. With more, Settings ends with all of them, to go to another.
+  const isHere = (c) => c.origin === HERE, others = () => computers.some((c) => !isHere(c));
+  const served = (more) => (!computer ? '' : more && others() ? `<button class="from" data-go="settings" data-at="from">Served from ${esc(computer)} ›</button>` : `<p class="from">Served from ${esc(computer)}</p>`);
+  let going = '', away = '';
+  const fromList = () => (!others() ? served() : `<h2 id="from">Served from</h2><div class="rows">${computers.map((c, i) => (isHere(c) ? row('data-pc="here" aria-current="true"', c.name, '', '✓', 'sel')
+    : row(`data-pc="${i}"`, c.name, small(away === c.origin ? 'Can’t reach it. It may be asleep, or its phone companion app is off.' : going === c.origin ? 'Opening…' : '', true), '›'))).join('')}</div>${computers.some(isHere) ? '' : served()}`);
+  const toggle = (what, b, s, on) => `<button class="row" role="switch" aria-checked="${on}" data-set="${what}"><div><b>${b}</b><small class="w">${s}</small></div><i class="sw"></i></button>`;
+  const PAGES = {
+    herd: () => '<h1>Your herd</h1>' + served(true) + (agents.length ? '' : `<p class="none">${reach === null ? 'Connecting…' : reach ? 'No agents running. Start one in Rex or Herdr on your computer.' : esc(trouble || 'Offline')}</p>`)
+      + by(agents, placeOf).map(([place, all], i, places) => (places.length > 1 || all.length > 6 ? `<h2>${esc(place)}</h2>` : '') + `<div class="rows">${all.map((x) => row(`data-t="${esc(x.terminal)}"${isDest(x) ? ' aria-current="true"' : ''}`, x.name, small(x.last || x.app), [WORD[isDest(x) ? statusNow() : x.status], ago(x.since)].filter(Boolean).join(' · '), isDest(x) ? 'sel' : '', `<i class="dot ${esc(x.status ?? '')}"></i>`)).join('')}</div>`).join(''),
+    settings: () => `<h1>Settings</h1><div class="rows">${toggle('back', 'Talk back', 'Read replies out loud.', back)}${toggle('fill', 'Say “still working on it”', 'A few words during long waits.', fillOn)}</div>`
+      + (dest ? `<h2>${esc(dest.name)}</h2><div class="rows">${row('data-go="voice"', 'Voice', '', `${own() || 'Default'} ›`)}${row('data-go="session"', 'Open the session', small('Everything it’s doing, live.', true), '›')}</div>` : '')
+      + (running.length ? `<h2>Working in the background</h2><div class="rows">${running.map((x, i) => row(`data-helper="${i}"`, x.text, small(x.kind === 'agent' ? 'Helper' : 'Command'), x.done ? 'Done ›' : 'Working ›')).join('')}</div>` : '') + fromList(),
+    voice: () => `<h1><button data-go="settings" aria-label="Back to settings">‹</button>Voice</h1><div class="rows">${voices.map((v) => row(`data-try="${esc(v.name)}"`, v.name, small(v.about), v.name === trying ? '' : v.name === own() ? 'This agent' : v.name === general ? 'Default' : '', v.name === (trying || own() || general) ? 'sel' : '')).join('')}</div>`
+      + (own() ? `<div class="rows" style="margin-top:14px">${row('data-use="general"', 'Back to the default voice', small(general))}</div>` : '')
+      + `<div class="pick">${dest ? `<button class="side" data-use="one">Use for ${esc(dest.name)}</button>` : ''}<button class="side" data-use="all">Use for everyone</button></div>`,
+  };
   function drawPanel() {
-    const html = inVoices ? voicesHtml() : listHtml() + `<div class="mac">Settings</div><button class="row" data-voices><span>Voice</span><small>${esc(own() || general + ', the default')} ›</small></button><button class="row" data-fill><span>Say “still working on it”</span><small>${fillOn ? 'On' : 'Off'}</small></button>`;
+    if (!sheet) return; const html = PAGES[sheet]();
     if (html !== panelHtml) $('panel').innerHTML = panelHtml = html;   // untouched when nothing changed, so a tap isn't lost
   }
+  // While it's open it keeps itself up to date.
+  let watching;
+  const openSheet = (which) => {
+    if (!sheet) from = document.activeElement; if (sheet === 'voice') hush(); sheet = which; behind(true); trying = ''; panelHtml = ''; drawPanel(); paint();
+    $('panel').scrollTop = 0; $('panel').setAttribute('aria-label', { herd: 'Your herd', settings: 'Settings', voice: 'Voice' }[which]); $('sheet').classList.add('on'); $('panel').focus({ preventScroll: true });
+    clearInterval(watching); loadAgents(); loadComputers(); watching = setInterval(() => { loadAgents(); loadComputers(); }, 5000);
+  };
+  // While a sheet or the session is open, the page behind it can't be reached, also not by VoiceOver.
+  const behind = (off) => { for (const e of document.querySelectorAll('header, #feed, #line, footer')) e.inert = off; $('sheet').inert = $('peek').classList.contains('on'); };
+  const closeSheet = () => { if (!sheet) return; clearInterval(watching); if (sheet === 'voice') hush(); sheet = ''; $('sheet').classList.remove('on'); behind(false); paint(); if (from !== $('t')) from?.focus?.({ preventScroll: true }); from = null; };
+  function setBack(on) {
+    back = on; localStorage.setItem('speak', on ? '1' : '0'); $('back').setAttribute('aria-checked', on); if (on) loadFillers(); else hush();
+    note(on ? 'Replies are read out loud' : 'Quiet. Replies are just text', 3000);
+  }
+  const setFill = (on) => { fillOn = on; localStorage.setItem('fill', on ? '1' : '0'); loadFillers(); };
+  // Change who sounds like what, and look again.
+  async function useVoice(v, t = '') { trying = ''; try { await call(api(`/voice?v=${encodeURIComponent(v)}&t=${t}`), { method: 'POST' }); } catch {} loadAgents(); }
+  $('who').onclick = () => openSheet('herd'); $('gear').onclick = () => openSheet('settings');
+  $('back').onclick = () => { if (!back) unlock(); setBack(!back); };
+  $('sheet').onclick = (e) => {
+    if (e.target === $('sheet')) return closeSheet();
+    const b = e.target.closest('button'), d = b?.dataset; if (!d) return;
+    if (d.set) {
+      const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); if (on) unlock(); if (d.set === 'back') setBack(on); else setFill(on);
+      panelHtml = PAGES[sheet]();      // it's already drawn, and slides
+    } else if (d.go === 'session') { closeSheet(); look(); } else if (d.go) { openSheet(d.go); if (d.at) $(d.at)?.scrollIntoView({ block: 'start' }); }
+    else if (d.pc) { if (d.pc !== 'here') goTo(computers[+d.pc]); }
+    else if (d.helper) { const x = running[d.helper]; if (x?.kind === 'agent') { closeSheet(); look(x); } else if (x) alert(x.detail || x.text); }
+    else if (d.try) { trying = d.try; drawPanel(); if (!busy) { unlock(); hush(); speak(`Howdy, I'm ${d.try}. All the tests passed, and nothing needs you.`, '', d.try); } }
+    else if (d.use) useVoice(d.use === 'general' ? '' : trying || own() || general, d.use === 'all' ? '' : dest.terminal);
+    else if (d.t) {
+      const a = agents.find((x) => x.terminal === d.t); closeSheet(); if (!a || isDest(a)) return;
+      if (mode === 'end') turn?.settle(); else if (mode) toBox();      // what you sent still goes to the one you said it to; the rest stays yours
+      // Start clean: stop speaking and following the last agent (it keeps working, you just leave the room).
+      hush(); busy?.abort(); busy = null; if (back) unlock(); choose(a); show(back ? a.hello : null); paint();
+    }
+  };
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if ($('peek').classList.contains('on')) $('peekx').click(); else if (sheet) closeSheet(); else if (mode) never(); });
+
   // PAGE: this page's version, filled in by the server. When you come back to a page that's out of date, it reloads itself
   // (once per version, and only when nothing is going on).
   const PAGE = '__PAGE__'; let newest = PAGE;
   const update = () => {
-    if (!newest || newest === PAGE || document.body.dataset.s !== 'idle' || $('t').value || sessionStorage.getItem('tried') === newest) return;
+    if (!newest || newest === PAGE || document.body.dataset.s !== 'idle' || $('t').value || selecting() || sessionStorage.getItem('tried') === newest) return;
     sessionStorage.setItem('tried', newest); location.reload();
   };
-  const setDest = (a) => { dest = a && { terminal: a.terminal, name: a.name, machine: a.machine, space: a.space }; store('dest', dest ?? null); };
+  const setDest = (a) => { if (a?.terminal !== dest?.terminal) { doing = ''; running = []; seen = { id: '', at: 0 }; } dest = a && { terminal: a.terminal, name: a.name, machine: a.machine, space: a.space }; store('dest', dest ?? null); };
   // Your computer and your phone are always on the same agent: choosing here tells the computer, and the page follows it.
   let picks = 0;
-  const choose = async (a) => { const n = ++picks; setDest(a); nowVoice = own() || general; drawWho(); drawPanel(); try { await fetch(api('/picked'), { method: 'POST', body: JSON.stringify(dest) }); } catch {} if (n === picks) picks++; };
-  const quiet = () => document.body.dataset.s === 'idle' && !$('t').value && !document.hidden && !$('peek').classList.contains('on');
+  const choose = async (a) => { const n = ++picks; setDest(a); nowVoice = own() || general; drawWho(); drawPanel(); try { await call(api('/picked'), { method: 'POST', body: JSON.stringify(dest) }); } catch {} if (n === picks) picks++; };
+  const quiet = () => document.body.dataset.s === 'idle' && !$('t').value && !selecting() && !document.hidden && !$('peek').classList.contains('on');
   setInterval(async () => {
     if (!quiet()) return; if (dest && feedOf !== dest.terminal) show();      // you were moved, and cut in before the page followed
     const n = picks;
     try {
-      const { picked: p, voice } = await (await fetch(api('/picked'), { signal: AbortSignal.timeout(4000) })).json();
+      const { picked: p, voice } = await (await call(api('/picked'), { signal: AbortSignal.timeout(4000) })).json();
       if (n === picks) nowVoice = voice ?? '';
       if (p && n === picks && quiet() && !isDest(p)) { setDest(p); drawWho(); drawPanel(); show(); }
     } catch {}
   }, 2000);
-  // Who, and where: the name, then computer / workspace.
-  const drawWho = () => {
-    const where = dest && [dest.machine || computer, dest.space].filter(Boolean).join(' / ');
-    $('who').innerHTML = dest ? `<b>${esc(dest.name)}${reach === false ? ' (offline)' : ''}</b>${where ? `<small>${esc(where)}</small>` : ''}` : 'No agents running';
-  };
-  async function loadAgents() {
-    const n = picks;
+  // Only the Mac app knows your computers: the others' pages say null, and so does the Mac's until it has looked. Then the phone
+  // keeps the list it has. `hub`: this is your Mac's page, the one that hands your phone a computer's link for its first visit.
+  let hub = false;
+  async function loadComputers() {
     try {
-      const r = await fetch(api('/herd'), { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw 0;
-      let p; ({ machine: computer, agents, picked: p, page: newest, voices, voice: general } = await r.json()); reach = true;
-      if (p && n === picks && document.body.dataset.s === 'idle') dest = p;
+      const r = await call(api('/computers'), { signal: AbortSignal.timeout(5000) }), { here, computers: l } = r.ok ? await r.json() : {}; if (!Array.isArray(l) || !NET) return;
+      hub = true; store('computers', (computers = merge([{ name: String(here || 'This Mac').slice(0, 80), origin: HERE }, ...tidy(l).filter((c) => !isHere(c))], computers))); drawPanel();
+    } catch {}
+  }
+  // A page can't tell if another computer is awake, so it asks first, with no key. One that doesn't answer leaves you here, and
+  // says so. From your Mac's page, a computer this phone hasn't been to yet, or whose key changed since, gets its link, once.
+  const handed = () => stored('handed') ?? {};
+  async function goTo(c) {
+    if (!c || going) return; going = c.origin; away = ''; drawPanel();
+    try { await fetch(`${c.origin}/ping`, { mode: 'no-cors', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(6000) }); }
+    catch { going = ''; away = c.origin; return drawPanel(); }
+    let to = `${c.origin}/`;
+    if (hub && (!c.key || handed()[c.origin] !== c.key)) {
+      try {
+        const r = await call(api('/visit'), { method: 'POST', body: JSON.stringify({ origin: c.origin }), signal: AbortSignal.timeout(6000) }), { link } = r.ok ? await r.json() : {};
+        if (typeof link === 'string' && new URL(link).origin === c.origin) { to = link; store('handed', { ...handed(), [c.origin]: c.key ?? '' }); }
+      } catch {}
+    }
+    const all = computers.some(isHere) || !ours(HERE) ? computers : [{ name: computer || 'This computer', origin: HERE }, ...computers];
+    location.assign(`${to}#${encodeURIComponent(JSON.stringify({ from: HERE, list: all.map(({ name, origin }) => ({ name, origin })) }))}`);
+  }
+  addEventListener('pageshow', () => { going = ''; drawPanel(); });      // back from there
+  const GONE = 'This link no longer works. Scan the code on your computer again.', OFF = "Can't reach your computer. Is it awake, and is Tailscale on?";
+  // Pure: who to talk to when there's nobody yet: one that needs you, then the one that did something last.
+  const best = (all) => all.find((a) => a.status === 'blocked') ?? [...all].sort((a, b) => (b.since ?? 0) - (a.since ?? 0))[0];
+  async function loadAgents() {
+    const n = picks; if (!KEY) return locked();
+    try {
+      const r = await call(api('/herd'), { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw r.status;
+      let p; ({ machine: computer, agents, picked: p, page: newest, voices, voice: general } = await r.json()); reach = true; trouble = '';
+      if (p && n === picks && document.body.dataset.s === 'idle') setDest(p);
       // Only pick someone else when that agent is really gone. A computer that's asleep must not move you to another agent.
       const away = dest?.machine && !agents.some((a) => a.machine === dest.machine);
-      setDest(agents.find(isDest) ?? (away ? dest : agents[0])); nowVoice = own() || general;
-    } catch { reach = false; agents = []; if (document.body.dataset.s === 'idle') status("Can't reach your computer. Is it awake, and is Tailscale on?"); }
-    drawWho();
-    drawPanel();
+      setDest(agents.find(isDest) ?? (away ? dest : best(agents))); nowVoice = own() || general;
+    } catch (e) { if (e === 403) { localStorage.removeItem('key'); return locked(true); } reach = false; agents = []; trouble = OFF; }
+    drawWho(); drawPanel(); paint();
   }
-  // While the list is open it keeps itself up to date.
-  let watching;
-  const closeSheet = () => { clearInterval(watching); if (inVoices) { inVoices = false; hush(); if (document.body.dataset.s === 'talk') state('idle', HINT); } $('sheet').classList.remove('on'); };
-  // Change who sounds like what, and look again.
-  async function useVoice(v, t = '') { trying = ''; try { await fetch(api(`/voice?v=${encodeURIComponent(v)}&t=${t}`), { method: 'POST' }); } catch {} loadAgents(); }
-  const tapVoice = (d) => {
-    if (d.voices !== undefined || d.back !== undefined) { inVoices = d.back === undefined; trying = ''; hush(); drawPanel(); $('panel').scrollTop = inVoices ? 0 : 1e9; }
-    else if (d.try) { trying = d.try; drawPanel(); if (!busy) { unlock(); hush(); const g = voiceGen; speak(`Howdy, I'm ${d.try}. All the tests passed, and nothing needs you.`, '', d.try); queue.then(() => { if (g === voiceGen && !busy && !rec) state('idle', HINT); }); } }
-    else if (d.use) useVoice(d.use === 'general' ? '' : trying || own() || general, d.use === 'all' ? '' : dest.terminal);
-    else return false;
-    return true;
-  };
-  $('who').onclick = () => { clearInterval(watching); inVoices = false; drawPanel(); loadAgents(); watching = setInterval(loadAgents, 5000); $('sheet').classList.add('on'); };
-  $('sheet').onclick = (e) => {
-    const row = e.target.closest('.row'), button = e.target.closest('button'); if (button && tapVoice(button.dataset)) return;
-    if (row?.dataset.fill !== undefined) { fillOn = !fillOn; localStorage.setItem('fill', fillOn ? '1' : '0'); if (fillOn) unlock(); return drawPanel(); }
-    const a = row && agents.find((x) => x.terminal === row.dataset.t);
-    if (a && !isDest(a)) {
-      // Start clean: stop listening, speaking and following the last agent (it keeps working, you just leave the room).
-      drop(); hush(); busy?.abort(); busy = null; state('idle', HINT);
-      if (speakOn) unlock(); choose(a); show(speakOn ? a.hello : null);
-    }
-    if (row || e.target === $('sheet')) closeSheet();
-  };
+  // No key for this computer yet, or it was reset: only your Mac's page (or the code on the computer) can give one. And a way back.
+  function locked(reset = false) {
+    reach = false; trouble = reset ? GONE : 'Open it once from your Mac’s page.'; dest = null; agents = []; drawWho(); paint();
+    const back = ours(cameFrom) && cameFrom !== HERE ? cameFrom : '', name = [...computers, ...tidy(JSON.parse(sessionStorage.getItem('names') ?? '[]'))].find((c) => c.origin === back)?.name ?? 'the last page';
+    $('feed').innerHTML = `<div class="stop"><b>${reset ? 'This link changed' : 'Open it once from your Mac’s page'}</b><p>${reset ? 'Its link was reset. ' : ''}On your Mac’s phone page, go to it in Settings → Served from. Or scan its code in Yo Lasso’s Settings → Phone on your Mac.</p>${back ? `<a class="side" href="${esc(back)}/">Back to ${esc(name)}</a>` : ''}</div>`;
+  }
+  // How it's doing, and what it has running, now and then. And is the computer back?
+  let seen = { id: '', at: 0 }, asking = false, turns = 0;
+  async function lookIn() {
+    if (document.hidden || asking || !KEY || $('peek').classList.contains('on')) return; if (trouble) return loadAgents(); if (!dest) return ping(); const t = dest.terminal; asking = true;
+    try {
+      const r = await call(api(`/watch?t=${t}&at=${seen.at}&id=${seen.id}`), { signal: AbortSignal.timeout(9000) }), w = r.ok ? await r.json() : null;
+      if (dest?.terminal === t) {
+        if (w) { seen = { id: w.id, at: w.at }; doing = w.status ?? ''; running = w.running ?? []; } else { doing = ''; running = []; }
+        if (!busy && !mode && feedOf === t) wait(doing === 'working');      // it's working on something, also after the page was opened again
+        drawWho(); paint(); if (sheet === 'settings') drawPanel();
+      }
+    } catch { offline(); }
+    asking = false;
+  }
+  // Is the computer still there? Without an answer for a while, that shows at once: Offline, and a grey button.
+  const offline = () => { if (reach === false) return; reach = false; trouble = OFF; drawWho(); paint(); };
+  const ping = async () => { if (document.hidden || !KEY) return; try { if (!(await fetch('/ping', { cache: 'no-store', signal: AbortSignal.timeout(4000) })).ok) throw 0; if (trouble && reach === false) loadAgents(); } catch { offline(); } };
+  setInterval(() => { if (!dest?.machine || ++turns % 3 === 0) lookIn(); else ping(); }, 4000);
 
   // ---- A closer look, over the page -------------------------------------------------------------------------------
   // The agent's terminal exactly as it looks, or the chat of an agent it started (sub).
+  const NOTE = { working: 'working', blocked: 'needs you', done: 'done', idle: 'ready', error: 'stopped' };
   let watchGen = 0;
   // Once a second, as long as alive(): get what's new, draw it in `box`, and say how the agent is doing.
   const every = (alive, box, note, route, draw) => (async () => {
     while (alive()) {
       try {
-        if (!document.hidden && (box.id === 'stream' || !$('peek').classList.contains('on'))) {
-          const r = await fetch(api(route()), { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw r.status;
+        if (!document.hidden && !selecting() && (box.id === 'stream' || !$('peek').classList.contains('on'))) {
+          const r = await call(api(route()), { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw r.status;
           const w = await r.json(); if (!alive()) return;
           const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;   // follow along, unless you scrolled up
-          if (draw(w, box) && low) box.scrollTop = 1e9;
-          note(NOTE[w.status] ?? '');
+          if (!selecting() && draw(w, box) && low) box.scrollTop = 1e9;
+          note(NOTE[w.status ?? statusNow()] ?? '');      // the terminal doesn't say: how the agent is
         }
       } catch (e) { if (alive()) note(e === 404 ? 'No messages yet' : "Can't reach it, trying again"); }
       await new Promise((r) => setTimeout(r, 1000));
     }
   })();
-  const drawRunning = (list, box) => {
-    const html = list.map((x) => `<button class="${x.done ? 'fin' : ''}" data-kind="${x.kind}" data-id="${esc(x.id)}" data-text="${esc(x.text)}" data-detail="${esc(x.detail ?? '')}"><small>${x.done ? 'done' : x.kind}</small>${esc(x.text)}</button>`).join('');
-    if (html !== box.was) box.innerHTML = box.was = html;
-  };
   function look(sub = null) {
     const g = ++watchGen, a = dest, alive = () => g === watchGen, note = (s) => { $('peekst').textContent = s; }; if (!a) return;
     $('peekwho').textContent = sub ? sub.text : a.name; $('peekst').textContent = 'Connecting…';
-    $('stream').innerHTML = ''; $('stream').className = sub ? '' : 'term'; $('peek').classList.add('on');
+    $('stream').innerHTML = ''; $('stream').className = sub ? '' : 'term'; $('peek').classList.add('on'); behind(true); $('peekx').focus({ preventScroll: true });
     if (!sub) return every(alive, $('stream'), note, () => `/screen?t=${a.terminal}`, (w, box) => {
-      const pre = box.firstChild ?? box.appendChild(document.createElement('pre')); if (pre.textContent === w.text) return false;
-      pre.style.fontSize = Math.max(8, Math.min(14, (box.clientWidth - 24) / ((w.cols || 80) * 0.603))) + 'px';   // the whole width fits, down to 8px; then it scrolls sideways
-      pre.textContent = w.text; return true;
+      const pre = box.firstChild ?? box.appendChild(document.createElement('pre')); if (pre.was === w.text) return false;
+      pre.style.fontSize = Math.max(11, Math.min(14, (box.clientWidth - 24) / ((w.cols || 80) * 0.603))) + 'px';   // the whole width fits, down to 11px; then it scrolls sideways
+      pre.innerHTML = linked(pre.was = w.text, esc, true); return true;
     });
     let at = 0, id = '';
     every(alive, $('stream'), note, () => `/watch?t=${a.terminal}&at=${at}&id=${id}&sub=${sub.id}`, (w, box) => {
       if (w.fresh) box.innerHTML = '';
-      for (const i of w.items) { const d = document.createElement('div'); d.className = i.kind; d.innerHTML = i.kind === 'say' ? md(i.text) : esc(i.text); box.append(d); }
+      for (const i of w.items) { const d = document.createElement('div'); d.className = i.kind; d.innerHTML = i.kind === 'say' ? md(i.text) : linked(i.text, esc); box.append(d); }
       while (box.children.length > 300) box.firstChild.remove();
       ({ at, id } = w); return w.items.length > 0;
     });
   }
-  $('term').onclick = () => look();
-  $('live').onclick = (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.kind === 'agent') look({ id: b.dataset.id, text: b.dataset.text }); else alert(b.dataset.detail);
-  };
-  $('peekx').onclick = () => { watchGen++; $('peek').classList.remove('on'); };
+  $('peekx').onclick = () => { watchGen++; unselect(); $('peek').classList.remove('on'); behind(!!sheet); (sheet ? $('panel') : $('gear')).focus({ preventScroll: true }); };
 
   // ---- Sound --------------------------------------------------------------------------------------------------
-  // iOS only plays sound started from a tap: open the audio engine on the tap, play replies into it later.
-  // 'play-and-record' is the kind a call uses: it stays on this phone ('playback' could go to a nearby Mac or speaker
-  // over AirPlay), and it also plays with the ring/silent switch on silent (iOS 17+).
-  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
-  let ctx = null, meter = null;
+  // iOS only plays sound started from a tap: open the audio engine on the tap (when the finger comes up), play replies into it
+  // later. iOS can stop the engine at any time (a call, another app, the screen locking): each sound checks it runs first, and
+  // gives up rather than wait for ever. Coming back to the page wakes it; one that won't wake is made again at the next tap.
+  // The audio session (iOS 17+) is 'playback' at rest and while reading out, so it plays with the silent switch on and sounds
+  // like media; 'play-and-record' only while you talk, since listening needs it.
+  const session = (type) => { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} };
+  session('playback');
+  let ctx = null, dead = false, skipped = null;      // skipped: a reply that couldn't play, to play on a tap
+  const ctxOn = () => ctx?.state === 'running';
+  const wake = async () => { if (!ctx || ctx.state === 'closed') return false; if (!ctxOn()) await Promise.race([ctx.resume().catch(() => {}), sleep(1500)]); return ctxOn(); };
+  const revive = async () => {
+    if (!ctx) return; if (ctx.state === 'closed') { dead = true; return; }
+    try { await Promise.race([ctx.suspend(), sleep(1500)]); } catch {} await wake(); if (!ctxOn()) dead = true;
+  };
   // The sound when your words are sent: a short soft drop.
   const tick = () => {
     if (!ctx) return;
@@ -314,18 +444,17 @@ __SYNC__
     o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .13);
   };
   const unlock = () => {
-    if (!ctx) {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-      meter = ctx.createAnalyser(); meter.fftSize = 512; meter.connect(ctx.destination);
-    }
-    ctx.resume(); loadFillers();
-    const b = ctx.createBufferSource(); b.buffer = ctx.createBuffer(1, 1, 22050); b.connect(ctx.destination); b.start(0);
+    if (ctx && (dead || ctx.state === 'closed')) { try { ctx.close().catch(() => {}); } catch {} ctx = null; }
+    ctx ??= new (window.AudioContext || window.webkitAudioContext)(); dead = false;
+    ctx.resume().catch(() => {}); loadFillers();
+    try { const b = ctx.createBufferSource(); b.buffer = ctx.createBuffer(1, 1, 22050); b.connect(ctx.destination); b.start(0); } catch {}
   };
+  const replay = () => { const f = skipped; skipped = null; unlock(); f?.(); paint(); };
   // In the voice of that agent, or in `v`. The last few are kept, in this page only, to hear again.
   const clips = new Map();
   const clip = async (text, t = dest?.terminal, v = '') => {
     const key = t + text, had = clips.get(key); if (had && !v && isDest({ terminal: t }) && had.voice === nowVoice) return had.sound;
-    const r = await fetch(api(`/tts?t=${t ?? ''}&v=${encodeURIComponent(v)}&text=` + encodeURIComponent(text)));
+    const r = await call(api(`/tts?t=${t ?? ''}&v=${encodeURIComponent(v)}&text=` + encodeURIComponent(text)), { signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error('no voice (' + r.status + ')');
     const voice = decodeURIComponent(r.headers.get('x-voice') ?? ''), sound = await ctx.decodeAudioData(await r.arrayBuffer());
     if (!v) { clips.delete(key); clips.set(key, { voice, sound }); if (clips.size > 4) clips.delete(clips.keys().next().value); }
@@ -336,145 +465,123 @@ __SYNC__
                     still: ['Still working on it.', 'Still on it, almost there.', 'Hang on, still going.'] };
   const fillers = {}; let nowVoice = '';      // by voice; `nowVoice`: the one your agent has now
   function loadFillers(v = nowVoice) {
-    if (!v || fillers[v] || !speakOn || !fillOn) return; const mine = fillers[v] = {};
+    if (!v || fillers[v] || !back || !fillOn) return; const mine = fillers[v] = {};
     for (const [k, lines] of Object.entries(FILLERS)) Promise.all(lines.map((l) => clip(l, '', v))).then((b) => { mine[k] = b; }, () => { delete fillers[v]; });
   }
   // Replies are spoken in order as they arrive. hush() drops everything: bumping `voiceGen` makes older clips do nothing.
-  let saying = null, voiceGen = 0, queue = Promise.resolve(), src = null, waiting = 0;
-  function hush() { if (saying) speaking(saying, false); saying = null; voiceGen++; waiting = 0; queue = Promise.resolve(); try { src && src.stop(); } catch {} src = null; }
-  function sound(buf, g) {
+  let saying = null, voiceGen = 0, queue = Promise.resolve(), src = null;      // saying: the reply you hear
+  function hush() { if (saying) speaking(saying, false); saying = null; skipped = null; voiceGen++; waiting = 0; queue = Promise.resolve(); try { src && src.stop(); } catch {} src = null; }
+  // Always over by the end of the sound and a second and a half, even when iOS never says it ended.
+  async function sound(buf, g) {
+    if (g !== voiceGen || !ctx) return;
+    if (!(await wake())) { if (g === voiceGen) { skipped = () => sound(buf, voiceGen); paint(); } return; }      // it wouldn't play: tap to hear it
+    if (g !== voiceGen) return; session('playback');
     return new Promise((ok) => {
-      if (g !== voiceGen) return ok();
-      const s = src = ctx.createBufferSource(); s.buffer = buf; s.connect(meter);
-      s.onended = () => { if (src === s) src = null; ok(); };
-      s.start(0); level();
+      let guard = 0; const s = src = ctx.createBufferSource(), over = () => { clearTimeout(guard); if (src === s) src = null; ok(); };
+      s.buffer = buf; s.connect(ctx.destination); s.onended = over;
+      guard = setTimeout(() => { try { s.stop(); } catch {} over(); }, ((buf?.duration ?? 0) + 1.5) * 1000);
+      try { s.start(0); } catch { over(); }
     });
   }
-  function level() {   // the button moves with the voice
-    if (!src) return $('orb').style.setProperty('--lvl', 0);
-    const d = new Uint8Array(meter.fftSize); meter.getByteTimeDomainData(d);
-    const rms = Math.sqrt(d.reduce((a, v) => a + ((v - 128) / 128) ** 2, 0) / d.length);
-    $('orb').style.setProperty('--lvl', Math.min(1, rms * 5).toFixed(2));
-    requestAnimationFrame(level);
-  }
-  function speak(text, t, v) {
+  // `of`: finds the reply on screen that this is, if it's one.
+  function speak(text, t, v, of = () => null) {
     const g = voiceGen, made = clip(text, t, v); made.catch(() => {});   // start making it now, play it in turn
-    waiting++;
+    waiting++; paint();
     queue = queue.then(async () => {
-      try { const b = await made; if (g !== voiceGen) return; state('talk', 'Tap to cut in'); await sound(b, g); }
-      catch (e) { if (g === voiceGen) add('err', 'Could not speak that: ' + esc(e.message)); }
-      finally { if (g === voiceGen && --waiting === 0 && busy) state('work', 'Working…'); }
+      try { const b = await made; if (g !== voiceGen) return; saying = of(); if (saying) speaking(saying, true); await sound(b, g); }
+      catch { if (g === voiceGen) note("Couldn't read that out loud."); }
+      finally { if (g === voiceGen) { if (saying) speaking(saying, false); saying = null; waiting--; paint(); } }
     });
   }
-
-  // A reply once more, here only. A long one is read the way any is: its start, and that there's more on screen.
-  async function again(reply, text) {
-    if (rec) return; unlock(); const stop = saying === reply; hush(); if (stop) return state(busy ? 'work' : 'idle', busy ? 'Working…' : HINT);
-    const g = voiceGen; saying = reply; speaking(reply, true); speak(text, feedOf); await queue; if (g !== voiceGen) return;
-    speaking(reply, false); saying = null; if (!busy && !rec && !waiting) state('idle', HINT);
+  // A reply once more, here only, also when talk back is off. A long one is read the way any is: its start, and that there's more on screen.
+  function again(reply, text) {
+    if (mode) return; unlock(); const stop = saying === reply; hush(); if (stop) return paint();
+    saying = reply; speaking(reply, true); speak(text, feedOf, '', () => reply);
   }
-  const addReply = (text, still, cls = 'reply') => { const d = speaker(add(cls, md(text), still), text, again); if (speakOn) rope(d); return d; };
+  const addReply = (text, still, cls = 'reply') => { const d = copier(speaker(add(cls, md(text), still), text, again), text); d.raw = text; if (!still) bottom('smooth'); return d; };
 
-  // ---- Conversation mode, on unless you turn it off -----------------------------------------------------------
-  // The same session either way. On: only what you said in conversation mode and its answers, short and read out loud.
-  // Off (chat): everything in that session as it happens, quiet.
-  const ME = localStorage.getItem('me') ?? String(Math.random()).slice(2); localStorage.setItem('me', ME);
+  // ---- The conversation -------------------------------------------------------------------------------------------
+  // The same one on every device: what you said in conversation mode, and its short answers, from the agent's own log.
   let heard = null;   // { of, ids }: what this chat's agent has told you in turns of its own, e.g. when a helper finished
   let shown = 0, feedOf = '', feedId = '', answer = null;   // answer: the reply on screen to what you just said; a later one takes its place
-  function setMode(chat) {
-    speakOn = !chat; localStorage.setItem('speak', speakOn ? '1' : '0'); heard = null; feedOf = '';
-    document.body.classList.toggle('chat', chat); if (chat) hush();
-    $('mode').setAttribute('aria-checked', !chat);
-    show();
-  }
-  const put = (i, still) => (i.kind === 'say' ? addReply(i.text, still) : add(i.kind, esc(i.text), still));
+  const put = (i, still) => (i.kind === 'say' ? addReply(i.text, still) : add(i.kind, linked(i.text, esc), still));
   // `hello`: you were moved to it, and hear this and then what it said last, once that's on screen.
   async function show(hello = null) {
-    const g = voiceGen, greet = () => hello !== null && alive() && g === voiceGen && !busy && !rec;
-    const n = ++shown, a = dest, box = $('feed'), alive = () => n === shown; answer = null; if (!a) return; if (feedOf !== a.terminal) { box.innerHTML = ''; feedId = ''; } feedOf = a.terminal;
-    const bottom = () => box.scrollTo({ top: 1e9, behavior: 'instant' });
-    if (speakOn) {
-      // The same conversation on every device: what's in the agent's log, wherever you said it.
-      let id = '', at = 0, drawn = false, late = [];
-      if (hello) setTimeout(() => { if (greet() && hello) { tell([hello], a.terminal); hello = ''; } }, 4000);      // a slow computer: who it is, for now
-      for (; alive(); await new Promise((r) => setTimeout(r, a.machine ? 2000 : 1500))) {
-        if (busy || (drawn && (document.hidden || $('peek').classList.contains('on')))) continue;
-        let w; try { const r = await fetch(api(`/talk?t=${a.terminal}&id=${id}&at=${at}`), { signal: AbortSignal.timeout(15000) }); w = r.ok ? await r.json() : { items: [], none: true }; } catch { continue; }
-        if (!alive()) return; if (busy) continue;      // you said something meanwhile: ask again after it
-        const of = a.terminal + (w.id ?? ''), mine = [of, a.terminal].includes(heard?.of);      // a.terminal: it had no chat yet
-        if (w.id) ({ id, at } = w);
-        if (w.items && !(drawn && !w.id)) {
-          const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, first = !drawn; drawn = true;
-          if (feedId && w.id && feedId !== w.id) box.innerHTML = ''; feedId = w.id ?? '';
-          if (!w.items.length && w.said && !box.children.length) addReply(w.said, true, 'reply old left');       // nothing yet: where that agent left off
-          if (w.items.length) box.querySelector('.left')?.remove();
-          if (sync(box, w.items, (i) => put(i, first))) {
-            const all = [...box.children], you = all.findLastIndex((e) => e.k?.[0] === 'y'); all.forEach((e, n) => e.classList.toggle('old', n < you));
-            if (first || low) bottom();
-          }
-          late = w.items.filter((i) => i.late); if (!w.none && (!mine || hello !== null)) heard = { of, ids: new Set(late.map((i) => i.id)) };       // the first look: none of it is news
-        }
-        if (hello !== null && drawn) { const text = [hello, w.said].filter(Boolean).join(' '); if (text && greet()) tell([text], a.terminal); hello = null; }
-        // What it said in a turn of its own is read out once you're not talking or typing, on the device you used last.
-        const news = late.filter((i) => !heard?.ids.has(i.id)); if (!news.length || (w.last === ME && !quiet())) continue;
-        const aloud = w.last === ME && await canPlay(); if (!alive()) return; if (aloud && !quiet()) continue;
-        heard = { of, ids: new Set(late.map((i) => i.id)) }; if (aloud) tell(news.map((i) => i.text), a.terminal);
+    const g = voiceGen, greet = () => hello !== null && alive() && g === voiceGen && !busy && !mode;
+    const n = ++shown, a = dest, box = $('feed'), alive = () => n === shown; answer = null; if (!a) return;
+    if (feedOf !== a.terminal) { later = []; dots = null; box.replaceChildren(...(live ? [live] : [])); feedId = ''; } feedOf = a.terminal; lookIn();
+    let id = '', at = 0, drawn = false, late = [];
+    if (hello) setTimeout(() => { if (greet() && hello) { tell([hello], a.terminal); hello = ''; } }, 4000);      // a slow computer: who it is, for now
+    for (; alive(); await new Promise((r) => setTimeout(r, a.machine ? 2000 : 1500))) {
+      if (busy || still() || (drawn && (document.hidden || $('peek').classList.contains('on')))) continue;
+      let w; try { const r = await call(api(`/talk?t=${a.terminal}&id=${id}&at=${at}`), { signal: AbortSignal.timeout(15000) }); w = r.ok ? await r.json() : { items: [], none: true }; } catch { continue; }
+      if (!alive()) return; if (busy || still()) continue;      // you said something meanwhile: ask again after it
+      const of = a.terminal + (w.id ?? ''), mine = [of, a.terminal].includes(heard?.of);      // a.terminal: it had no chat yet
+      if (w.id) ({ id, at } = w);
+      if (w.items && !(drawn && !w.id)) {
+        const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, first = !drawn, top = box.scrollTop; drawn = true;
+        if (feedId && w.id && feedId !== w.id) box.innerHTML = ''; feedId = w.id ?? '';
+        if (!w.items.length && w.said && !box.children.length) addReply(w.said, true, 'reply left');       // nothing yet: where that agent left off
+        else if (!w.items.length && !box.children.length) add('quiet', esc(agents.find(isDest)?.last ? `Last: ${agents.find(isDest).last}` : 'Nothing yet. Say hi.'), true);
+        if (w.items.length) { box.querySelector('.left')?.remove(); box.querySelector('.quiet')?.remove(); }
+        if (w.items.at(-1)?.kind === 'say') box.querySelectorAll('.err.lost').forEach((e) => e.remove());      // the answer came after all
+        if (sync(box, w.items, (i) => put(i, first))) { dim(); if (first || low) bottom(); else box.scrollTo({ top, behavior: 'instant' }); }
+        late = w.items.filter((i) => i.late); if (!w.none && (!mine || hello !== null)) heard = { of, ids: new Set(late.map((i) => i.id)) };       // the first look: none of it is news
+        paint();
       }
-      return;
+      if (hello !== null && drawn) { const text = [hello, w.said].filter(Boolean).join(' '); if (text && greet()) tell([text], a.terminal, w.said); hello = null; }
+      // What it said in a turn of its own is read out once you're not talking or typing, on the device you used last.
+      const news = late.filter((i) => !heard?.ids.has(i.id)); if (!news.length || (w.last === ME && !quiet())) continue;
+      const aloud = back && w.last === ME && await canPlay(); if (!alive()) return; if (aloud && !quiet()) continue;
+      heard = { of, ids: new Set(late.map((i) => i.id)) }; if (aloud) tell(news.map((i) => i.text), a.terminal);
+      else if (back && w.last === ME) { skipped = () => tell(news.map((i) => i.text), a.terminal); paint(); }      // no sound allowed yet: a tap plays it
     }
-    let at = 0, id = '', was = null; box.innerHTML = ''; drawRunning([], $('live'));
-    every(alive, box, (s) => { if (s !== was && document.body.dataset.s === 'idle' && !$('t').value) status(s ? s[0].toUpperCase() + s.slice(1) : HINT); was = s; }, () => `/watch?t=${a.terminal}&at=${at}&id=${id}`, (w) => {
-      if (w.fresh) box.querySelectorAll(':scope > :not(.pend)').forEach((e) => e.remove());
-      for (const i of w.items) { if (i.kind === 'you') box.querySelector('.pend')?.remove(); put(i); }
-      for (const p of box.querySelectorAll('.pend')) box.append(p);         // not read by the agent yet: stays last
-      while (box.children.length > 300) box.firstChild.remove();
-      ({ at, id } = w); drawRunning(w.running ?? [], $('live')); if (w.fresh) bottom(); return w.items.length > 0;
-    });
   }
   // The phone may not allow sound yet (no tap since the page opened): then news is only shown.
   const canPlay = async () => { await Promise.race([ctx?.resume().catch(() => {}), new Promise((r) => setTimeout(r, 500))]); return ctx?.state === 'running'; };
   // Read out something that isn't the reply to what you just said.
-  async function tell(texts, t) {
-    const g = voiceGen; texts.forEach((x) => speak(x, t)); await queue;
-    if (g === voiceGen && !busy && !rec && !waiting) state('idle', HINT);
-  }
-  $('feed').onclick = (e) => e.target.closest('.do, .out')?.classList.toggle('all');
-  $('mode').onclick = () => setMode(speakOn);
+  const tell = (texts, t, as) => texts.forEach((x) => speak(x, t, '', () => [...$('feed').children].findLast((e) => e.raw === (as || x))));
 
   // ---- Sending ------------------------------------------------------------------------------------------------
-  let busy = null;   // the AbortController of the message being answered
+  // busy: the AbortController of the message being answered.
   async function send(words) {
     words = words.trim(); if (!words) return;
-    if (!dest) return state('idle', 'No agent to talk to');
-    busy?.abort(); hush(); if (feedOf && feedOf !== dest.terminal) show(); said(''); $('kb').textContent = 'Type';
+    if (!dest || reach !== true) { toBox(words); return note(reach === null ? 'Connecting… Your words are in the box.' : !dest && reach ? 'No agent to talk to. Your words are in the box.' : `${trouble || OFF} Your words are in the box.`); }
+    unselect(); note(''); $('feed').querySelector('.quiet')?.remove();
+    busy?.abort(); wait(false); hush(); if (feedOf && feedOf !== dest.terminal) show();
     const me = busy = new AbortController(), to = dest.terminal;
-    tick(); const mine = add(speakOn ? 'you' : 'you pend', esc(words)); if (speakOn) mark(mine, 'you', words, true); answer = null; let out = false, elsewhere = false, moved = false; state('work', 'Sending…');
-    let lastSound = Date.now(), nFill = 0, mode = null;
+    tick(); const mine = add('you', linked(words, esc)); mark(mine, 'you', words, true); answer = null; let out = false, elsewhere = false, moved = false;
+    let lastSound = Date.now(), nFill = 0, talkBack = null;
     const fill = (kind, after) => {
       const list = fillers[nowVoice]?.[kind];
-      if (elsewhere || !speakOn || !fillOn || !list || waiting || rec || src || Date.now() - lastSound < after) return;
+      if (elsewhere || !back || !fillOn || !list || waiting || mode || src || Date.now() - lastSound < after) return;
       lastSound = Date.now(); sound(list[nFill++ % list.length], voiceGen);
     };
-    const now = (s) => { if (!waiting && !rec) state('work', s); };   // don't cover "speaking", or you talking again
     const on = {
-      sent: () => { out = true; now('Sent'); },
+      sent: () => { out = me.out = true; wait(true); paint(); },
       elsewhere: () => { elsewhere = true; },      // you've since talked on another device: only that one speaks
-      queued: () => { now('Up next, after its current task'); fill('queued', 0); },
-      thinking: () => { now('Thinking…'); fill('still', 12000); },
-      tool: (e) => { now(e.text || 'Working…'); fill('still', 12000); },
-      text: (e) => { if (!e.text) return; if (speakOn) { answer?.remove(); answer = mark(addReply(e.text), 'say', e.text, true); } lastSound = Date.now(); if (speakOn && ctx && !rec && !elsewhere) speak(e.text, to); else now('Working…'); },
-      // The agent moved you to another one: you're there at once, and only then it speaks. The reply itself stays with the one you left.
-      switch: (e) => { moved = true; busy = null; if (!rec) { hush(); state('idle', HINT); } choose(e.to); show(speakOn && ctx && !rec && !elsewhere ? e.to.hello : null); },
-      // Or changed a setting. Conversation mode ends once the reply has been read out.
-      set: (e) => {
-        if (e.what === 'updates') { fillOn = e.to; localStorage.setItem('fill', fillOn ? '1' : '0'); drawPanel(); }
-        if (e.what === 'conversation') { mode = e.to; if (moved && mode !== speakOn) setMode(!mode); }
+      queued: () => { wait(true); note('Up next, after what it’s doing now', 5000); fill('queued', 0); },
+      thinking: () => { wait(true); fill('still', 12000); },
+      tool: () => { wait(true); fill('still', 12000); },
+      text: (e) => {
+        if (!e.text) return; lastSound = Date.now(); wait(false);
+        $('feed').querySelectorAll('.err.lost').forEach((x) => x.remove()); if (still()) note('New reply', 60000);      // held back while you select
+        calm(() => { if (feedOf !== to) return; answer?.remove(); answer = mark(addReply(e.text), 'say', e.text, true); });
+        if (back && ctx && !mode && !elsewhere) speak(e.text, to, '', () => (answer?.raw === e.text ? answer : null));
       },
-      error: (e) => { if (!out) delete mine.k; add('err', esc(e.text || 'Something went wrong')); },      // it never left: not in the log
+      // The agent moved you to another one: you're there at once, and only then it speaks. The reply itself stays with the one you left.
+      switch: (e) => { moved = true; busy = null; wait(false); if (!mode) hush(); choose(e.to); show(back && ctx && !mode && !elsewhere ? e.to.hello : null); paint(); },
+      // Or changed a setting. Here "conversation mode off" is talk back off: the conversation itself is what this page is. It goes quiet once the reply has been read out.
+      set: (e) => {
+        if (e.what === 'updates') { setFill(e.to); drawPanel(); }
+        if (e.what === 'conversation') { talkBack = e.to; if (moved) setBack(e.to); }
+      },
+      error: (e) => { wait(false); if (!out) delete mine.k; calm(() => failed(add('err', linked(e.text || 'Something went wrong', esc)), out ? null : mine, words)); },      // it never left: not in the log
     };
+    paint(); drawWho();
     try {
-      const res = await fetch(api('/send'), { method: 'POST', signal: me.signal, body: JSON.stringify({ terminal: dest.terminal, words, speak: speakOn, from: ME }) });
-      if (!res.ok) throw new Error('error ' + res.status);
+      const res = await call(api('/send'), { method: 'POST', signal: me.signal, body: JSON.stringify({ terminal: to, words, speak: true, from: ME }) });
+      if (!res.ok) throw res.status;
       const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { value, done } = await reader.read(); if (done) break;
@@ -485,23 +592,36 @@ __SYNC__
           if (busy === me || (moved && e.ev === 'set')) on[e.ev]?.(e);
         }
       }
-    } catch (e) { if (busy === me) add('err', 'Lost the connection: ' + esc(e.message)); }
+    } catch (e) {
+      if (busy === me) { if (!out) delete mine.k; calm(() => failed(add(out ? 'err lost' : 'err', e === 403 ? GONE : out ? 'Lost the connection to your computer. The answer will be here when it’s back.' : 'Lost the connection to your computer, so that may not have been sent.'), out || e === 403 ? null : mine, words)); }
+    }
     if (busy !== me) return;   // you started talking again
-    busy = null;
+    busy = null; wait(false); doing = ''; paint(); drawWho(); lookIn();
     const g = voiceGen; await queue;
-    if (mode !== null && mode !== speakOn) { setMode(!mode); if (!busy && !rec) state('idle', HINT); return; }
-    if (busy || rec || g !== voiceGen) return;
-    state('idle', HINT); if (feedOf !== dest?.terminal) show();
+    if (talkBack !== null && talkBack !== back) { setBack(talkBack); drawPanel(); }
+    if (busy || mode || g !== voiceGen) return;
+    if (feedOf !== dest?.terminal) show();
   }
 
-  // ---- Listening (the phone's own speech recognition; on iPhone, Siri must be on) --------------------------------
-  // Hold: talk, let go to send. Tap: talk for as long as you like, tap again to send. Nothing is ever sent by a pause.
+  // What didn't go out: its words stay, and Try again sends them once more, in their place.
+  function failed(err, mine, words) {
+    if (!mine) return err; const b = document.createElement('button'); b.className = 'retry'; b.textContent = 'Try again'; b.setAttribute('aria-label', `Try sending “${words.slice(0, 60)}” again`);
+    b.onclick = () => { if (busy || mode) return; err.remove(); mine.remove(); dim(); send(words); }; err.append(b); return err;
+  }
+  // Words that can't go anywhere now go to the box, after what's there: they're yours to send later.
+  const toBox = (w = mode === 'edit' ? $mine()?.innerText : words) => {
+    w = (w ?? '').trim(); if (mode) { quit(); clear(); } if (!w) return; const t = $('t'); t.value = [t.value.trim(), w].filter(Boolean).join(' '); grow();
+  };
+
+  // ---- Talking (the phone's own speech recognition; on iPhone, Siri must be on) -------------------------------------
+  // Hold: talk, let go to send. Tap: talk for as long as you like, tap again to send, or tap your words to fix them first.
+  // Nothing is ever sent by a pause.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  // iPhones don't give speech recognition to web apps on the home screen, only to Safari.
-  const NO_EARS = { 'not-allowed': 'The microphone is blocked. Allow it, then tap again',
-                    'service-not-allowed': navigator.standalone ? "iPhone can't listen here. Open this page in Safari" : 'Speech recognition is off. Turn on Siri, then tap again',
-                    'audio-capture': 'No microphone found' };
-  let rec = null, words = '', tapped = false;   // tapped: a tap started this turn, so it goes on until the next tap
+  const NO_EARS = { 'not-allowed': 'The microphone is blocked. Allow it for this page, then tap again.',
+                    'service-not-allowed': navigator.standalone ? 'Speech recognition is off for Yo Lasso. Turn on Siri, then swipe Yo Lasso away and open it again.' : 'Speech recognition is off. Turn on Siri, then tap again.',
+                    'audio-capture': 'No microphone found.', network: "Your words can't be turned into text without internet. Type instead, or try again." };
+  const LATE = 450, LATEST = 1500;      // ms: after you stop, the last words may still come in; this long after the last of them, and at most
+  let turn = null, words = '', put_ = '', edited = false;   // put_: what we wrote in the bubble; edited: since then you changed it
   // Pure: pieces -> one text. iPhones repeat what was already heard as a new piece (the same words, or the same words
   // plus more), so a piece that starts with the last piece, or with everything so far, replaces it.
   const joinHeard = (pieces) => {
@@ -513,84 +633,102 @@ __SYNC__
     }
     return out.join(' ');
   };
-  const finish = () => {
-    const turn = rec; if (!turn || turn.done) return;
-    turn.done = true; if (!turn.r) return turn.settle();
-    turn.r.stop();
-    setTimeout(() => { if (rec === turn) { try { turn.r?.abort(); } catch {} turn.settle(); } }, 1500);   // the iPhone doesn't always say it has stopped
-  };
-  function listen() {
-    if (!SR) return state('idle', 'This browser has no speech recognition');
-    if (rec) return;
-    hush(); words = ''; tapped = false; said('');
+  const write = (s) => { $mine().textContent = put_ = s; bottom(); }, $mine = () => live.firstChild;
+  const clear = () => { live?.remove(); live = null; mode = ''; words = deaf = ''; edited = false; session('playback'); if (!selecting()) catchUp(); paint(); };
+  // An iPhone can stop hearing for good (its microphone taken, and not given back): two turns in a row with sound and no words.
+  let deafTurns = 0; const DEAF = 'iPhone stopped hearing. Swipe Yo Lasso away and reopen it.';
+  const quit = () => { const me = turn; turn = null; clearTimeout(me?.timer); clearTimeout(me?.last); try { me?.r?.abort(); } catch {} };
+  const never = () => { if (!mode) return; quit(); note(''); clear(); };      // Never mind
+  // You're done talking. It looks sent at once, and goes out when the last words are in.
+  function finish() {
+    const me = turn; if (!me || me.done) return;
+    me.done = true; mode = 'end'; paint(); if (!me.r) return me.settle();
+    me.last = setTimeout(me.settle, LATEST); try { me.r.stop(); } catch { me.settle(); }      // the iPhone doesn't always say it has stopped
+  }
+  function listen(how) {
+    if (mode) return; if (!dest) return note('No agent to talk to. Start one on your computer.');
+    if (!SR) return note("This browser can't turn speech into text. Type instead.");
+    unselect(); hush(); note(''); words = put_ = deaf = ''; edited = false; mode = how; session('play-and-record');
+    live = add('you mine', '<span></span><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>', true); live.setAttribute('aria-live', 'off');
+    live.onclick = () => { if (mode === 'listen' && words.trim()) fix(); };
     // One turn of yours. The phone may stop its recognizer mid-sentence; the turn then carries on with a new one,
-    // and only ends when finish() says so (a tap, or letting go).
-    const turn = rec = { carry: '', r: null, done: false, blocked: '' };
-    turn.settle = () => {
-      if (rec !== turn) return;
-      rec = null;
-      if (words.trim() && !speakOn) fix();          // in Chat, what you say goes in the box first
-      else if (words.trim()) send(words);
-      else if (turn.blocked) state('idle', turn.blocked);
-      else if (busy) state('work', 'Working…');
-      else state('idle', HINT);
+    // and only ends when you say so.
+    const me = turn = { carry: '', r: null, done: false, blocked: '', timer: 0, last: 0, fast: 0, audio: false, heard: false };
+    me.settle = () => {
+      if (turn !== me) return; const w = words.trim(); quit();
+      if (me.audio && !me.heard) deafTurns++; else if (me.heard) deafTurns = 0; const why = me.blocked || (deafTurns >= 2 && !w ? DEAF : '');
+      if (mode === 'edit') return;
+      if (w && !me.done) { fix(); return note(`${why} Your words are here.`); }      // it stopped, not you: nothing is lost, or sent
+      clear(); if (w) send(w); else note(why || "I didn't hear anything. Tap to try again.");
     };
-    turn.open = () => {
-      if (rec !== turn) return;
-      const r = turn.r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = true;
+    me.open = () => {
+      if (turn !== me) return;
+      const r = me.r = new SR(), opened = Date.now(); r.lang = 'en-US'; r.interimResults = true; r.continuous = true;
+      r.onaudiostart = () => { if (turn === me) me.audio = true; };
       r.onresult = (e) => {
-        if (rec !== turn || turn.r !== r) return;
-        words = [turn.carry, joinHeard(Array.from(e.results, (x) => x[0].transcript))].filter(Boolean).join(' ');
-        said(words); $('kb').textContent = 'Edit';
+        if (turn !== me || me.r !== r) return; deaf = ''; me.heard = true;
+        words = [me.carry, joinHeard(Array.from(e.results, (x) => x[0].transcript))].filter(Boolean).join(' ');
+        if (mode === 'edit') late(); else write(words); if (me.done) { clearTimeout(me.timer); me.timer = setTimeout(me.settle, LATE); } paint();
       };
-      r.onerror = (e) => { if (rec === turn) turn.blocked ||= NO_EARS[e.error] ?? ''; };
+      r.onerror = (e) => { if (turn !== me) return; if (e.error === 'aborted' && document.hidden) return toBox(); me.blocked ||= NO_EARS[e.error] ?? ''; if (e.error === 'no-speech' && !words && !me.done) { deaf = "I can't hear anything yet. Keep talking"; paint(); } };
       r.onend = () => {
-        if (rec !== turn || turn.r !== r) return;
-        turn.r = null; turn.carry = words;
-        if (turn.done || turn.blocked || !(tapped || held)) turn.settle(); else setTimeout(turn.open, 150);
+        if (turn !== me || me.r !== r) return;
+        me.r = null; me.carry = words; me.fast = Date.now() - opened < 1500 ? me.fast + 1 : 0;
+        if (me.fast >= 3) me.blocked ||= "Listening keeps stopping. Tap to try again.";      // it stops as soon as it starts: don't go round for ever
+        if (me.done || me.blocked || mode === 'edit') me.settle(); else setTimeout(me.open, 150);
       };
-      try { r.start(); } catch { turn.r = null; turn.settle(); }
+      try { r.start(); } catch { me.r = null; me.blocked ||= "Couldn't start listening. Tap to try again."; me.settle(); }
     };
-    turn.open();
-    if (rec !== turn) return;
-    state('listen', speakOn ? 'Listening, let go to send' : 'Listening, let go when done');
+    paint(); me.open();
   }
-  const drop = () => { const r = rec; rec = null; try { r?.r?.abort(); } catch {} said(''); $('kb').textContent = 'Type'; };
-  // Your words so far, in the box, to fix before you send them. What you say next is added to them.
-  function fix(open) {
-    const all = [$('t').value.trim(), words.trim()].filter(Boolean).join(' '); words = ''; drop();
-    document.body.classList.add('typing'); $('t').value = all; grow(); if (open) { $('t').focus(); $('t').setSelectionRange(all.length, all.length); }
-    state(busy ? 'work' : 'idle', 'Fix anything, then send');
+  // Your words in their bubble, to fix before you send them.
+  const toEnd = (el) => { const s = getSelection(); s.selectAllChildren(el); s.collapseToEnd(); };
+  function fix() {
+    const el = $mine(); mode = 'edit'; edited = false; live.classList.add('edit'); live.onclick = () => el.focus(); write(words.trim());
+    el.setAttribute('contenteditable', 'plaintext-only'); if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
+    for (const [k, v] of Object.entries({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Your words', enterkeyhint: 'send' })) el.setAttribute(k, v);
+    el.oninput = () => { edited = true; paint(); bottom(); }; el.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } };
+    paint(); el.focus({ preventScroll: true }); toEnd(el); bottom();
+    const me = turn; if (me?.r) { me.last = setTimeout(me.settle, LATEST); try { me.r.stop(); } catch {} } else quit();      // the last words may still come in (late)
   }
-  const grow = () => { const t = $('t'); t.style.height = 'auto'; t.style.height = Math.max(46, t.scrollHeight + 2) + 'px'; t.scrollTop = 1e9; };
-
-  let held = null;   // { t, was }: when the button went down, and whether it was already listening
+  // They did. Anything you changed stays as you made it, and so does the place you're typing.
+  function late() {
+    const el = $mine(), now = words.trim(), s = getSelection(), n = s.focusNode; if (edited || now === put_) return;
+    const end = !el.contains(n) || n === el || (n === el.lastChild && s.focusOffset === n.length), focused = document.activeElement === el;
+    if (end) { write(now); if (focused) toEnd(el); } else if (now.startsWith(put_)) { el.append(now.slice(put_.length)); put_ = now; }
+  }
+  // The button: start, or send what's there.
+  function go() {
+    if (mode === 'listen' || mode === 'hold') finish();
+    else if (mode === 'edit') { const w = $mine().innerText.trim(); quit(); clear(); if (w) send(w); }
+    else if ($('t').value.trim()) $('type').requestSubmit(); else if (!mode) listen('listen');
+  }
+  let down = 0, up = 0, pressed = false, held = false;
   $('orb').addEventListener('pointerdown', (e) => {
-    e.preventDefault(); try { $('orb').setPointerCapture(e.pointerId); } catch {}
-    $('orb').classList.add('down'); if (speakOn) unlock();
-    held = { t: Date.now(), was: !!rec };
-    if (!rec) listen();
+    e.preventDefault(); try { $('orb').setPointerCapture(e.pointerId); } catch {}      // the keyboard stays as it is
+    down = Date.now(); pressed = true; held = !mode && !$('t').value.trim(); if (held) listen('hold');      // sound is unlocked when the finger comes up
   });
-  const up = (e) => {
-    e.preventDefault(); if (!held) return;
-    const h = held; held = null; $('orb').classList.remove('down'); if (speakOn) unlock();
-    if (Date.now() - h.t > 350) return finish();      // held: send
-    if (h.was) { if (words.trim()) finish(); else end(); return; }   // tapped while listening: send now, or stop
-    if (rec) { tapped = true; status(speakOn ? 'Listening, tap to send' : 'Listening, tap when done'); }
+  const release = (e) => {
+    e.preventDefault(); if (!pressed) return; pressed = false; up = Date.now(); if (back) unlock();
+    if (!held) return go(); held = false; if (mode !== 'hold') return;
+    if (up - down < 300) { mode = 'listen'; paint(); } else finish();
   };
-  $('orb').addEventListener('pointerup', up);
-  $('orb').addEventListener('pointercancel', up);
-  document.addEventListener('contextmenu', (e) => { if (e.target !== $('t') && !(document.body.classList.contains('chat') && e.target.closest('#feed'))) e.preventDefault(); });
-  function end() { drop(); hush(); if (busy) state('work', 'Working…'); else state('idle', HINT); }
-  $('end').onclick = end;
+  $('orb').addEventListener('pointerup', release); $('orb').addEventListener('pointercancel', release);
+  $('orb').addEventListener('click', () => { if (Date.now() - up > 700) { if (back) unlock(); go(); } });      // a keyboard, or VoiceOver
+  $('drop').onclick = never;
+  document.addEventListener('contextmenu', (e) => { if (e.target !== $('t') && !e.target.closest('#feed, #stream')) e.preventDefault(); });
 
   // ---- Typing -------------------------------------------------------------------------------------------------
-  $('said').onclick = () => { if (rec && words.trim()) fix(true); };
-  $('kb').onclick = () => { if (rec && words.trim()) return fix(true); if (document.body.classList.toggle('typing')) $('t').focus(); else $('t').blur(); };
-  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; if (!v.trim()) return; $('t').value = ''; grow(); $('t').blur(); document.body.classList.remove('typing'); if (speakOn) unlock(); drop(); send(v); };
+  const grow = () => { const t = $('t'); t.style.height = '48px'; t.style.height = Math.min(130, Math.max(48, t.scrollHeight + 2)) + 'px'; paint(); };
+  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; grow(); if (!v.trim()) return; if (back) unlock(); send(v); };      // only spaces: just cleared
   $('t').oninput = grow; $('t').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('type').requestSubmit(); } };
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAgents().then(update).then(() => { if (speakOn && !busy && !rec) show(); }); if (document.body.dataset.s !== 'idle') { lock = null; awake(true); } } });
-  state('idle', HINT); setMode(!speakOn); loadAgents().then(update).then(show);
+  // Leaving the page while you talk: your words go to the box, and nothing is sent. Coming back: the sound is woken up.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (mode === 'listen' || mode === 'hold') toBox(); return; }
+    revive(); loadAgents().then(update).then(() => { if (!busy && !still()) show(); }); if (document.body.dataset.s !== 'idle') { lock = null; awake(true); }
+  });
+  addEventListener('pageshow', (e) => { if (e.persisted) revive(); });
+  $('back').setAttribute('aria-checked', back); drawWho(); paint(); loadAgents().then(update).then(() => show());
 </script>
 </body></html>

@@ -25,11 +25,19 @@ export const inWords = (n) => n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 1
 // Words the voice gets wrong as written, spelled the way they sound.
 const SOUNDS = [[/\bPostgres(QL)?\b/gi, (m, ql) => 'Post gress' + (ql ? ' Q L' : '')], [/\bRedis\b/gi, 'Reddis']];
 const MAX_WORDS = 70;
+// An address is never read out: the words of a link are, and one on its own is "a link". On the last line by itself it's there to be
+// opened, and isn't mentioned at all.
+const URL_ = String.raw`https?:\/\/(?:[^\s()<>"]|\([^\s()<>"]*\))+`;
+const LINK = new RegExp(String.raw`!?\[([^\[\]\n]+)\]\(\s*<?${URL_}>?(?:\s+"[^"\n]*")?\s*\)`, 'gi');
+const ONLY = new RegExp(String.raw`^\s*(?:(?:[-•]|\*\s)\s*)?[*\x60<]*(?:${LINK.source}|https?:\/\/\S+)[*\x60>.]*\s*$|^\s*$`, 'i');
+const noLast = (text) => { const l = text.trim().split('\n'); while (l.length > 1 && ONLY.test(l.at(-1))) l.pop(); return l.join('\n'); };
+const ADDRESS = /<?(?:https?:\/\/|www\.)[^\s<>"`]+>?|(?<![\w@/.-])(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|gov|edu|me|sh)(?::\d+)?\/[^\s<>"`]*/gi;
+const after = (a) => { let n = a.length; for (; n; n--) { const c = a[n - 1], u = a.slice(0, n); if (!(c === ')' ? u.split(')').length > u.split('(').length : /[.,;:!?'*\]}…’”]/.test(c))) break; } return a.slice(n); };
 
 export const spoken = (text) => {
-  let t = text.replace(/```[\s\S]*?(```|$)/g, ' ')                                  // code isn't read out
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^\s*(?:[-*•]|\d+\.)\s+/gm, '').replace(/^\s*(?:#+|>)\s*/gm, '').replace(/[`*]/g, '')
-    .replace(/https?:\/\/\S+/g, 'a link').replace(/(?<!\w)(?:~|\/)?[\w.-]+(?:\/[\w.-]+){2,}/g, 'a file path')
+  let t = noLast(text.replace(/```[\s\S]*?(```|$)/g, ' '))                                 // code isn't read out
+    .replace(LINK, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(ADDRESS, (a) => 'a link' + after(a)).replace(/^\s*(?:[-*•]|\d+\.)\s+/gm, '').replace(/^\s*(?:#+|>)\s*/gm, '').replace(/[`*]/g, '')
+    .replace(/(?<!\w)(?:~|\/)?[\w.-]+(?:\/[\w.-]+){2,}/g, 'a file path')
     .replace(/→|->/g, ' to ').replace(/≈|~\s*(?=\d)/g, 'about ').replace(/±/g, ' plus or minus ').replace(/×/g, ' times ').replace(/&/g, ' and ').replace(/_/g, ' ')
     .replace(/\p{Extended_Pictographic}|\uFE0F/gu, '')
     // "212" came out as "2112": three digits without a zero in the middle, and numbers with commas, go in words.
