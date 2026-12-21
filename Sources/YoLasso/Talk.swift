@@ -7,7 +7,14 @@ import AVFoundation
   let bar = Bar(), ears = Ears(), keys = Keys(), agents = Agents()
   private var gen = 0, open = false, away = false, finishing = false, clicked = false      // clicked: you're talking by a click on the lasso, not the key
   private var talking = false { didSet { if talking != oldValue { bar.listening(talking) } } }
-  private var bridge: Run?, speech: Run?, filler: Run?
+  private var filler: Run?
+  private var bridge: Run? { didSet { goQuiet() } }
+  private var speech: Run? { didSet { goQuiet(); if (speech == nil) != (oldValue == nil) { speaker() } } }
+  // An agent turned talk back off for you: that happens once its reply is over and has been read out.
+  private var quiet = false
+  private func goQuiet() { if quiet, bridge == nil, speech == nil { quiet = false; Settings.talkBack = false; speaker() } }
+  // The speaker in the bar: talk back on or off, purple while this Mac reads something out loud.
+  private func speaker() { bar.ui("speaker", ["on": Settings.talkBack, "speaking": speech != nil]) }
   var agentsMenu: () -> NSMenu? = { nil }      // all agents to pick from, as in the lasso menu (Menu.swift)
   var demo: URL?                      // a wav instead of the microphone, and nothing is sent
 
@@ -35,6 +42,7 @@ import AVFoundation
       if let s = b["link"] as? String, let url = Talk.web(s) { browse(url) }
       if let text = b["menu"] as? String, let x = b["x"] as? Double, let y = b["y"] as? Double { let m = copyMenu(text, b["url"] as? String ?? ""); RunLoop.main.perform { MainActor.assumeIsolated { self.bar.open(m, right: x + m.size.width, bottom: y) } } }
       if let words = b["copy"] as? String { copy(words) }      // ⌘C
+      if b["talkBack"] != nil { talkBack(!Settings.talkBack) }      // the speaker in the bar
       if let text = b["again"] as? String { again(text) }
       if let words = b["submit"] as? String, !words.isEmpty, !talking { send(words) }
     }
@@ -86,11 +94,13 @@ import AVFoundation
     talking = true; finishing = false; clicked = false; wasFresh = fresh
     appear()
     keys.escape(on: true)
-    ears.start(file: demo, heard: { [self] in bar.ui("live"); log("listening") },
+    // The start sound before the microphone opens, and what it hears while that plays is left out.
+    Sounds.play(.start)
+    ears.start(file: demo, quiet: demo == nil && Settings.sounds ? Sounds.length : 0, heard: { [self] in bar.ui("live"); log("listening") },
                words: { [self] w in if g == gen { bar.ui("words", w) } },
                failed: { [self] why in
                  guard g == gen else { return }
-                 log("ears: \(why)"); talking = false; finishing = false; keys.escape(on: false)
+                 log("ears: \(why)"); talking = false; finishing = false; keys.escape(on: false); Sounds.play(.error)
                  bar.ui("idle"); bar.ui("event", ["ev": "error", "text": why])
                })
   }
@@ -100,7 +110,6 @@ import AVFoundation
     guard talking, !finishing else { return }
     finishing = true
     let g = gen
-    NSSound(named: "Tink")?.play()
     ears.finish { [self] words in
       guard g == gen else { return }
       talking = false; finishing = false; keys.escape(on: false)
@@ -108,7 +117,7 @@ import AVFoundation
       bar.value { [self] all in   // with anything you had typed before talking
         guard g == gen else { return }
         let all = all.trimmingCharacters(in: .whitespacesAndNewlines)
-        if all.isEmpty { log("nothing heard"); bar.ui("idle"); tryOut?("") } else { send(all) }
+        if all.isEmpty { log("nothing heard"); Sounds.play(.back); bar.ui("idle"); tryOut?("") } else { send(all) }
       }
     }
   }
@@ -119,7 +128,7 @@ import AVFoundation
     if wasFresh { close() } else { cancel() }
   }
   private func cancel() {
-    gen += 1; if talking { ears.cancel() }
+    gen += 1; if talking { ears.cancel(); Sounds.play(.back) }
     talking = false; finishing = false; keys.escape(on: false); bar.ui("idle", ["stopped": true])
   }
   // Esc closes the bar, but not an open conversation: there it drops what you were saying.
@@ -130,36 +139,34 @@ import AVFoundation
   // ---- the agent ----
 
   private func send(_ words: String) {
+    // Your words are on their way: the send sound, now that the microphone is closed.
     if let tryOut {
-      gen += 1; bar.ui("you", ["text": words]); bar.giveKeyboardBack()
+      gen += 1; Sounds.play(.send); bar.ui("you", ["text": words]); bar.giveKeyboardBack()
       bar.ui("event", ["ev": "text", "text": "Got it. That's all there is to it."]); bar.ui("event", ["ev": "done"])
       return tryOut(words)
     }
-    guard let to = agents.target else { return bar.ui("event", ["ev": "error", "text": "No agent to talk to"]) }
-    gen += 1; let g = gen
+    guard let to = agents.target else { Sounds.play(.error); return bar.ui("event", ["ev": "error", "text": "No agent to talk to"]) }
+    gen += 1; let g = gen; Sounds.play(.send)
     stopSpeech(); bridge?.stop(); bridge = nil
     if let shown, !shown.hasPrefix(to.terminal + " ") { bar.ui("reset"); self.shown = nil }      // you were moved, and cut in before the bar followed
     shown = shown ?? to.terminal + " "
     bar.ui("you", ["text": words, "of": shown!]); bar.giveKeyboardBack()
     if demo != nil { return }
     log("send to \(to.terminal), \(words.count) characters")
-    let aloud = Settings.speak
     Settings.last = "mac"; follow()
     var last: String?, moved = false, ended = false, filled = Date(), n = 0
-    bridge = Run(Paths.node, [Paths.helper("bridge.mjs"), to.terminal, words] + (aloud ? ["--speak"] : []), line: { [self] s in
+    bridge = Run(Paths.node, [Paths.helper("bridge.mjs"), to.terminal, words], line: { [self] s in
       guard let e = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any], let ev = e["ev"] as? String, !moved || ev == "set" else { return }
       // The agent moved you to another one: you're there at once, and only then it speaks. The reply itself stays with the one you left.
       if ev == "switch", let to = e["to"] as? [String: Any], let t = to["terminal"] as? String, let name = to["name"] as? String {
         let a = Agent(terminal: t, name: name, app: to["app"] as? String, machine: to["machine"] as? String, space: to["space"] as? String)
-        guard aloud else { return agents.pick(a) }      // a plain chat: the reply is on screen, until you say something
         moved = true; bridge = nil; return move(to: a, hello: onMac && g == gen && !talking ? to["hello"] as? String : nil)
       }
       bar.ui("event", e)
       switch ev {
-      case "sent": NSSound(named: "Pop")?.play()
-      case "queued" where aloud && !talking && onMac: filled = Date(); fill("Got it. I'll get to that right after what I'm doing.", of: to.terminal)
+      case "queued" where !talking && onMac: filled = Date(); fill("Got it. I'll get to that right after what I'm doing.", of: to.terminal)
       case "thinking", "tool":
-        if aloud, onMac, !talking, filled.timeIntervalSinceNow < -12 {
+        if onMac, !talking, filled.timeIntervalSinceNow < -12 {
           filled = Date(); n += 1
           fill(["Still working on it.", "Still on it, almost there.", "Hang on, still going."][n % 3], of: to.terminal)
         }
@@ -167,19 +174,21 @@ import AVFoundation
       // The agent changed a setting.
       case "set":
         switch e["what"] as? String {
-        case "conversation": if let on = e["to"] as? Bool { Settings.speak = on }
+        case "conversation": if let on = e["to"] as? Bool { if on { talkBack(true) } else { quiet = true; goQuiet() } }      // talk back, by its first name (chats.mjs)
         case "updates": if let on = e["to"] as? Bool { Settings.fill = on }
         default: break
         }
       case "done", "error":
         ended = true
-        if ev == "done", aloud, onMac, let last, g == gen, !talking { say(last, of: to.terminal) }
+        // Only for the conversation you're still in: not one you've since left, or while you talk. A reply not if you've since talked on your phone.
+        if g == gen, !talking, agents.target?.terminal == to.terminal, ev == "error" || onMac { Sounds.play(ev == "done" ? .reply : .error) }
+        if ev == "done", onMac, let last, g == gen, !talking { say(last, of: to.terminal) }
       default: break
       }
     }, ended: { [self] code in
       if moved { return }
       bridge = nil; sync()
-      if !ended { bar.ui("event", ["ev": "error", "text": "The message was cut off (\(code))"]) }
+      if !ended { if g == gen, !talking { Sounds.play(.error) }; bar.ui("event", ["ev": "error", "text": "The message was cut off (\(code))"]) }
     })
   }
 
@@ -188,7 +197,7 @@ import AVFoundation
   private var follower: Run?, followed: String?, news: [String] = []
   private var chat: (of: String, items: [[String: Any]], said: String)?, shown: String?      // the newest, and the chat that's in the bar
   private func follow() {
-    guard Settings.speak, tryOut == nil, demo == nil, let t = agents.target?.terminal else { follower?.stop(); followed = nil; chat = nil; news = []; return }
+    guard tryOut == nil, demo == nil, let t = agents.target?.terminal else { follower?.stop(); followed = nil; chat = nil; news = []; return }
     guard followed != t else { return }
     let other = followed != nil
     follower?.stop(); followed = t; chat = nil; news = []
@@ -205,10 +214,10 @@ import AVFoundation
     shown = chat.of; bar.ui("chat", ["of": chat.of, "items": chat.items])
   }
   // Read it out once you're not talking or typing, and no reply is on its way. Not if you've since moved to another agent,
-  // to your phone, or out of conversation mode.
+  // or to your phone.
   private func tell() {
     guard !news.isEmpty else { return }
-    guard Settings.speak, onMac, agents.target?.terminal == followed else { news = []; return }
+    guard onMac, agents.target?.terminal == followed else { news = []; return }
     let g = gen
     bar.value { [self] typed in
       guard g == gen, !news.isEmpty, !talking, bridge == nil, speech == nil, !bar.hasKeyboard, !open || typed.isEmpty else {
@@ -217,7 +226,7 @@ import AVFoundation
       let text = news.removeFirst(); log("it spoke up, \(text.count) characters")
       if !open { bar.ui("reset"); shown = nil }
       bar.show(); open = true; away = false
-      sync(); bar.ui("news", ["text": text]); say(text, of: followed)
+      sync(); Sounds.play(.reply); bar.ui("news", ["text": text]); say(text, of: followed)
       if !news.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in tell() } }
     }
   }
@@ -228,16 +237,17 @@ import AVFoundation
   // A taste of a voice.
   func sample(_ voice: String) { guard !talking else { return }; stopSpeech(); sampling = voice; speech = Voice.say("Howdy, I'm \(voice). All the tests passed, and nothing needs you.", in: voice) { [self] _ in sampling = nil; spoken() } }
   private(set) var sampling: String?
-  func converse(_ on: Bool) { Settings.speak = on; if !on { hush() } }
+  // Talk back off: replies are only shown. What's being read stops at once; a reply's speaker still reads it once more, as on the phone.
+  func talkBack(_ on: Bool) { quiet = false; Settings.talkBack = on; if !on, speech != nil || filler != nil || greeting != nil { hush() }; speaker() }
   // You picked an agent in a menu. It may have gone while the menu was open.
   func choose(_ a: Agent) {
     guard agents.list.contains(where: { $0.terminal == a.terminal }) else {
-      if isUp { bar.ui("event", ["ev": "error", "text": "\(a.name) isn’t there anymore. Pick another one."]) } else { NSSound.beep() }
+      if isUp { Sounds.play(.error); bar.ui("event", ["ev": "error", "text": "\(a.name) isn’t there anymore. Pick another one."]) } else { NSSound.beep() }
       return
     }
     // As on the phone: you leave the room, and the agent you were with keeps working.
     if a.terminal != agents.target?.terminal { bridge?.stop(); bridge = nil }
-    move(to: a, hello: Settings.speak && !talking ? a.hello : nil)
+    move(to: a, hello: talking ? nil : a.hello)
   }
   // You're with another agent: its name and its conversation first, then you hear who it is and what it said last. No hello: nothing is said.
   private func move(to a: Agent, hello: String?) {
@@ -256,11 +266,12 @@ import AVFoundation
   private func greet() {
     guard let g = greeting, speech == nil, followed == g.of, let chat else { return }
     greeting = nil; news = []
-    if open, chat.items.isEmpty, !chat.said.isEmpty { bar.ui("chat", ["of": chat.of, "items": [["kind": "say", "text": chat.said]]]) }      // not in conversation mode yet
+    if open, chat.items.isEmpty, !chat.said.isEmpty { bar.ui("chat", ["of": chat.of, "items": [["kind": "say", "text": chat.said]]]) }      // you haven't talked with it here yet
     let text = [g.hello, chat.said].filter { !$0.isEmpty }.joined(separator: " "); if !text.isEmpty { say(text, of: g.of) }
   }
   // In the voice of the agent that says it.
   private func say(_ text: String, of agent: String?) {
+    guard Settings.talkBack else { return }
     stopSpeech()
     speech = Voice.say(text, in: Voice.of(agent), ended: { [self] _ in speech = nil; bar.ui("spoken"); sync(); greet() })
     bar.ui("speaking")
@@ -275,7 +286,7 @@ import AVFoundation
   }
   private var saying = false
   // A short line so a long wait isn't silent.
-  private func fill(_ text: String, of agent: String) { guard Settings.fill else { return }; filler?.stop(); filler = Voice.say(text, in: Voice.of(agent)) { [self] _ in filler = nil } }
+  private func fill(_ text: String, of agent: String) { guard Settings.fill, Settings.talkBack else { return }; filler?.stop(); filler = Voice.say(text, in: Voice.of(agent)) { [self] _ in filler = nil } }
   private func stopSpeech(tell: Bool = true) { greeting = nil; sampling = nil; speech?.stop(); speech = nil; filler?.stop(); filler = nil; if saying, tell { bar.ui("again") }; saying = false }
   func hush() { stopSpeech(); spoken() }
 
@@ -284,7 +295,7 @@ import AVFoundation
   // Ends the conversation; the next press starts a new one.
   func close() {
     gen += 1
-    if talking { ears.cancel() }
+    if talking { ears.cancel(); Sounds.play(.back) }
     talking = false; finishing = false
     stopSpeech(); bridge?.stop(); bridge = nil
     keys.escape(on: false); bar.hide(); open = false; away = false

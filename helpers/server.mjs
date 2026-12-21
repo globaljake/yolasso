@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // The phone page's server: the page, and what it asks for. The app starts it (on Linux, systemd does):
 //   node server.mjs <port> <key file>
-// It only listens on this computer; Tailscale passes the phone's requests on to it. The page, its icon and /ping (is it ours?)
-// need no key: the page keeps the key from the link it was opened with, for this address only, and sends it as the
+// It only listens on this computer; Tailscale passes the phone's requests on to it. The page, its icon, its five short sounds
+// (/sounds/cue-<start|send|back|reply|error>.wav) and /ping (is it ours?) need no key: the page keeps the key from the link it was opened with, for this address only, and sends it as the
 // x-yolasso-key header (?k= works too). A request from another web page is turned away, except going to the page itself.
+// The terminal view's xterm.js (/xterm/xterm.js, /xterm/xterm.css, /xterm/LICENSE) needs no key either: it's the same for everyone.
 // Every other route needs the key:
 //   /herd (this computer's name and its agents), /watch?t=<terminal>&at=&id=&sub= (an agent's
-//   chat, live), /talk?t= (the conversation you've had with it), /screen?t= (its terminal), /tts?text=&t= (a wav, in that agent's voice, or
+//   chat, live), /talk?t= (the conversation you've had with it), /screen?t= (its terminal), /screen/stream?t= (its terminal, live:
+//   server-sent events, stream.mjs), /tts?text=&t= (a wav, in that agent's voice, or
 //   in ?v=), /picked (who you're talking to; POST changes it), POST /voice?v=&t= (that agent's own voice, none to go back to the
 //   default; without t, everyone's), POST /send (server-sent events), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
@@ -19,6 +21,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { agents, watch, talk } from './agents.mjs';
 import { isTerminal, screen } from './terminals.mjs';
+import * as stream from './stream.mjs';
 import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
 
@@ -72,9 +75,14 @@ if (FED) {
     if (buf.length > 1e5) buf = '';
   });
 }
+const SOUNDS = ['start', 'send', 'back', 'reply', 'error'].map((c) => `/sounds/cue-${c}.wav`);
+const XTERM = { '/xterm/xterm.js': 'text/javascript', '/xterm/xterm.css': 'text/css', '/xterm/LICENSE': 'text/plain' };      // it changes only with the app: the page asks for it by version
+const OPEN = ['GET /', 'GET /icon.png', 'GET /ping', ...SOUNDS.map((p) => `GET ${p}`), ...Object.keys(XTERM).map((p) => `GET ${p}`)];
 const routes = {
   'GET /': (q, res) => send(res, 200, 'text/html; charset=utf-8', page().html),
   'GET /icon.png': (q, res) => send(res, 200, 'image/png', fs.readFileSync(path.join(DIR, 'icon.png'))),
+  ...Object.fromEntries(SOUNDS.map((p) => [`GET ${p}`, (q, res) => send(res, 200, 'audio/wav', fs.readFileSync(path.join(DIR, p)))])),
+  ...Object.fromEntries(Object.entries(XTERM).map(([p, type]) => [`GET ${p}`, (q, res) => { res.writeHead(200, { 'content-type': type + '; charset=utf-8', 'cache-control': 'max-age=31536000, immutable', 'referrer-policy': 'no-referrer' }); res.end(fs.readFileSync(path.join(DIR, p))); }])),
   'GET /ping': (q, res) => send(res, 200, 'text/plain', 'yolasso'),
   'GET /herd': async (q, res) => json(res, { machine: NAME, agents: (await agents().catch(() => [])).map((a) => ({ ...a, voice: voices.own(a.terminal) })), picked: picked(), voices: voices.list(), voice: voices.general(), page: page().version }),
   'GET /computers': (q, res) => {
@@ -103,6 +111,7 @@ const routes = {
   'GET /watch': chat((q) => watch(q('t'), +q('at') || 0, q('id'), q('sub'))),
   'GET /talk': chat(async (q) => ({ ...await talk(q('t'), q('id'), +q('at') || 0), last: last() })),
   'GET /screen': chat((q) => screen(q('t'))),
+  'GET /screen/stream': (q, res, req) => (isTerminal(q('t')) ? stream.watch(q('t'), req, res) : send(res, 400, 'text/plain', 'which terminal?')),
   'POST /send': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
     if (!isTerminal(m?.terminal) || typeof m.words !== 'string' || !m.words) return send(res, 400, 'text/plain', 'terminal and words needed');
@@ -133,8 +142,9 @@ http.createServer({ maxHeaderSize: 1 << 18 }, async (req, res) => {      // a lo
   const open = at === 'GET /ping' || (at === 'GET /' && req.headers['sec-fetch-mode'] === 'navigate');
   if (site && !['same-origin', 'none'].includes(site) && !open) return send(res, 403, 'text/plain', 'not from here');
   const k = req.headers['x-yolasso-key'] ?? url.searchParams.get('k');
-  if (!['GET /', 'GET /icon.png', 'GET /ping'].includes(at) || url.searchParams.has('k') ? !same(k) : false) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code on your computer again.');
+  if (!OPEN.includes(at) || url.searchParams.has('k') ? !same(k) : false) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code on your computer again.');
   const route = routes[at];
   if (!route) return send(res, 404, 'text/plain', 'not found');
   try { await route(q, res, req); } catch { if (!res.headersSent) send(res, 500, 'text/plain', 'something went wrong'); else res.end(); }
 }).listen(+PORT, '127.0.0.1');
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { stream.stopAll(); process.exit(0); });      // the terminals it follows stop with it

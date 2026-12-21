@@ -7,7 +7,9 @@ enum Settings {
   static let store = UserDefaults.standard
   private static func value(_ key: String) -> Any? { store.object(forKey: key) }
 
-  static var speak: Bool { get { value("speak") as? Bool ?? true } set { store.set(newValue, forKey: "speak") } }
+  // Whether this Mac reads replies out loud. The answers are short either way. The phone has its own switch: each device decides for itself.
+  // (Until 0.6 there was also "speak", conversation mode. It's always on now, and what's stored for it is left alone.)
+  static var talkBack: Bool { get { value("talkBack") as? Bool ?? true } set { store.set(newValue, forKey: "talkBack") } }
   // In a file the phone page's server shares, so the voice is the same everywhere.
   static var voice: String {
     get { (try? String(contentsOfFile: Paths.data + "/voice", encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 } ?? "Harper" }
@@ -18,6 +20,7 @@ enum Settings {
     get { try? String(contentsOfFile: Paths.data + "/last", encoding: .utf8) }
     set { try? newValue?.write(toFile: Paths.data + "/last", atomically: true, encoding: .utf8) }
   }
+  static var sounds: Bool { get { value("sounds") as? Bool ?? true } set { store.set(newValue, forKey: "sounds") } }      // the short sounds (Sounds.swift)
   static var fill: Bool { get { value("fill") as? Bool ?? false } set { store.set(newValue, forKey: "fill") } }      // "still working on it"
   static var awake: Bool { get { value("awake") as? Bool ?? false } set { store.set(newValue, forKey: "awake") } }
   static var phone: Bool { get { value("phone") as? Bool ?? false } set { store.set(newValue, forKey: "phone") } }

@@ -1,11 +1,12 @@
 // Checks the bar's window (Bar.swift) with its real page: where clicks go, when the x is there, and that none of it takes the
 // keyboard. The window is far off the screen, and see-through.
-//   mkdir -p .build/w && cp Resources/bar.html .build/w/ && swiftc -swift-version 5 -parse-as-library checks/window.swift Sources/YoLasso/Bar.swift -o .build/w/check && .build/w/check
+//   mkdir -p .build/w && cp Resources/bar.html .build/w/ && swiftc -swift-version 5 -parse-as-library checks/window.swift Sources/YoLasso/Bar.swift -o .build/w/check && .build/w/check [folder]
+// With a folder after it, it also puts pictures of the speaker there: talk back on, speaking, and off.
 import AppKit
 import WebKit
 
 struct Key { let title = "Right Option" }
-enum Settings { static let key = Key(); static var pos: CGPoint? = CGPoint(x: -30000, y: 100) }
+enum Settings { static let key = Key(); static var talkBack = true, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
 enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
 
 @main @MainActor struct Check {
@@ -37,6 +38,23 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
     bar.ui("listen"); wait(0.3); _ = click(28, 22, 1); expect(!panel.canBecomeKey, "nor does the lasso while you talk"); bar.ui("idle"); wait(0.3)
     let lasso = panel.contentView!.subviews.first { $0.accessibilityLabel() == "Talk" }!; expect(lasso.accessibilityRole() == .button && lasso.toolTip == "Talk", "the lasso is a button with a tooltip"); bar.listening(true); expect(lasso.accessibilityLabel() == "Send", "that says what a click does")
     bar.look(nil); expect(x().isHidden, "gone when the mouse is")
+    // The speaker by the name, the same switch as in the lasso menu and Settings (Talk.talkBack; checks/conversation.swift): on, reading out loud, and off.
+    let tbJS = "(() => { const b = document.getElementById('tb'), r = b.getBoundingClientRect(); return [b.className, b.getAttribute('aria-label'), b.getAttribute('aria-checked'), getComputedStyle(b).color, getComputedStyle(b.querySelector('.slash')).opacity, String(r.x + r.width / 2 - 24), String(r.y + r.height / 2 - 24)] })()"
+    let tb = { () -> [String] in var r: [String] = []; (panel.contentView as! WKWebView).evaluateJavaScript(tbJS) { v, _ in r = v as? [String] ?? [] }; wait(0.4); return r }
+    let shot = { (name: String) in
+      guard CommandLine.arguments.count > 1 else { return }; var done = false; panel.alphaValue = 1; defer { panel.alphaValue = 0; (panel.contentView as! WKWebView).evaluateJavaScript("document.getElementById('card').style.transition = ''; 1") }      // off the screen still, but drawn
+      (panel.contentView as! WKWebView).evaluateJavaScript("document.getElementById('card').style.transition = 'none'; 1"); wait(0.6)
+      bar.picture { i in if let t = i?.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[1] + "/bar-\(name).png")) }; done = true }
+      while !done { wait(0.05) }
+    }
+    (panel.contentView as! WKWebView).evaluateJavaScript("document.head.insertAdjacentHTML('beforeend', '<style>#tb, #tb * { transition: none !important; }</style>'); 1")      // no frames are drawn here, so a transition never ends
+    bar.ui("chat", ["of": "t1 a", "items": [["kind": "you", "text": "Did the tests pass?"], ["kind": "say", "text": "Not all. Two failed, both in the date parser."]]]); wait(0.5)
+    var b = tb(); expect(b.count == 7 && b[0] == "" && b[1] == "Talk back on" && b[2] == "true" && b[3] == "rgb(138, 147, 166)" && b[4] == "0", "the speaker, on: \(b)"); shot("on")
+    bar.ui("speaker", ["on": true, "speaking": true]); bar.ui("speaking"); b = tb(); expect(b[0] == "speak" && b[3] == "rgb(177, 140, 255)" && b[4] == "0", "purple while it reads out loud: \(b)"); shot("speaking")
+    bar.ui("speaker", ["on": false, "speaking": false]); bar.ui("spoken"); b = tb(); expect(b[0] == "off" && b[1] == "Talk back off" && b[2] == "false" && b[4] == "1", "off: an x for its waves: \(b)"); shot("off")
+    let (tx, ty) = (Double(b[5]) ?? 0, Double(b[6]) ?? 0); mouse(tx, ty); expect(click(tx, ty, 1) == ["talkBack"], "a click on it turns talk back over, and doesn't open the agents")
+    expect(!panel.canBecomeKey && !panel.isKeyWindow, "nor takes the keyboard")
+    bar.ui("speaker", ["on": true, "speaking": false]); bar.ui("reset"); bar.ui("idle", ["stopped": true]); wait(0.3)
     // Press and move: from anywhere but the x, a speaker and the words of an open conversation, and then nothing is clicked. Moving a little is still a click.
     bar.ui("chat", ["of": "t1 a", "items": (1...9).flatMap { [["kind": "you", "text": "Question \($0)"], ["kind": "say", "text": "Answer \($0), long enough to fill a line of the bar and go on to the next one."]] }]); bar.ui("spoken"); wait(1)
     var hand = CGPoint.zero; bar.mouse = { hand }
@@ -47,6 +65,7 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
       hand.x = by; hand.y = -by; send(.leftMouseDragged, p); let moved = panel.frame.minX - from.minX; expect(abs((from.maxY - panel.frame.maxY) - moved) < 0.01, "up and down too")
       send(.leftMouseUp, p); wait(0.4); return (first, moved, got)
     }
+    do { let b = tb(), (tx, ty) = (Double(b[5]) ?? 0, Double(b[6]) ?? 0), home = panel.frame, d = drag(tx, ty, 40, 0.2); expect(d.moved == 0 && panel.frame == home && d.got == ["talkBack"], "pressing on the talk back speaker doesn't drag the bar: \(d)") }
     let speaker = { (x: Double, y: Double) in      // of the last reply
       var r: [Double] = []; (panel.contentView as! WKWebView).evaluateJavaScript("(() => { const r = [...document.querySelectorAll('.again')].at(-1).getBoundingClientRect(); return [r.x + r.width / 2 - 24, r.y + r.height / 2 - 24] })()") { v, _ in r = v as? [Double] ?? [] }; wait(0.3); return (r[0], r[1])
     }

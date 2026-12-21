@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The `yolasso` command for Linux: sets up the phone companion app and shows the code to scan. It starts nothing by itself:
-// systemd runs helpers/server.mjs, and Tailscale gives it a private address. What it does is in page.mjs, which the Mac app uses too:
+// The `yolasso` command for a computer that only hosts (Linux, or another Mac): sets up the phone companion app and shows the code to scan. It starts nothing by itself:
+// systemd (launchd on a Mac) runs helpers/server.mjs, and Tailscale gives it a private address. What it does is in page.mjs, which the Mac app uses too:
 // with --json after it, a command answers in JSON (machine() there).
 import fs from 'node:fs';
 import * as page from './page.mjs';
@@ -31,12 +31,12 @@ export const picture = (text) => {
 };
 
 const stop = (code, more, again = 'yolasso setup') => { const t = trouble(code, more); console.error(`\n${t.say}${again ? ` Then run: ${again}` : ''}${t.run || t.url ? `\n\n  ${t.run ?? t.url}` : ''}`); };
-function show() { console.log(`\nScan this with your phone's camera. The phone needs Tailscale too, signed in to the same account.\n\n${picture(page.secret())}\n\n${page.secret()}\n\nThis link is a key to your agents: don't share it.`); }
+function show() { console.log(`\nScan this with your phone's camera. The phone needs Tailscale too, signed in to the same account.\n\n${picture(page.code(page.secret()))}\n\n${page.secret()}\n\nThis link is a key to your agents: don't share it.`); }
 
 const commands = {
   async setup() {
     await page.start(); console.log('✓ The phone companion app is running');
-    page.teach(); console.log('✓ Your agents know conversation mode');
+    page.teach(); console.log('✓ Your agents know how to talk with you');
     await page.connect(true); console.log('✓ Connected with Tailscale'); show();
     const { note } = await page.status(); if (note) stop(note, {}, '');
   },

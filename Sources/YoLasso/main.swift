@@ -23,7 +23,7 @@ app.run()
   let phone = Phone(), model = Model(), computers = Computers()
   var setup: Setup!, settings: SettingsWindow!
   func applicationDidFinishLaunching(_: Notification) {
-    talk = Talk()
+    talk = Talk(); Sounds.prepare()
     setup = Setup(talk, model, phone, computers)
     if Settings.ready { Voice.teach() }      // keeps the skill up to date with the app
     settings = SettingsWindow(talk, phone, setup, computers)

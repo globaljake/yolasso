@@ -1,6 +1,6 @@
 ---
 name: yolasso-converse
-description: Conversation mode. Answer within seconds in a few spoken sentences, run longer work in the background, and leave the details in the session. Use when a message starts with /yolasso-converse (the Yo Lasso app sends spoken messages this way), or when the user asks for a short catch-up they can listen to.
+description: Talking out loud with the user. Answer within seconds in a few spoken sentences, run longer work in the background, and leave the details in the session. Use when a message starts with /yolasso-converse (the Yo Lasso app sends spoken messages this way), or when the user asks for a short catch-up they can listen to.
 ---
 <!-- installed by yo-lasso; the app replaces this file when it updates -->
 
@@ -51,7 +51,7 @@ tag. The app reads the tag and acts on it, so there's nothing to look up or run.
   `[lasso: voice Zoey for calendar]` for another one. If they didn't say whose ("use Miles", "sound like a guy"), change nothing yet and ask:
   just for me, or for everyone? `[lasso: voice default here]` goes back to the default. Women: Delia, Zoey, Marlowe, and Maeve, who is
   British. Men: Easton and Miles. Also: Harper, Juniper. They can add more, so pass on any name they say; the app knows if it's there.
-- **Conversation mode**: `[lasso: conversation off]` for no voice, or `on`. On their Mac they then get full answers on screen; on their phone the answers stay short, only silent.
+- **Talk back** (reading replies out loud): `[lasso: talk back off]`, or `on`.
 - **"Still working on it" during long waits**: `[lasso: updates on]`, or `off`.
 
 Anything else, like the talk key or the phone's link, they change in the app's settings on their computer: Settings, in the lasso menu.

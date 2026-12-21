@@ -6,7 +6,7 @@ import WebKit
 // pick an agent, your phone.
 // This class owns the state and sends all of it to Resources/setup.html, which draws it and reports clicks.
 @MainActor final class Setup: NSObject, WKScriptMessageHandler, NSWindowDelegate {
-  static let steps = ["welcome", "allow", "key", "try", "voice", "agent", "phone"]
+  static let steps = ["welcome", "allow", "key", "voice", "agent", "phone", "try"]      // "try" is last: by then the speech model is here
   var fake: [String: Any]?            // pretend values, for pictures (see Demo.swift)
   private let talk: Talk, model: Model, phone: Phone, computers: Computers
   // The phone step, once this Mac is connected: which computers host the phone companion app (`pick`), putting it on them
@@ -64,9 +64,9 @@ import WebKit
   // ---- the page ----
 
   func go(_ to: String) {
-    step = to
+    let codes = step == "try" && part == "scan"; step = to      // back from the last step: the codes are still there
     if fake == nil { talk.tryOut = { [self] words in heard = words; missed = words.isEmpty; draw() } }
-    if fake == nil, !Settings.ready { Settings.step = to }; pick.cancel(); if to == "phone" { phone.check(); computers.look(); part = "pick"; asked = [:] }; if to == "voice", fake == nil { Voice.teach() }; if step != "voice" { talk.hush() }; talk.deaf = to != "try"; draw()
+    if fake == nil, !Settings.ready { Settings.step = to }; pick.cancel(); if to == "phone" { phone.check(); computers.look(); if !codes { part = "pick" }; asked = [:] }; if to == "voice", fake == nil { Voice.teach() }; if step != "voice" { talk.hush() }; talk.deaf = to != "try"; draw()
   }
   func draw() {
     let k = Settings.key
@@ -104,6 +104,7 @@ import WebKit
     case "loaded": draw()
     case "rex": NSWorkspace.shared.open(URL(string: "https://www.superlogical.com/rex/download")!)
     case "herdr": NSWorkspace.shared.open(URL(string: "https://herdr.dev/download/")!)
+    case "appStore": if let l = b["arg"] as? String, l.hasPrefix("https://apps.apple.com/"), let u = URL(string: l) { NSWorkspace.shared.open(u) }
     case "back": if step == "phone", part != "pick", hostable { part = "pick"; draw() } else if at > 0 { go(Self.steps[at - 1]) }
     case "toggle": if let id = b["arg"] as? String, usable.contains(where: { $0.id == id }) { if picked.contains(id) { picked.remove(id) } else { picked.insert(id) }; draw() }
     case "host": host()
@@ -113,7 +114,7 @@ import WebKit
     case "next":
       if step == "welcome" { model.download() }
       if step == "allow" { talk.listenForKeys() }           // both are allowed by now
-      if at + 1 < Self.steps.count { go(Self.steps[at + 1]) } else { Settings.ready = true; Settings.step = nil; window?.close() }
+      if at + 1 < Self.steps.count { go(Self.steps[at + 1]) } else { Settings.ready = true; Settings.step = nil; Sounds.play(.send); window?.close() }      // you're all set
     case "mic": mic == "ask" ? AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { self.draw(); self.comeBack() } } } : Permission.mic.openSettings()
     case "keys":
       if keysAsked { Permission.keys.openSettings() } else { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
@@ -134,7 +135,7 @@ import WebKit
 
   // ---- hosting the phone companion app ----
 
-  // Other computers it could go on: not one that can't be reached or can't have it (a Mac, say). Those are shown greyed.
+  // Other computers it could go on: not one that can't be reached or can't have it (an Intel Mac, say). Those are shown greyed.
   private var usable: [Computer] { [Computer.mac] + computers.others.filter { ![.gone, .cannot].contains($0.state) } }
   private var hostable: Bool { (phone.link != nil || (fake?["phone"] as? [String: Any])?["at"] as? String == "on") && usable.count > 1 }
   // Only what you picked happens: one that's off or stuck is turned on, one that's busy is followed, one without it is set up.
@@ -160,7 +161,7 @@ import WebKit
     }
   }
   private func done(_ c: Computer) -> Bool { computers.failed[c.id] == nil && computers.doing[c.id] == nil && (c.id == "mac" || c.state == .on) }
-  // Its code: the always-on one first.
+  // Its code: another computer's first, then this Mac's.
   private var showing: String {
     let up = hosting.filter { id in computers.list.first { $0.id == id }.map(done) ?? false }
     return up.contains(shown) ? shown : up.first { $0 != "mac" } ?? up.first ?? ""
@@ -169,16 +170,18 @@ import WebKit
     guard hostable else { return [:] }
     let all = computers.list.map { c -> [String: Any] in
       let no = c.id != "mac" && [.gone, .cannot].contains(c.state), f = computers.failed[c.id], d = computers.doing[c.id]
-      let why = c.id == "mac" ? "Serves while this Mac is awake" : c.state == .gone ? "Can’t reach it right now" : no ? (c.trouble?.code == "mac" ? "A Mac: open Yo Lasso there instead" : c.trouble?.say ?? "It can’t have it") : "Serves around the clock"
+      // Only what's in the way: where and how long a computer serves is for you to decide.
+      let why = c.id == "mac" ? "" : c.state == .gone ? (c.trouble?.code == "remote-login" ? "Turn on Remote Login there: System Settings → General → Sharing" : "Can’t reach it right now")
+        : no ? (["mac": "Already runs Yo Lasso", "intel": "Needs an Apple silicon Mac"][c.trouble?.code ?? ""] ?? c.trouble?.say ?? "It can’t have it") : ""
       let now = f.map { $0.trouble.say } ?? d.map { d in ["copy": "Copying Yo Lasso over", "download": "Downloading what it needs", "start": "Starting the phone companion app", "connect": "Connecting with Tailscale"][d.steps.last ?? ""] ?? "Getting ready" } ?? (c.id == "mac" || c.state == .on ? "Ready" : "Waiting")
-      return ["id": c.id, "name": c.name, "no": no, "why": why, "linux": c.id != "mac", "now": now, "failed": f != nil, "run": f?.trouble.run ?? "", "done": done(c)]
+      return ["id": c.id, "name": c.name, "no": no, "why": why, "now": now, "failed": f != nil, "run": f?.trouble.run ?? "", "done": done(c)]
     }
     let up = hosting.filter { id in all.first { $0["id"] as? String == id }?["done"] as? Bool == true }, show = showing
     var qr = "", lost = false
     if part == "scan", !show.isEmpty {
       if show == "mac" { qr = phone.link.flatMap(Phone.png) ?? "" } else if let l = computers.cached(show) { qr = Phone.png(l) ?? "" } else { lost = asked[show] != nil && !computers.fetching(show) }
     }
-    return ["hosts": all, "picked": Array(picked), "part": part, "hosting": hosting, "up": up, "shown": show, "qr": qr, "lost": lost, "busy": part == "busy" && hosting.contains { computers.doing[$0] != nil }]
+    return ["hosts": all, "ticked": ticked, "picked": Array(picked), "part": part, "hosting": hosting, "up": up, "shown": show, "qr": qr, "lost": lost, "busy": part == "busy" && hosting.contains { computers.doing[$0] != nil }]
   }
 
   // ---- the key ----

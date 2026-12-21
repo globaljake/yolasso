@@ -115,7 +115,7 @@ async function watchOther(t, from, id) {
   const { at, items } = await readChat(chat, id === chat.id ? from : 0);
   return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => !['end', 'app'].includes(i.kind)).slice(-80).map((i) => ({ kind: i.kind, text: short(i.kind === 'say' ? unmark(i.text) : i.text, LONG[i.kind] ?? 400) })), running: [] };
 }
-// The conversation you've had with an agent in conversation mode, wherever you said it, in the chat it's in now (its last 8 MB).
+// The conversation you've had with an agent through Yo Lasso, wherever you said it, in the chat it's in now (its last 8 MB).
 // Asking again with the `id` and `at` you got is cheap: there are only items if you said something, or a turn ended, since.
 // What was read is kept, so only new lines are read, however many ask. Which chat it's in is looked up now and then.
 // `said` is what you hear when you're moved to it: its question if it's waiting on one, or else the conversation's last answer.

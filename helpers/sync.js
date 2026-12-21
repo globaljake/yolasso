@@ -80,7 +80,7 @@ const BUTTON = `.lasso { position: relative; z-index: 0; border-radius: 50%; dis
   .lasso::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: var(--c); opacity: 0; pointer-events: none; } .lasso.listen::before { opacity: .28; animation: breathe 1.2s ease-in-out infinite; }
   .lasso .la { display: block; overflow: visible; } .lasso .b { transform-box: fill-box; transform-origin: center; }
   .lasso:is(.listen, .talk) .b { animation: bars .9s ease-in-out infinite; } .lasso.work .b { animation: wait 1.2s ease-in-out infinite; } .lasso .b:nth-of-type(3) { animation-delay: -.6s !important; } .lasso .b:nth-of-type(4) { animation-delay: -.3s !important; }
-  @keyframes breathe { 50% { transform: scale(1.24); opacity: .14; } } @keyframes bars { 0%, 100% { transform: scaleY(.6); } 40% { transform: scaleY(1.5); } 70% { transform: scaleY(.9); } } @keyframes wait { 50% { opacity: .25; } }
+  @keyframes breathe { 50% { transform: scale(1.24); opacity: .14; } } @keyframes bars { 0%, 100% { transform: scaleY(.55); } 40% { transform: scaleY(1); } 70% { transform: scaleY(.75); } } @keyframes wait { 50% { opacity: .25; } }
   @media (prefers-reduced-motion: reduce) { .lasso, .lasso * , .lasso::before { animation: none !important; transition: none !important; } }`;
 // Puts it in that button, or only changes its state.
 const lasso = (el, state) => {

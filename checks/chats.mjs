@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { READ, ALOUD, NOTE, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud } from '../helpers/chats.mjs';
 import { entry, watchItems, inOrder, meant, find, listFor } from '../helpers/agents.mjs';
+import { buildMessage } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
 import { computers, placeOf, shape } from '../helpers/rex.mjs';
 import { isTerminal, machineOf } from '../helpers/terminals.mjs';
@@ -52,7 +53,7 @@ assert.equal(titleOf({ status: { app: 'codex' }, title: 'What is here? | work' }
 const chats = [{ id: 'old', began: 100, touched: 900 }, { id: 'new', began: 500, touched: 600 }];
 assert.equal(likeliest(chats, 490, true).id, 'old'); assert.equal(likeliest(chats, 490, false).id, 'new'); assert.equal(likeliest([], 1, true), null);
 
-// The conversation: only what was said in conversation mode, with its final answer.
+// The conversation: only what was said through Yo Lasso, with its final answer.
 const cmd = (args) => ({ type: 'user', message: { content: `<command-message>lasso-converse</command-message>\n<command-name>/lasso-converse</command-name>\n<command-args>${args}</command-args>` } });
 const says = (t) => ({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } }), user = (t) => ({ type: 'user', message: { content: t } }), end = { kind: 'end' };
 const claude = [user('Typed at the desk'), says('A long answer'), end, cmd('Did it work?'), says('Checking.'), says('Yes, all of it.'), end, says('Looking.'), says('Later news.'), end, says('[lasso: nothing new]'), end, says('Not over yet'), cmd(''), says('All done.'), end, user(`Plain way\n\n${ALOUD}`), says('Sure.'), end,
@@ -95,6 +96,9 @@ for (const [want, got] of [['latest', 't1'], ['the latest agent on server 1', 'b
 assert.equal(find(busy, 'needs me on the mac').none, 'Nobody needs you right now there.'); assert.equal(find([...busy, doing(herd[1], 'idle', 1, 1, 'latest')], 'latest').who[0].terminal, 't2');
 const list = listFor(busy, 't1', new Map([['t1', now - 60e3 * 2]]), now); assert.match(list, /- trading \(you\) \| main, this app's computer \| idle \| 5 min ago \| 2 min ago\n- notes apps \| main, server-1 \| needs the user \| .* \| not lately/);
 assert.deepEqual(tagsIn('[lasso: agents]'), [{ what: 'agents', to: '' }]);
+// Talk back, also by its old name: both reach the Mac and the phone as the same thing.
+for (const on of ['on', 'off']) for (const name of ['talk back', 'Talk back', 'talkback', 'conversation']) assert.deepEqual(tagsIn(`Sure. [lasso: ${name} ${on}]`), [{ what: 'conversation', to: on }], name);
+assert.ok(ALOUD.includes('[lasso: talk back off]') && !ALOUD.includes('[lasso: conversation')); assert.equal(buildMessage({ words: 'Hi', skill: true }), '/yolasso-converse Hi'); assert.equal(buildMessage({ words: 'Hi' }), `Hi\n\n${ALOUD}`);
 assert.deepEqual(conversation([cmd('Who is there?'), says('Let me look. [lasso: agents]'), end, user(`\n\n<pasted_content id="1">\n${list}\n</pasted_content>`), says('Three of them.'), end, says('And news.'), end].flatMap((e) => (e.kind ? [e] : watchItems(e)))).map((i) => i.text), ['Who is there?', 'Three of them.', 'And news.']);
 
 // Rex's terminals, and addresses.

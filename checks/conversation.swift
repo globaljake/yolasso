@@ -1,5 +1,5 @@
 // Checks the conversation in the Mac app (Talk.swift) with a made-up bar, voice, microphone and agents: no window, no sound.
-//   swiftc -swift-version 5 -parse-as-library checks/conversation.swift Sources/YoLasso/Talk.swift -o .build/check-conversation && .build/check-conversation
+//   swiftc -swift-version 5 -parse-as-library checks/conversation.swift Sources/YoLasso/{Talk,Sounds}.swift -o .build/check-conversation && .build/check-conversation
 import AppKit
 
 struct NSSound { init?(named: String) { nil }; func play() {}; static func beep() {} }
@@ -9,10 +9,10 @@ func AXIsProcessTrusted() -> Bool { true }
 enum AVCaptureDevice { enum Status { case authorized, notDetermined }; enum Kind { case audio }; static func authorizationStatus(for _: Kind) -> Status { .authorized }; static func requestAccess(for _: Kind, completionHandler _: @escaping (Bool) -> Void) {} }
 struct Agent { var terminal: String, name: String; var app: String? = nil, machine: String? = nil, space: String? = nil; var hello: String? = nil }
 struct Key { let title = "key", rawValue = "key" }
-enum Settings { static var speak = true, fill = false, last: String? = "mac"; static let key = Key() }
+enum Settings { static var talkBack = true, fill = false, sounds = true, last: String? = "mac"; static let key = Key() }
 enum Paths { static let node = "node"; static func helper(_ p: String) -> String { p }; static func model() -> String? { nil } }
 @MainActor final class Keys { var down = {}, up = {}, shortcut = {}, escape = {}; func start() {}; func restart() {}; func escape(on _: Bool) {} }
-@MainActor final class Ears { var on = false, done: (String) -> Void = { _ in }; func load(_: String?) {}; func cancel() { on = false }; func finish(_ f: @escaping (String) -> Void) { on = false; done = f }; func start(file _: URL?, heard _: @escaping () -> Void, words _: @escaping (String) -> Void, failed _: @escaping (String) -> Void) { on = true } }
+@MainActor final class Ears { var on = false, quiet = -1.0, done: (String) -> Void = { _ in }, failed: (String) -> Void = { _ in }; func load(_: String?) {}; func cancel() { on = false }; func finish(_ f: @escaping (String) -> Void) { on = false; done = f }; func start(file _: URL?, quiet: Double, heard _: @escaping () -> Void, words _: @escaping (String) -> Void, failed: @escaping (String) -> Void) { on = true; self.quiet = quiet; self.failed = failed } }
 @MainActor final class Agents {
   var changed: () -> Void = {}, list = [Agent(terminal: "t1", name: "trading", hello: "Trading."), Agent(terminal: "t12", name: "notes", hello: "Notes.")]
   lazy var target: Agent? = list[0]
@@ -58,7 +58,6 @@ enum Voice {
     Run.running("follow")!.say(chat("b")); expect(t.bar.did.contains("chat t12 b") && speech == ["t12", "Notes. Last."], "then it speaks, in its own voice"); Run.running("voice")!.end(); wait(0.1); expect(speech == nil && t.bar.did.last != "speaking", "once")
     Run.running("follow")!.say(chat("b", news: ["News."])); expect(speech == ["t12", "News."], "what it says later is news")
     t = start(); t.choose(t.agents.list[1]); expect(Run.running("bridge.mjs") == nil, "picking another agent stops following the one you left")
-    Settings.speak = false; t = start(); t.choose(t.agents.list[1]); expect(speech == nil && t.agents.target?.name == "notes", "no voice outside conversation mode"); Settings.speak = true
     // Moved by an agent: the same, and what the old one said isn't read out.
     t = start(); moved(Run.running("bridge.mjs")!); expect(t.agents.target?.name == "notes" && t.bar.did.contains("chat t12 ") && !t.bar.did.contains("event") && speech == nil, "moved before anything is said")
     Run.running("follow")!.say(chat("b")); expect(t.bar.did.last == "speaking" && speech == ["t12", "Notes. Last."], "then its last message"); expect(!Run.all.contains { $0.args.last == "Moving you." }, "never the old one's")
@@ -76,6 +75,27 @@ enum Voice {
     // The speaker on a reply.
     t = start(); answer(t); Run.running("voice")!.end(); t.bar.message(["again": "Hello."]); expect(speech == ["t1", "Hello."], "a reply again"); t.bar.message(["again": ""]); expect(speech == nil && t.bar.did.contains("again"), "and stop")
     t.bar.message(["again": "Hello."]); t.press(); expect(speech == nil, "talking stops it"); t.bar.did = []; t.bar.message(["again": "Hello."]); expect(speech == nil && t.bar.did.contains("again"), "not while you talk, and the speaker doesn't stay lit")
+    // Talk back off: replies, news, hellos and "still working" are shown, never said. The agent is sent the same thing: it always answers short (bridge.mjs).
+    Settings.talkBack = false; Settings.fill = true; t = start(); expect(Run.running("bridge.mjs")?.args == ["bridge.mjs", "t1", "hi"], "your words go out the same with talk back off")
+    let b = Run.running("bridge.mjs")!; b.say(["ev": "queued"]); b.say(["ev": "text", "text": "Hello."]); b.say(["ev": "done"]); b.end(); expect(t.bar.did.contains("event") && !t.bar.did.contains("speaking"), "the answer is shown")
+    Run.running("follow")!.say(chat("a", news: ["News."])); t.choose(t.agents.list[1]); Run.running("follow")!.say(chat("b")); wait(4.3)
+    expect(!Run.all.contains { $0.args.first == "voice" }, "and nothing is said: \(Run.all.filter { $0.args.first == "voice" }.map(\.args))")
+    t.bar.message(["again": "Hello."]); expect(speech == ["t12", "Hello."], "a reply's speaker still reads it once more, as on the phone"); t.bar.message(["again": ""])
+    Settings.talkBack = true; Settings.fill = false
+    t = start(); answer(t); expect(speech == ["t1", "Hello."], "read out"); t.talkBack(false); expect(speech == nil && !Settings.talkBack, "turned off while it's read: it stops at once")
+    Run.running("follow")!.say(chat("a", news: ["Later."])); expect(speech == nil, "and stays quiet"); t.talkBack(true); expect(speech == nil, "on again: nothing old comes back")
+    // The speaker in the bar: the same switch (the lasso menu and Settings read Settings.talkBack), and it hears when this Mac starts and stops reading.
+    t = start(); t.bar.did = []; answer(t); expect(t.bar.did.filter { $0 == "speaker" }.count == 1, "the bar's speaker hears it starts reading: \(t.bar.did)"); t.bar.did = []
+    t.bar.message(["talkBack": true]); expect(!Settings.talkBack && speech == nil && t.bar.did.contains("speaker"), "a click on it turns talk back off, and stops the reading")
+    t.bar.message(["talkBack": true]); expect(Settings.talkBack && speech == nil, "and on again, with nothing old coming back")
+    // An agent turns it off or on ([lasso: talk back off], or conversation off from an older skill: both come as `conversation`, checks/chats.mjs). Off waits until that reply was read out.
+    let asked = { (on: Bool, talkFirst: Bool) in t = start(); Settings.talkBack = !on; let b = Run.running("bridge.mjs")!; b.say(["ev": "text", "text": "Sure."]); b.say(["ev": "set", "what": "conversation", "to": on]); if talkFirst { t.press() }; b.say(["ev": "done"]); b.end() }
+    asked(false, false); expect(Settings.talkBack && speech == ["t1", "Sure."], "asked for quiet: the reply is still read out"); t.bar.did = []; Run.running("voice")!.end(); expect(!Settings.talkBack && t.bar.did.contains("speaker"), "then it's off, and the bar shows it")
+    asked(false, false); t.press(); expect(!Settings.talkBack && speech == nil, "cut short: off right then"); asked(false, true); expect(!Settings.talkBack && speech == nil, "or never read out, as you were talking")
+    asked(false, false); t.talkBack(true); Run.running("voice")!.end(); expect(Settings.talkBack, "what you choose yourself meanwhile stays")
+    Settings.talkBack = true; t = start(); Run.running("bridge.mjs")!.say(["ev": "set", "what": "conversation", "to": false]); t.bar.message(["submit": "more"]); expect(!Settings.talkBack, "nor is it lost when you say something else")
+    Settings.talkBack = true; t = start(); let mv = Run.running("bridge.mjs")!; moved(mv); mv.on = true; mv.say(["ev": "set", "what": "conversation", "to": false]); Run.running("follow")!.say(chat("b")); expect(!Settings.talkBack && speech == nil, "off along with a move: quiet at once, as on the phone")
+    asked(true, false); expect(Settings.talkBack && speech == ["t1", "Sure."], "asked to talk again: that reply is already read out")
     // Links and copying.
     t = start(); var went: [String] = [], copied: [String] = []; t.browse = { went.append($0.absoluteString) }; t.copy = { copied.append($0) }
     for s in ["https://example.com/a?b=1&c=2", "HTTP://example.com", "file:///etc/passwd", "javascript:alert(1)", "x-apple.systempreferences:", "https://", ""] { t.bar.message(["link": s]) }; expect(went == ["https://example.com/a?b=1&c=2", "HTTP://example.com"], "only web pages open: \(went)")
@@ -109,6 +129,30 @@ enum Voice {
     // Something happens while it's fading.
     t = start(); answer(t); Run.running("voice")!.end(); t.bar.message(["rest": true]); wait(0.1); Run.running("follow")!.say(chat("a", news: ["News."])); wait(0.5); expect(t.bar.up && t.isUp && speech?.last == "News.", "news brings it back")
     t = start(); answer(t); Run.running("voice")!.end(); t.bar.did = []; t.bar.message(["rest": true]); wait(0.1); t.bar.mouseOver = true; wait(0.5); expect(t.bar.up && t.bar.did == ["away", "rest"], "so does your mouse: \(t.bar.did)")
+    // The sounds (Sounds.swift), each at its moment: nothing is played, only written down.
+    var played: [Cue] = []; Sounds.out = { played.append($0) }
+    let talked = { (words: String) in t.press(); t.release(); t.bar.typed = words; t.ears.done(words) }
+    t = start(); played = []; t.press(); expect(played == [.start] && t.ears.quiet == Sounds.length, "start, as the microphone opens, and what it hears while that plays is left out: \(played)")
+    t.release(); expect(played == [.start], "nothing yet while the microphone is still open"); t.bar.typed = "hello"; t.ears.done("hello"); expect(played == [.start, .send] && Run.running("bridge.mjs")?.args[2] == "hello", "send, once your words are on their way: \(played)")
+    answer(t); expect(played.last == .reply && played.count == 3, "reply, when the answer is there"); Run.running("voice")!.end()
+    t.bar.typed = ""; Run.running("follow")!.say(chat("a", news: ["Later."])); expect(played.last == .reply && played.count == 4, "and when it speaks up later"); Run.running("voice")!.end()
+    t = start(); played = []; t.bar.message(["submit": "typed"]); expect(played == [.send], "typed words too")
+    t = start(); played = []; t.press(); answer(t); expect(played == [.start], "no reply while you talk, nor for what you said before: \(played)"); t.keys.escape()
+    t = start(); played = []; t.agents.pick(t.agents.list[1]); answer(t); expect(played.isEmpty, "nor in a conversation you've since left: \(played)"); t.agents.pick(t.agents.list[0])
+    t = start(); played = []; Settings.last = "1234"; answer(t); expect(played.isEmpty, "nor when you've since talked on your phone: \(played)"); Settings.last = "mac"
+    t = start(); played = []; Run.running("bridge.mjs")!.say(["ev": "error", "text": "Can't reach it"]); expect(played == [.error], "error, when sending went wrong")
+    t = start(); played = []; Run.running("bridge.mjs")!.end(); expect(played == [.error], "error, when it was cut off")
+    t = start(); played = []; t.press(); t.ears.failed("No microphone"); expect(played == [.start, .error], "error, when the microphone can't be had: \(played)")
+    t = start(); played = []; t.agents.target = nil; t.bar.message(["submit": "anyone?"]); expect(played == [.error], "error, with no agent to talk to"); t.agents.target = t.agents.list[0]
+    t = start(); t.listenForKeys(); played = []; t.keys.down(); t.keys.escape(); expect(played == [.start, .back], "back, on Esc: \(played)")
+    t = start(); t.listenForKeys(); answer(t); Run.running("voice")!.end(); t.bar.opened = true; played = []; t.keys.down(); t.keys.escape(); expect(played == [.start, .back] && t.bar.up, "back, when Esc drops your words in an open conversation")
+    t = start(); t.listenForKeys(); played = []; t.keys.down(); t.keys.shortcut(); expect(played == [.start, .back], "back, when the key was part of a shortcut")
+    t = start(); played = []; talked(""); expect(played == [.start, .back], "back, when nothing was heard: \(played)")
+    t = start(); played = []; t.bar.message(["escape": true]); expect(played.isEmpty, "closing a bar you're not talking in is quiet")
+    var tried: [String] = []; t = start(); t.tryOut = { tried.append($0) }; played = []; talked("howdy"); expect(played == [.start, .send] && tried == ["howdy"], "trying the key in setup sounds the same: \(played)"); t.tryOut = nil
+    // Turned off in Settings: none of them, and the microphone leaves nothing out.
+    Settings.sounds = false; t = start(); played = []; t.listenForKeys(); talked("hello"); answer(t); Run.running("voice")?.end(); t.bar.typed = ""; Run.running("follow")!.say(chat("a", news: ["Later."])); t.keys.down(); expect(t.ears.quiet == 0, "with sounds off it hears from the start"); t.ears.failed("No microphone"); t.keys.down(); t.keys.escape(); Run.running("bridge.mjs")?.say(["ev": "error"])
+    expect(played.isEmpty, "with sounds off, none: \(played)"); Settings.sounds = true
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

@@ -1,0 +1,4 @@
+xterm.js 6.0.0 (the npm package @xterm/xterm@6.0.0), for the phone page's session view.
+lib/xterm.js and css/xterm.css as they come, without the source map line at the end of xterm.js. MIT licence: LICENSE.
+  xterm.js   sha256 98d0973151aff2991d335b1adbbdac2e14da26341abe329d677d4c0034402bdf
+  xterm.css  sha256 854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6

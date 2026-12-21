@@ -28,11 +28,13 @@ final class Ears: @unchecked Sendable {
   // The engine stops the whole app on exit unless it has been let go first.
   func unload() { q.sync { closeMic(); transcribe_session_free(session); transcribe_model_free(model); session = nil; model = nil } }
 
-  // `file` plays a 16 kHz wav in place of the microphone (for tests).
-  @MainActor func start(file: URL? = nil, heard: @escaping @MainActor () -> Void, words: @escaping @MainActor (String) -> Void,
+  // `file` plays a 16 kHz wav in place of the microphone (for tests). The first `quiet` seconds from now are left out: the
+  // start sound (Sounds.swift) is playing then, and isn't words.
+  @MainActor func start(file: URL? = nil, quiet: Double = 0, heard: @escaping @MainActor () -> Void, words: @escaping @MainActor (String) -> Void,
                         failed: @escaping @MainActor (String) -> Void) {
     turn += 1
     let me = turn
+    let until = Date() + quiet
     let main: @Sendable (@escaping @MainActor () -> Void) -> Void = { f in DispatchQueue.main.async { MainActor.assumeIsolated { if self.turn == me { f() } } } }
     q.async { [self] in
       closeMic()
@@ -42,6 +44,7 @@ final class Ears: @unchecked Sendable {
       let status = transcribe_stream_begin(session, nil, nil)
       guard status == TRANSCRIBE_OK else { return main { failed("Speech to text: " + self.text(status)) } }
       let take: ([Float]) -> Void = { [self] pcm in
+        if Date() < until { return }
         q.async { [self] in
           guard active == me, !pcm.isEmpty else { return }
           let s = transcribe_stream_feed(session, pcm, Int32(pcm.count), nil)

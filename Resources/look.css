@@ -38,3 +38,8 @@ p.bad { color: var(--rope); }
 
 .still *, .still *::before { animation-duration: .01s !important; animation-delay: 0s !important; transition: none !important; }   /* for pictures */
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01s !important; animation-delay: 0s !important; transition: none !important; } }
+/* The wait rope (look.js): around a busy row, with a small yellow dot where its icon goes. */
+[data-rope] { position: relative; } svg.wr { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.pip { display: block; width: 10px; height: 10px; border-radius: 50%; background: #ffc93c; }
+/* A computer's name in a sentence stays on one line; a very long one is cut off. The room left is for the full stop after it. */
+.name { display: inline-block; max-width: calc(100% - 1ch); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; } .row b .name { display: inline; }

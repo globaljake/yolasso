@@ -208,3 +208,16 @@ export async function send(address, text) {
   if (how !== 'sent') throw Object.assign(new Error("it isn't running anymore"), { said: how === 'blocked' ? JSON.stringify({ error: { kind: 'blocked' } }) : '' });
 }
 export async function screen(address) { const t = await one(address, 'screen=1'); return { cols: t.cols, text: t.screen.trimEnd(), status: t.status?.state }; }
+// Runs a Lua script about one terminal, in Rex on the computer it's on, and lets it run: the process, whose output is what it
+// prints as it goes. Its rex.args: `args`, with the terminal's block and session. stopAll stops it too.
+export async function follow(address, script, args) {
+  const m = machineOf(address), DO = ['do', '--args', '-', '-e', script]; let p;
+  if (!m) p = spawn('rex', ['--autostart=false', ...DO], { env });
+  else {
+    const h = await hostOf(m);
+    p = (await overSsh(h)) ? spawn('ssh', [...ssh(h), '--', h.dest, ['sh', '-c', THERE, 'sh', ...(h.socket ? ['-S', `unix://${h.socket}`] : []), ...DO].map(quote).join(' ')], { env })
+      : spawn('rex', ['--autostart=false', '-S', h.label, ...DO], { env });
+  }
+  live.add(p); p.on('close', () => live.delete(p)); p.on('error', () => {}); p.stdin.on('error', () => {});
+  p.stdin.end(JSON.stringify({ ...args, block: idOf(address), session: sessions.get(idOf(address)) })); return p;
+}

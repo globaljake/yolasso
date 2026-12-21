@@ -22,9 +22,10 @@ cp -R "$BIN/CTranscribe.framework" "$APP/Contents/Frameworks/"
 cp $CACHE/bin/node "$APP/Contents/Helpers/"     # keeps its makers' signature
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/*.(html|css|js|png|icns|txt) "$APP/Contents/Resources/"
+cp -R Resources/sounds "$APP/Contents/Resources/"     # the short sounds (Sounds.swift); the phone page's are in helpers/sounds
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 cp $CACHE/LICENSE "$APP/Contents/Resources/NODE-LICENSE.txt"
-cp -R helpers server install.sh fetch.sh voice.sha256 "$APP/Contents/Resources/"     # the last four: what computers.mjs sends to a Linux computer
+cp -R helpers server install.sh fetch.sh voice.sha256 "$APP/Contents/Resources/"     # the last four: what computers.mjs sends to another computer
 cp -R $VOICE "$APP/Contents/Resources/helpers/voice"
 # The certificate: Developer ID when there is one (for anyone's Mac, and notarizing), else Apple Development (this Mac remembers
 # what you allowed between builds), else none.
@@ -50,7 +51,7 @@ fi
 codesign --verify --deep --strict "$APP" && echo "built $APP, $(du -sh "$APP" | cut -f1)"
 if [ -n "$NOTARIZE" ]; then
   ZIP=build/notarize.zip; rm -f "$ZIP"
-  ditto -c -k --keepParent "$APP" "$ZIP"
+  ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" "$ZIP"
   OUT=$(xcrun notarytool submit "$ZIP" --keychain-profile yolasso --wait --output-format json) || true
   echo "$OUT"
   SUB=$(echo "$OUT" | plutil -extract id raw -o - - 2>/dev/null || true)
@@ -68,7 +69,7 @@ if [ -n "$NOTARIZE" ]; then
   xcrun stapler validate "$APP"
   spctl -a -vvv -t exec "$APP"
   codesign --verify --deep --strict "$APP"
-  rm -f build/Yo-Lasso.zip; ditto -c -k --keepParent "$APP" build/Yo-Lasso.zip      # what goes in a release
+  rm -f build/Yo-Lasso.zip; ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" build/Yo-Lasso.zip      # what goes in a release
   echo "notarized and stapled: build/Yo-Lasso.zip"
 fi
 if [ -n "$INSTALL" ]; then

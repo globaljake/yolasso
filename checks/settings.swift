@@ -1,12 +1,12 @@
 // Checks the Settings window (SettingsWindow.swift) with made-up settings, voices and agents. Nothing is on the screen, and nothing
 // of this Mac's is looked at or changed. With a folder after it, it also puts a picture of each part there.
 //   cp Resources/{settings.html,look.css,look.js} .build/
-//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Phone,Computers}.swift -o .build/check-settings && .build/check-settings [folder]
+//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Phone,Computers,Sounds}.swift -o .build/check-settings && .build/check-settings [folder]
 import AppKit
 import WebKit
 
 func log(_: String) {}
-enum Settings { static var speak = true, fill = false, awake = false, phone = false, ready = true, voice = "Harper", key = TalkKey.rightOption }
+enum Settings { static var talkBack = true, fill = false, sounds = true, awake = false, phone = false, ready = true, voice = "Harper", key = TalkKey.rightOption }
 enum Bar { static func json(_ v: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: v), as: UTF8.self) } }
 enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-check-\(getpid())"; static func helper(_ p: String) -> String { p } }
 enum Permission { case mic, keys; static var asked: [Permission] = []; var ok: Bool { self == .mic }; func ask() { Self.asked.append(self) } }
@@ -28,7 +28,7 @@ struct Agent: Equatable { var terminal: String, name: String; var app: String? =
 }
 @MainActor final class Talk {
   let agents = Agents(); var sampling: String?, keys = 0
-  func sample(_ v: String) { sampling = v }; func hush() { sampling = nil }; func converse(_ on: Bool) { Settings.speak = on }; func keyChanged() { keys += 1 }
+  func sample(_ v: String) { sampling = v }; func hush() { sampling = nil }; var hushed = 0; func talkBack(_ on: Bool) { Settings.talkBack = on; if !on { hushed += 1 } }; func keyChanged() { keys += 1 }
 }
 @MainActor final class Setup { static let steps = ["welcome"]; var opened: [String] = []; func open(_ at: String? = nil) { opened.append(at ?? "where you were") } }
 enum Voice {
@@ -58,12 +58,22 @@ enum Voice {
     func text(_ what: String = "main") -> String { js("document.querySelector('\(what)')?.innerText ?? ''") }
     expect(text("h1") == "General" && js("document.querySelector('nav [aria-current=page]').innerText") == "General" && js("document.querySelectorAll('nav button').length") == "6", "it opens at General: \(text("h1"))")
     // What's changed here is there at once, and what's changed somewhere else shows up here.
-    click("[data-act=speak]"); expect(!Settings.speak && !on("speak") && js("document.querySelector('[data-act=fill]').disabled") == "1", "a switch works at once"); _ = js("document.querySelector('[data-act=speak]').focus()"); Settings.speak = true; Settings.fill = true; wait(0.8); expect(on("speak") && on("fill"), "changed somewhere else"); expect(js("document.activeElement.dataset.act") == "speak", "and the keyboard stays where it was")
+    expect(js("document.querySelector('[data-act=speak]')") == "" && !text().contains("Conversation mode"), "no conversation mode to turn off")
+    click("[data-act=fill]"); expect(Settings.fill && on("fill"), "a switch works at once"); _ = js("document.querySelector('[data-act=fill]').focus()"); Settings.fill = false; wait(0.8); expect(!on("fill"), "changed somewhere else"); expect(js("document.activeElement.dataset.act") == "fill", "and the keyboard stays where it was")
     click("[data-act=login]"); expect(s.now.login == .waiting && text().contains("macOS wants your OK"), "as macOS has it"); Login.state = .off; wait(0.8); expect(!on("login") && !text().contains("macOS wants"), "also when you change it there")
     click("[data-act=setup]"); Settings.ready = false; wait(0.8); expect(text().contains("Finish it"), "not through setup yet"); click("[data-act=setup]"); expect(setup.opened == ["welcome", "where you were"], "onboarding again, or on from where you were: \(setup.opened)"); setup.opened = []; Settings.ready = true
     // The keyboard, in the sidebar.
     _ = js("document.querySelector('nav button').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))"); wait(0.2); expect(s.page == .talking && text("h1") == "Your talk key" && js("document.activeElement.dataset.arg") == "talking", "the arrow keys go through the sidebar")
     choosing(s, talk); wait(0.8); expect(text("#key em") == s.now.key.title, "the key you see is the one you chose"); click("[data-act=capture]"); expect(s.now.choosing && text().contains("Press the key you want") && js("document.querySelector('#key').className").contains("wait"), "choosing, in the page"); click("[data-act=capture]"); expect(!s.now.choosing, "and cancelled")
+    // Sounds, on by default: off at once, and a taste of them when it's back on. (Respected everywhere: checks/conversation.swift, onboarding.swift.)
+    var played: [Cue] = []; Sounds.out = { played.append($0) }
+    expect(on("sounds") && text().contains("Play a short sound when it starts listening, sends and answers."), "Sounds, on")
+    click("[data-act=sounds]"); expect(!Settings.sounds && !on("sounds") && played.isEmpty, "off, quietly"); Sounds.play(.start); expect(played.isEmpty, "and then none play")
+    click("[data-act=sounds]"); expect(Settings.sounds && on("sounds") && played == [.reply], "on again, with a taste: \(played)"); Settings.sounds = false; wait(0.8); expect(!on("sounds"), "changed somewhere else"); Settings.sounds = true; wait(0.8)
+    // Talk back, on by default: this Mac reads replies out loud. Off goes to the conversation (Talk.talkBack), which stops what's being read; the lasso menu has the same switch.
+    expect(on("talkBack") && text().contains("Read replies out loud on this Mac."), "Talk back, on")
+    click("[data-act=talkBack]"); expect(!Settings.talkBack && !on("talkBack") && talk.hushed == 1, "off at once, through the conversation")
+    click("[data-act=talkBack]"); expect(Settings.talkBack && on("talkBack"), "on again"); Settings.talkBack = false; wait(0.8); expect(!on("talkBack"), "changed in the lasso menu: here too"); Settings.talkBack = true; wait(0.8); expect(on("talkBack"), "and back")
     click("[data-act=keys]"); expect(Permission.asked == [.keys] && text().contains("Allowed") && js("document.querySelector('[data-act=mic]')") == "", "permissions")
     // Voices: hear, stop, one that has to be downloaded, add, make it the default, remove.
     func hear(_ v: String) { click("[data-act=hear][data-arg='\(v)']") }
@@ -131,12 +141,23 @@ enum Voice {
     click("[data-arg=h1]"); expect(s.pc == "h1" && ran("link", "h1"), "its link, when its code is about to show"); expect(text().contains("Getting its code"), "meanwhile")
     Run.of("link", "h1")!.say(["ev": "link", "link": fake]); Run.of("link", "h1")!.end(); wait(0.6)
     expect(js("document.querySelector('img.qr')?.src.slice(0, 22) ?? ''") == "data:image/png;base64," && text().contains("Scan it to reach home server") && text().contains("An update is ready"), "its code, and an update")
+    // A name in a sentence stays on one line, whatever it's called, and a very long one is cut off beside the code.
+    for n in ["4070-box", "a-very-long-computer-name-for-the-studio"] {
+      let was = c.list; c.list = was.map { var x = $0; if x.id == "h1" { x.name = n }; return x }; s.refresh(); wait(0.2)
+      let bad = js("[...document.querySelectorAll('main .name')].filter((e) => { const p = e.parentElement.getBoundingClientRect(), r = e.getBoundingClientRect(); return e.getClientRects().length !== 1 || r.height > 30 || (!e.closest('.row b') && r.right > p.right + 1); }).map((e) => e.parentElement.textContent).join('|') + ' of ' + (document.querySelectorAll('main .name').length > 2) + ' ' + (document.documentElement.scrollWidth <= innerWidth)")
+      expect(bad == " of true true", "the name \(n): \(bad)"); c.list = was; s.refresh(); wait(0.1)
+    }
     click("[data-act=pcCopy]"); expect(copied == [fake], "copied"); expect(Run.all.filter { $0.dropFirst().first == "link" }.count == 1, "the link is asked for once")
     // Reset asks first. Then it's done there, and it looks again.
     click("[data-act=ask][data-arg=reset]"); expect(text().contains("Every phone using home server needs the new code"), "reset asks"); click("[data-act=keep]"); expect(!text().contains("Reset the link?") && !ran("reset", "h1"), "never mind")
     click("[data-act=ask][data-arg=reset]"); click("[data-act=pcAct][data-arg=reset]"); expect(ran("reset", "h1") && text().contains("Resetting the link on home server"), "reset")
-    Run.all = []; Run.of("reset", "h1")!.say(["ev": "done", "state": "on", "key": "4567cdef"]); Run.of("reset", "h1")!.end(); expect(ran("list") && c.cached("h1") == nil, "and it looks again, without the old link")
-    var home2 = home; home2["key"] = "4567cdef"; let again = Run.of("list")!; again.say(home2); for r in rest { again.say(r) }; again.end(); wait(0.6); expect(ran("link", "h1"), "the new link, for the new code")
+    // The wait rope (look.js) runs around a card while it's busy, with a yellow dot; it closes in green when it's done, or only fades when it failed.
+    let rope = { (id: String) in js("(() => { const b = document.querySelector('.pcs [data-rope-id=pc-\(id)]'), p = b?.querySelector(':scope > svg.wr path'); return b.dataset.rope + ':' + (p ? p.style.stroke + ':' + p.getAnimations().length : '-') + ':' + !!b.querySelector('.pip') })()") }
+    expect(rope("h1") == "busy:rgb(255, 201, 60):1:true" && rope("mac") == "done:-:false", "a rope around the busy card: \(rope("h1"))")
+    _ = js("window.mm = matchMedia; matchMedia = (q) => (q.includes('reduced-motion') ? { matches: true } : mm(q)); ropes()"); expect(rope("h1") == "busy:rgb(255, 201, 60):0:true", "reduced motion: a still outline: \(rope("h1"))"); _ = js("matchMedia = mm; ropes()")
+    Run.all = []; Run.of("reset", "h1")!.say(["ev": "done", "state": "on", "key": "4567cdef"]); Run.of("reset", "h1")!.end(); s.refresh()
+    expect(rope("h1") == "done:rgb(62, 207, 142):1:false", "done: it closes in green: \(rope("h1"))"); expect(ran("list") && c.cached("h1") == nil, "and it looks again, without the old link")
+    var home2 = home; home2["key"] = "4567cdef"; let again = Run.of("list")!; again.say(home2); for r in rest { again.say(r) }; again.end(); wait(0.6); expect(ran("link", "h1"), "the new link, for the new code"); expect(rope("h1") == "done:-:false", "then the rope is gone: \(rope("h1"))")
     // It's checked that the link did change: the same one again says so.
     var answered = Set<ObjectIdentifier>(); for _ in 0..<30 where c.failed["h1"] == nil { if let l = Run.made.last(where: { Array($0.args.dropFirst()) == ["link", "h1"] }), !answered.contains(ObjectIdentifier(l)) { answered.insert(ObjectIdentifier(l)); l.say(["ev": "link", "link": fake]); l.end() }; wait(0.1) }
     s.refresh(); wait(0.3); expect(c.failed["h1"]?.what == "reset" && text().contains("The link didn’t change"), "a reset that didn’t change it: \(c.failed["h1"].debugDescription) \(c.list.count) \(Run.made.filter { $0.args.contains("link") }.count) \(text().prefix(300))"); click("[data-act=pcOk]")
@@ -154,11 +175,12 @@ enum Voice {
     click("[data-act=pcAct][data-arg=update]"); let up = Run.of("update", "h1")!; up.say(["ev": "step", "step": "copy"], ["ev": "error", "code": "download", "say": "Couldn’t download what it needs. The version it had still works.", "kept": true]); up.end(1); s.refresh(); wait(0.3)
     expect(text().contains("Couldn’t update home server") && text().contains("still works") && text().contains("Scan it to reach"), "an update that didn't work: \(text())"); click("[data-act=pcOk]"); expect(!text().contains("Couldn’t update"), "and OK")
     // One that isn't set up: asks first, and shows the four steps.
-    click("[data-arg=w1]"); expect(text().contains("Reach workshop any time"), "not set up"); click("[data-act=ask][data-arg=setup]"); expect(text().contains("Install it on workshop?") && !ran("setup", "w1"), "it asks first")
+    click("[data-arg=w1]"); expect(text().contains("Reach workshop from your phone"), "not set up"); click("[data-act=ask][data-arg=setup]"); expect(text().contains("Install it on workshop?") && !ran("setup", "w1"), "it asks first")
     click("[data-act=pcAct][data-arg=setup]"); let set = Run.of("setup", "w1")!; set.say(["ev": "step", "step": "copy"], ["ev": "step", "step": "download"]); s.refresh(); wait(0.3)
     let steps = js("[...document.querySelectorAll('.steps li')].map((l) => l.innerText).join('|')"); expect(steps == "✓ Copying Yo Lasso over|● Downloading what it needs|○ Starting the phone companion app|○ Connecting with Tailscale", "the steps: \(steps)")
-    expect(js("document.querySelector('[data-arg=w1] small').innerText") == "Setting up…", "and in the list")
-    set.say(["ev": "error", "code": "linger", "say": "It needs one command, once.", "run": "loginctl enable-linger dev"]); set.end(1); s.refresh(); wait(0.3)
+    expect(js("document.querySelector('[data-arg=w1] small').innerText") == "Setting up…", "and in the list"); expect(rope("w1") == "busy:rgb(255, 201, 60):1:true", "with its rope: \(rope("w1"))")
+    set.say(["ev": "error", "code": "linger", "say": "It needs one command, once.", "run": "loginctl enable-linger dev"]); set.end(1); s.refresh(); wait(0.15)
+    expect(rope("w1") == "failed:rgb(255, 201, 60):1:false", "failed: it only fades: \(rope("w1"))"); wait(0.6); expect(rope("w1") == "failed:-:false", "and goes"); wait(0.15)
     expect(text().contains("Couldn’t set up workshop") && text().contains("loginctl enable-linger dev"), "what went wrong, and what to run: \(text())"); click("[data-act=copyText]"); expect(copied.last == "loginctl enable-linger dev" && text().contains("Copied"), "the command, copied")
     click("[data-act=pcAct][data-arg=setup]"); expect(Run.all.filter { $0.dropFirst().elementsEqual(["setup", "w1"]) }.count == 2, "try again")
     // Can't be reached, can't have it, needs a hand.
@@ -226,7 +248,7 @@ enum Voice {
     // Each part, and then what else it can look like. The last one is what's clicked first.
     let far = Voice.catalog[12].name, own = Voice.catalog[9].name, hear = { (v: String) in "document.querySelector(`[data-arg='\(v)']`).click();" }, more = "document.querySelector('[data-act=more]').click();"
     var shots: [(String, SettingsWindow.Page, (inout SettingsWindow.Shown) -> Void, String)] = SettingsWindow.Page.allCases.enumerated().map { ("\($0 + 1)-\($1.rawValue)", $1, { _ in }, "") }
-    shots += [("1b-login-waiting", .general, { $0.login = .waiting }, ""), ("1c-quiet-and-unfinished", .general, { $0.speak = false; $0.login = .off; $0.ready = false }, ""), ("1d-keyboard", .general, { _ in }, "document.querySelector('[data-act=fill]').focus()"),
+    shots += [("1b-login-waiting", .general, { $0.login = .waiting }, ""), ("1c-unfinished", .general, { $0.login = .off; $0.ready = false }, ""), ("1d-keyboard", .general, { _ in }, "document.querySelector('[data-act=fill]').focus()"),
               ("2b-choosing", .talking, { $0.choosing = true }, ""), ("2c-wrong-key", .talking, { $0.choosing = true; $0.wrong = true; $0.says = "That won’t work. Press one of these, on its own: \(KeyPick.keys)." }, ""), ("2d-fn", .talking, { $0.key = .fn }, ""), ("2e-not-allowed", .talking, { $0.mic = false; $0.keys = false }, ""),
               ("3b-heard", .voices, { $0.playing = "Juniper" }, hear("Juniper")), ("3c-more-voices", .voices, { $0.playing = own }, more + hear(own)), ("3d-downloading", .voices, { $0.getting = own }, more + hear(own)), ("3e-added", .voices, { $0.voices.append(Voice.catalog[12]); $0.added = [far]; $0.own["t1"] = far }, hear(far)), ("3f-offline", .voices, { $0.trouble = "Couldn’t get \(own). Are you online?" }, more + hear(own)),
               ("4b-phone-off", .phone, { $0.phoneOn = false; $0.phone = .off }, ""), ("4c-connecting", .phone, { $0.phone = .working }, ""), ("4d-trouble", .phone, { $0.phone = .approve("") }, ""), ("4e-reset", .phone, { _ in }, "document.querySelector('[data-act=ask]').click()"), ("5b-no-agents", .agents, { $0.agents = [] }, "")]

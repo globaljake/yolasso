@@ -15,12 +15,15 @@ window.AudioContext = class {
   constructor() { (S.ctxs ??= []).push(this); this.state = S.startAs ?? 'running'; this.currentTime = 0; this.destination = {}; }
   resume() { return S.stuck ? new Promise(() => {}) : ((this.state = this.state === 'closed' ? 'closed' : 'running'), Promise.resolve()); }
   suspend() { this.state = 'suspended'; return Promise.resolve(); } close() { this.state = 'closed'; return Promise.resolve(); }
-  createBuffer() { return { duration: 0 }; } decodeAudioData() { return Promise.resolve({ duration: S.long / 1000 }); }
-  createBufferSource() { return { connect() {}, stop() { this.stopped = true; }, start() { S.played = (S.played ?? 0) + 1; if (!S.mute) this.t = setTimeout(() => this.onended?.(), S.long); } }; }
+  createBuffer() { return { duration: 0 }; } decodeAudioData(b) { return Promise.resolve(typeof b === 'string' && b.startsWith('/sounds/cue-') ? { duration: .3, cue: b.slice(12, -4) } : { duration: S.long / 1000 }); }
+  createBufferSource() { return { connect() {}, stop() { this.stopped = true; }, start() { if (this.buffer?.cue) return void (S.cues ??= []).push(this.buffer.cue); S.played = (S.played ?? 0) + 1; if (!S.mute) this.t = setTimeout(() => this.onended?.(), S.long); } }; }
   createOscillator() { return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x) => x, start() {}, stop() {} }; }
   createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x) => x }; }
 };
-Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } });
+if (localStorage.getItem('sounds') === null) localStorage.setItem('sounds', '0');      // the short sounds stay out of the way until their own part, near the end
+Object.defineProperty(navigator, 'audioSession', { value: localStorage.getItem('test-no-session') ? undefined : { type: 'auto', was: [] } });      // an iPhone before iOS 17 has none
+if (navigator.audioSession) { let t = 'auto'; Object.defineProperty(navigator.audioSession, 'type', { get: () => t, set: (v) => { t = v; navigator.audioSession.was.push(v); } }); }
+window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = (t) => clearTimeout(t);      // a window nobody sees draws nothing: xterm.js would wait forever
 window.webkitSpeechRecognition = window.SpeechRecognition = class { constructor() { S.recs.push(this); } start() {} stop() { this.stopped = true; } abort() { this.aborted = true; } audio() { this.onaudiostart?.(); } hear(...parts) { this.onresult?.({ results: parts.map((t) => [{ transcript: t }]) }); } };
 const press = (type) => $('orb').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true })), tap = () => { press('pointerdown'); press('pointerup'); }, hear = (...w) => S.recs.at(-1).hear(...w), ends = (...all) => S.events.push({ ev: 'sent' }, ...all, { ev: 'done' }, null);
 Object.defineProperty(document, 'hidden', { get: () => !!S.hidden });      // the window can't be seen: S.hidden says if the page is
@@ -30,6 +33,12 @@ window.fetch = async (u, o) => {
   if (S.down) throw new TypeError('gone');
   const p = new URL(u, 'http://x'), at = +p.searchParams.get('at') || 0; (S.calls ??= []).push(String(u));
   if (p.hostname !== 'x') { if ((S.asleep ?? []).includes(p.hostname)) throw new TypeError('gone'); return ok({}); }      // is another computer there?
+  if (p.pathname.startsWith('/xterm/')) return S.noXterm ? { ok: false, status: 404 } : { ok: true, status: 200, text: async () => XT[p.pathname.slice(7)] };      // the real one, from helpers/xterm
+  if (p.pathname === '/screen/stream') {      // what S.termStart says, then what's pushed to S.streams.at(-1).q, until it's called off
+    const st = { q: [...(S.termStart ?? [])], aborted: false, key: o?.headers?.['x-yolasso-key'] }; (S.streams ??= []).push(st); o?.signal?.addEventListener('abort', () => { st.aborted = true; });
+    return { ok: true, status: 200, body: { getReader: () => ({ read: async () => { while (!st.q.length) { if (st.aborted) throw new DOMException('aborted', 'AbortError'); await new Promise((r) => setTimeout(r, 20)); } const [ev, d] = st.q.shift(); return { done: false, value: new TextEncoder().encode(`event: ${ev}\ndata: ${JSON.stringify(d)}\n\n`) }; } }) } };
+  }
+  if (p.pathname.startsWith('/sounds/')) { (S.soundAsks ??= []).push([p.pathname, o?.headers?.['x-yolasso-key'] ?? '']); return { ok: true, status: 200, arrayBuffer: async () => p.pathname }; }      // decoded by the pretend engine
   (S.keys ??= []).push(o?.headers?.['x-yolasso-key'] ?? '');
   if (localStorage.getItem('test-reset') && p.pathname !== '/ping') return { ok: false, status: 403 };      // its key was reset
   if (p.pathname === '/computers') return ok({ here: 'Mac', computers: location.hostname.startsWith('studio') ? S.computers ?? null : null });
@@ -63,7 +72,9 @@ window.fetch = async (u, o) => {
 
   static func main() {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory)
-    let conf = WKWebViewConfiguration(); conf.websiteDataStore = .nonPersistent(); conf.userContentController.addUserScript(.init(source: server, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    let conf = WKWebViewConfiguration(); conf.websiteDataStore = .nonPersistent()
+    let xt = try! JSONSerialization.data(withJSONObject: ["xterm.js", "xterm.css"].reduce(into: [String: String]()) { $0[$1] = try! String(contentsOfFile: "helpers/xterm/" + $1, encoding: .utf8) })
+    conf.userContentController.addUserScript(.init(source: "window.XT = " + String(data: xt, encoding: .utf8)!, injectionTime: .atDocumentStart, forMainFrameOnly: true)); conf.userContentController.addUserScript(.init(source: server, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     let window = NSWindow(contentRect: .init(x: -30000, y: 0, width: 390, height: 780), styleMask: [.borderless], backing: .buffered, defer: false)
     page = WKWebView(frame: .init(x: 0, y: 0, width: 390, height: 780), configuration: conf); window.contentView = page; window.alphaValue = 0; window.orderFrontRegardless()
     let read = { (f: String) in try! String(contentsOfFile: "helpers/" + f, encoding: .utf8) }
@@ -104,8 +115,30 @@ window.fetch = async (u, o) => {
     _ = js("\(paste)"); expect(yes("$('t').value === 'https://example.com/pasted'"), "pasted"); expect(yes("$('t').dispatchEvent(new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }))"), "nothing stops a paste")
     _ = js("$('t').value = ''; $('t').oninput(); tap(); hear('look at'); live.click(); const s = getSelection(); s.getRangeAt(0).insertNode(document.createTextNode(' https://example.com/pasted')); $mine().dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }))"); expect(yes("$mine().innerText === 'look at https://example.com/pasted'"), "into what you said"); _ = js("$('drop').click()")
     // The terminal.
-    _ = js("look()"); expect(until("document.querySelector('#stream pre a')"), "a link in the terminal"); _ = js("getSelection().setBaseAndExtent($('stream').querySelector('pre').firstChild, 0, $('stream').querySelector('pre').firstChild, 8); S.text = 'changed'"); wait(2.2)
-    expect(copied() == "line one", "copied from it, while it changes: \(copied())"); _ = js("getSelection().removeAllRanges()"); expect(until("$('stream').textContent === 'changed'"), "then it goes on"); _ = js("$('peekx').click()")
+    // The terminal, as text once a second, where the page server has no xterm.js (an older one).
+    _ = js("S.noXterm = true; look()"); expect(until("document.querySelector('#stream pre a')"), "a link in the terminal"); _ = js("getSelection().setBaseAndExtent($('stream').querySelector('pre').firstChild, 0, $('stream').querySelector('pre').firstChild, 8); S.text = 'changed'"); wait(2.2)
+    expect(copied() == "line one", "copied from it, while it changes: \(copied())"); _ = js("getSelection().removeAllRanges()"); expect(until("$('stream').textContent === 'changed'"), "then it goes on"); _ = js("$('peekx').click(); S.noXterm = false")
+    // The terminal, live, in xterm.js: in its colours, only to look at, still while you select, following the bottom unless you scroll
+    // up, again from the start when the page comes back, and the stream ends when the view closes.
+    let tpush = "const tpush = (ev, d) => S.streams.at(-1).q.push([ev, d]);", rowsText = "$('xt').querySelector('.xterm-rows').textContent"
+    _ = js("S.termStart = [['init', { cols: 40, rows: 5, data: 'line one\\r\\n\\x1b[31mred\\x1b[0m text\\r\\nb' }]]; look()")
+    expect(until("document.querySelector('#xt .xterm-rows')?.textContent.includes('red text')"), "the terminal, live: \(text("$('stream').className + ' ' + $('stream').textContent.slice(0, 80)"))")
+    expect(yes("[...document.querySelectorAll('#xt .xterm-rows span')].some((s) => s.textContent.startsWith('red') && s.classList.contains('xterm-fg-1'))"), "in its colours")
+    expect(yes("term_.options.disableStdin && term_.textarea.readOnly && term_.textarea.getAttribute('inputmode') === 'none'"), "only to look at, and no keyboard")
+    expect(yes("S.streams.at(-1).key === 'x'"), "with the key"); expect(can("#xt .xterm-rows") == "text", "it can be selected")
+    _ = js("getSelection().selectAllChildren($('xt').querySelector('.xterm-rows').firstElementChild)"); expect(copied() == "line one", "copied from it: \(copied())")
+    _ = js("\(tpush) tpush('data', { data: '\\r\\nchanged' })"); wait(0.5); expect(yes("!\(rowsText).includes('changed')"), "it stands still while you select")
+    _ = js("getSelection().removeAllRanges()"); expect(until("\(rowsText).includes('changed')"), "then it goes on")
+    _ = js("\(tpush) tpush('data', { data: Array.from({ length: 60 }, (_, i) => '\\r\\nrow ' + i).join('') })"); expect(until("term_.buffer.active.baseY > 50 && term_.buffer.active.viewportY === term_.buffer.active.baseY && \(rowsText).includes('row 59')"), "it follows the bottom")
+    expect(yes("!$('latest').classList.contains('on')"), "no chip at the bottom")
+    _ = js("$('stream').scrollTop -= 200; $('stream').dispatchEvent(new Event('scroll'))"); expect(until("$('latest').classList.contains('on') && term_.buffer.active.viewportY < term_.buffer.active.baseY"), "scrolled up: Jump to latest"); _ = js("window.was = term_.buffer.active.viewportY; \(tpush) tpush('data', { data: '\\r\\nmore' })"); wait(0.5)
+    expect(yes("term_.buffer.active.viewportY === was && term_.buffer.active.viewportY < term_.buffer.active.baseY"), "new lines don't move you"); _ = js("$('latest').click()"); expect(until("term_.buffer.active.viewportY === term_.buffer.active.baseY && !$('latest').classList.contains('on')"), "back to the bottom")
+    // From Rex, with how many rows it sends: a tall phone shows more of the scrollback above the agent's screen, whose rows are then lower.
+    _ = js("\(tpush) tpush('init', { cols: 40, rows: 3, lines: 5, data: 'one\\r\\ntwo\\r\\nthree\\r\\nfour\\r\\nfive\\x1b[0m\\x1b[2;3H' })"); expect(until("term_.rows > 10 && term_.buffer.active.getLine(term_.rows - 1).translateToString(true) === 'five' && term_.buffer.active.cursorY === term_.rows - 2 && term_.buffer.active.cursorX === 2"), "the screen's at the bottom, with more above it: \(text("[term_.rows, term_.buffer.active.cursorY, term_.buffer.active.length].join()"))")
+    _ = js("\(tpush) tpush('data', { data: '\\x1b[3;1H\\x1b[0m\\x1b[2KFIVE\\x1b[3;1H\\x1b[0m\\r\\n\\x1b[2Ksix\\x1b[2;1H' })"); expect(until("(() => { const b = term_.buffer.active, l = (i) => b.getLine(b.baseY + term_.rows - i).translateToString(true); return l(1) === 'six' && l(2) === 'FIVE' && l(3) === 'four'; })()"), "changes land in the right rows")
+    _ = js("window.n = S.streams.length; S.hidden = true; document.dispatchEvent(new Event('visibilitychange'))"); expect(until("S.streams.at(-1).aborted"), "out of sight: it stops")
+    _ = js("S.hidden = false; document.dispatchEvent(new Event('visibilitychange'))"); expect(until("S.streams.length === n + 1 && !S.streams.at(-1).aborted && !\(rowsText).includes('changed')"), "back: again, from the start")
+    _ = js("$('peekx').click()"); expect(until("S.streams.at(-1).aborted && !window.term_"), "closing it ends the stream")
     // A speaker and a copy button stay beside the last word.
     expect(yes("[...document.querySelectorAll('#feed .reply')].every((r) => r.querySelector('.tail .again + .copy'))"), "the small buttons are with the last word")
 
@@ -135,7 +168,7 @@ window.fetch = async (u, o) => {
     _ = js("$('t').value = 'Lost?'; $('type').requestSubmit(); S.events.push({ ev: 'sent' }); setTimeout(() => S.cut = true, 200)"); soon("document.querySelector('.err')?.textContent.startsWith('Lost the connection') && !busy", "lost"); _ = js("S.down = true; loadAgents()"); soon("$('hint').textContent.startsWith(\"Can't reach your computer\") && $('who').textContent.includes('Offline')", "offline"); _ = js("S.down = false"); soon("!trouble", "and back, by itself")
     // The sheets.
     _ = js("S.running = [{ kind: 'agent', id: 'h1', text: 'Check the pages' }, { kind: 'script', id: 's', text: 'Old', done: true }]; lookIn()"); soon("$('hint').textContent.startsWith('1 helper still working')", "a helper, quietly"); _ = js("$('hint').click()"); soon("$('panel').textContent.includes('Check the pages')", "and what it does")
-    expect(yes("[...$('panel').querySelectorAll('[role=switch]')].map((b) => b.getAttribute('aria-checked')).join() === 'true,false'"), "the switches"); expect(yes("$('panel').querySelector('.from').textContent === 'Served from Mac'"), "where the page comes from"); _ = js("$('panel').querySelector('[data-set=back]').click()"); expect(yes("!back && $('back').getAttribute('aria-checked') === 'false'"), "are the same one as at the top"); _ = js("setBack(true); $('panel').querySelector('[data-go=voice]').click()"); soon("$('panel').textContent.includes('Miles')", "voices"); _ = js("closeSheet(); S.running = []; lookIn(); $('who').click()"); soon("$('panel').textContent.includes('Which colour?') && $('panel').textContent.includes('Needs you')", "your herd, with what they said last")
+    expect(yes("[...$('panel').querySelectorAll('[role=switch]')].map((b) => b.getAttribute('aria-checked')).join() === 'true,false,false'"), "the switches"); expect(yes("$('panel').querySelector('.from').textContent === 'Served from Mac'"), "where the page comes from"); _ = js("$('panel').querySelector('[data-set=back]').click()"); expect(yes("!back && $('back').getAttribute('aria-checked') === 'false'"), "are the same one as at the top"); _ = js("setBack(true); $('panel').querySelector('[data-go=voice]').click()"); soon("$('panel').textContent.includes('Miles')", "voices"); _ = js("closeSheet(); S.running = []; lookIn(); $('who').click()"); soon("$('panel').textContent.includes('Which colour?') && $('panel').textContent.includes('Needs you')", "your herd, with what they said last")
     _ = js("S.tts = []; $('panel').querySelector('[data-t=t2]').click()"); soon("dest.terminal === 't2' && P.terminal === 't2' && $('t').placeholder === 'Message web shop'", "another agent"); soon("S.tts.length && S.tts[0].startsWith('Web shop, and it needs you.')", "that says who it is")
     // An older page's setting: conversation mode off is talk back off.
     expect(yes("!document.querySelector('#mode, #kb, #end')"), "no mode switch, and no Type button"); _ = js("localStorage.setItem('speak', '0'); localStorage.setItem('dest', '{broken')")
@@ -180,7 +213,8 @@ window.fetch = async (u, o) => {
     // A sheet: the page behind can't be reached, and focus goes in and back.
     _ = js("$('gear').focus(); $('gear').click()"); expect(yes("document.querySelector('header').inert && $('feed').inert && document.querySelector('footer').inert && $('panel').contains(document.activeElement)"), "a sheet: the page behind is out of reach")
     _ = js("closeSheet()"); expect(yes("!document.querySelector('header').inert && document.activeElement === $('gear')"), "and back"); _ = js("look()"); expect(yes("$('sheet').inert && $('feed').inert && document.activeElement === $('peekx')"), "the session too")
-    soon("$('peekst').textContent === 'ready'", "an idle agent's status"); _ = js("S.text = 'x'.repeat(200); $('stream').style.width = '300px'"); wait(1.3); expect(Double(text("parseFloat($('stream').querySelector('pre').style.fontSize)")) ?? 0 >= 11, "never smaller than 11px")
+    soon("$('peekst').textContent === 'ready'", "an idle agent's status"); _ = js("$('stream').style.width = '300px'; S.streams.at(-1).q.push(['init', { cols: 200, rows: 5, data: 'x'.repeat(200) }])")
+    soon("term_?.cols === 200 && term_.options.fontSize === 8.5 && $('stream').scrollWidth > $('stream').clientWidth + 100", "never smaller than 8.5px; then it scrolls sideways")
     _ = js("$('peekx').click(); S.text = 'line one'"); expect(yes("!$('feed').inert"), "closed")
     // A long name: one line, ending in …. The words in the box can be read (4.5:1).
     _ = js("dest.name = 'a very long name for an agent that goes on and on and on'; drawWho()"); expect(yes("$('t').placeholder.endsWith('…') && $('t').scrollHeight <= 50"), "a long name: \(text("$('t').placeholder"))"); _ = js("dest.name = 'calendar'; drawWho()")
@@ -216,8 +250,9 @@ window.fetch = async (u, o) => {
     _ = js("S.hidden = true; document.dispatchEvent(new Event('visibilitychange')); S.hidden = false; ctx.state = 'suspended'; document.dispatchEvent(new Event('visibilitychange'))"); soon("ctx.state === 'running'", "woken when you come back")
     _ = js("window.n = S.ctxs.length; ctx.state = 'closed'; document.dispatchEvent(new Event('visibilitychange'))"); soon("dead", "one that won't"); _ = js("press('pointerdown')"); expect(yes("S.ctxs.length === n"), "not on the finger going down"); _ = js("press('pointerup')"); soon("S.ctxs.length === n + 1 && ctx.state === 'running'", "made again when it comes up"); _ = js("$('drop').click()")
     expect(yes("String(S.calls.filter((u) => u.includes('/tts')).length >= 0) && clip.toString().includes('AbortSignal.timeout(20000)')"), "a voice that doesn't come is given up after 20 s")
-    // The audio session: playback at rest and while reading, play-and-record while you talk.
-    expect(text("navigator.audioSession.type") == "playback", "at rest: \(text("navigator.audioSession.type"))"); _ = js("tap()"); expect(text("navigator.audioSession.type") == "play-and-record", "talking"); _ = js("$('drop').click()"); expect(text("navigator.audioSession.type") == "playback", "and back")
+    // The audio session: ambient at rest (your music plays on), playback only while reading out, play-and-record while you talk.
+    expect(text("navigator.audioSession.type") == "ambient", "at rest: \(text("navigator.audioSession.type"))"); _ = js("tap()"); expect(text("navigator.audioSession.type") == "play-and-record", "talking"); _ = js("$('drop').click()"); expect(text("navigator.audioSession.type") == "ambient", "and back")
+    _ = js("S.long = 400; navigator.audioSession.was = []; unlock(); speak('Read me.', 't1')"); soon("navigator.audioSession.type === 'playback' && src", "playback while reading out"); soon("!src && !waiting && navigator.audioSession.type === 'ambient'", "then ambient again"); _ = js("S.long = 30")
     // Leaving while you talk: your words go to the box, nothing is sent. Aborted while hidden is a stop too.
     _ = js("S.sent = []; tap(); hear('away we'); S.hidden = true; document.dispatchEvent(new Event('visibilitychange')); S.hidden = false"); soon("!mode && $('t').value === 'away we' && !S.sent.length", "hidden while talking")
     _ = js("$('t').value = ''; tap(); hear('also'); S.hidden = true; S.recs.at(-1).onerror({ error: 'aborted' }); S.hidden = false"); soon("!mode && $('t').value === 'also' && !S.sent.length", "aborted while hidden"); _ = js("$('t').value = ''; grow()")
@@ -226,6 +261,34 @@ window.fetch = async (u, o) => {
     // Two turns with sound and no words: the iPhone stopped hearing.
     for _ in 0..<2 { _ = js("tap(); S.recs.at(-1).audio()"); wait(0.1); _ = js("tap()"); soon("!mode", "a deaf turn") }
     expect(text("$('hint').textContent") == "iPhone stopped hearing. Swipe Yo Lasso away and reopen it.", "deaf: \(text("$('hint').textContent"))"); _ = js("tap(); hear('fine'); $('drop').click(); note('')")
+    // The short sounds: none until their switch is on. Then all five are fetched once, without the key, and each plays at its moment
+    // through the same engine, never waited for. Listening starts after the start sound, so it isn't taken for words.
+    _ = js("S.cues = []; unlock(); tap(); hear('x'); $('drop').click(); note('')"); wait(0.2); expect(yes("!S.cues.length && !S.soundAsks"), "off: none, and none fetched")
+    _ = js("openSheet('settings')"); expect(yes("$('panel').querySelector('[data-set=sounds]').getAttribute('aria-checked') === 'false' && $('panel').textContent.includes('Play a short sound when it starts listening, sends and answers.')"), "the Sounds switch")
+    _ = js("$('panel').querySelector('[data-set=sounds]').click(); closeSheet()"); soon("cuesOn && localStorage.getItem('sounds') === '1' && Object.keys(cues).length === 5", "on: all five, decoded")
+    expect(yes("S.soundAsks.length === 5 && S.soundAsks.every(([p, k]) => /^\\/sounds\\/cue-(start|send|back|reply|error)\\.wav$/.test(p) && !k)"), "fetched once each, without the key: \(text("JSON.stringify(S.soundAsks)"))")
+    _ = js("S.cues = []; S.sent = []; window.n = S.recs.length; tap(); window.m = S.recs.length"); expect(yes("S.cues.join() === 'start' && m === n"), "start, before listening: \(text("S.cues"))"); soon("S.recs.length === n + 1 && mode === 'listen'", "then it listens")
+    _ = js("hear('run it'); tap(); hear('run it')"); soon("S.sent.at(-1) === 'run it' && S.cues.join() === 'start,send'", "send, as your words go")
+    _ = js("ends({ ev: 'text', text: 'Ran.' })"); soon("!busy && S.cues.join() === 'start,send,reply'", "reply, when the answer is in")
+    _ = js("S.cues = []; tap()"); soon("mode === 'listen' && S.recs.at(-1)", "listening"); wait(0.4); _ = js("$('drop').click()"); expect(yes("S.cues.join() === 'start,back'"), "back, on Never mind: \(text("S.cues"))")
+    _ = js("S.cues = []; note(''); tap()"); wait(0.4); _ = js("tap()"); soon("!mode && S.cues.join() === 'start,back'", "back, when nothing was heard")
+    _ = js("S.cues = []; tap()"); wait(0.4); _ = js("S.recs.at(-1).onerror({ error: 'not-allowed' }); S.recs.at(-1).onend()"); soon("!mode && S.cues.join() === 'start,error'", "error, when the microphone is blocked")
+    _ = js("S.cues = []; note(''); $('t').value = 'Fails'; $('type').requestSubmit(); S.events.push({ ev: 'error', text: 'Nope' }, null)"); soon("!busy && S.cues.join() === 'send,error'", "error, when sending fails")
+    _ = js("S.cues = []; $('t').value = 'Elsewhere'; $('type').requestSubmit(); ends({ ev: 'elsewhere' }, { ev: 'text', text: 'Shown.' })"); soon("!busy && S.cues.join() === 'send'", "no reply when you've since talked on another device")
+    _ = js("S.cues = []; $('t').value = 'Then talk'; $('type').requestSubmit(); S.events.push({ ev: 'sent' })"); wait(0.2); _ = js("tap()"); wait(0.4); _ = js("S.events.push({ ev: 'text', text: 'Late.' }, { ev: 'done' }, null)"); wait(0.3); _ = js("$('drop').click()")
+    expect(yes("S.cues.join() === 'send,start,back'"), "no reply while you talk: \(text("S.cues"))")
+    _ = js("S.cues = []; ctx.state = 'suspended'; S.stuck = true; $('t').value = 'Locked'; $('type').requestSubmit(); ends({ ev: 'text', text: 'Fine.' })"); soon("!busy && S.sent.at(-1) === 'Locked'", "audio locked: it carries on"); expect(yes("!S.cues.length"), "and skips them, silently")
+    _ = js("S.stuck = false; ctx.state = 'running'; openSheet('settings'); $('panel').querySelector('[data-set=sounds]').click(); closeSheet(); S.cues = []; tap(); hear('x'); $('drop').click(); $('t').value = 'Quiet'; $('type').requestSubmit(); ends({ ev: 'text', text: 'Sure.' })")
+    soon("!busy && S.sent.at(-1) === 'Quiet'", "sent"); expect(yes("!S.cues.length && localStorage.getItem('sounds') === '0' && !cuesOn"), "off again: none \(text("S.cues"))"); _ = js("note('')")
+    // Sounds on, talk back off: they mix with your music. The session stays ambient for them, never playback.
+    _ = js("localStorage.setItem('sounds', '1'); localStorage.setItem('speak', '0')"); load("https://phone2.example/?k=x"); soon("reach === true && cuesOn && !back && typeof ctx !== 'undefined'", "sounds on, talk back off")
+    _ = js("navigator.audioSession.was = []; S.cues = []; tap()"); soon("mode === 'listen' && Object.keys(cues).length === 5", "the engine is started for the sounds"); _ = js("$('drop').click(); $('t').value = 'Mix'; $('type').requestSubmit(); ends({ ev: 'text', text: 'Mixed.' })")
+    soon("!busy && S.sent.at(-1) === 'Mix' && S.cues.at(-1) === 'reply'", "and they play"); wait(0.1); expect(yes("navigator.audioSession.type === 'ambient' && !navigator.audioSession.was.includes('playback')"), "in ambient, never playback: \(text("navigator.audioSession.was"))")
+    // An iPhone without the audio session (before iOS 17): the engine isn't started for sounds alone, so they're skipped rather than pause your music.
+    _ = js("localStorage.setItem('test-no-session', '1')"); load("https://phone2.example/?k=x"); soon("reach === true && cuesOn && !back && !navigator.audioSession", "no audio session")
+    _ = js("S.ctxs = []; S.cues = []; tap(); $('drop').click(); openSheet('settings'); $('panel').querySelector('[data-set=sounds]').click(); $('panel').querySelector('[data-set=sounds]').click(); closeSheet(); $('t').value = 'Silent'; $('type').requestSubmit(); ends({ ev: 'text', text: 'Fine.' })")
+    soon("!busy && S.sent.at(-1) === 'Silent'", "sent"); expect(yes("!S.ctxs.length && !S.cues.length && !ctx"), "no engine just for sounds, and none played")
+    _ = js("localStorage.removeItem('test-no-session'); localStorage.setItem('sounds', '0'); localStorage.setItem('speak', '1')"); load("https://phone2.example/?k=x"); soon("reach === true && back && !cuesOn", "as before")
     // On its side.
     page.setFrameSize(.init(width: 844, height: 390)); page.window?.setContentSize(.init(width: 844, height: 390)); wait(0.4); shot("9e-phone-landscape"); page.window?.setContentSize(.init(width: 390, height: 780)); page.setFrameSize(.init(width: 390, height: 780)); wait(0.3)
     load()

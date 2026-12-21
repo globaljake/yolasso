@@ -117,7 +117,7 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
       // A click on words you can edit: then you want to type.
       if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - 44, p.x > card.minX + 45, p.x < card.maxX - nameWidth { takeKeyboard() }
     }
-    let first = ["hint": "Hold \(Settings.key.title) to talk"] as [String: Any]
+    let first = ["hint": "Hold \(Settings.key.title) to talk", "talkBack": Settings.talkBack] as [String: Any]
     let html = (try? String(contentsOf: Bundle.main.url(forResource: "bar", withExtension: "html")!, encoding: .utf8)) ?? ""
     let sync = (try? String(contentsOfFile: Paths.helper("sync.js"), encoding: .utf8)) ?? ""
     page.loadHTMLString(html.replacingOccurrences(of: "__SYNC__", with: sync).replacingOccurrences(of: "__INIT__", with: Bar.json(first)), baseURL: nil)

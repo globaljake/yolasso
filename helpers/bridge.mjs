@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Sends your words to an agent in its terminal, then streams what it does.
 //
-//   node bridge.mjs <terminal> <words> [--speak]
+//   node bridge.mjs <terminal> <words>
 //
 // Prints one JSON object per line on stdout:
-//   sent | queued | thinking | tool {text} | text {text} | switch {to: an agent} | set {what: conversation | updates, to} | done | error {text}
+//   sent | queued | thinking | tool {text} | text {text} | switch {to: an agent} | set {what: conversation (talk back) | updates, to} | done | error {text}
 //
-// --speak asks for an answer that sounds good read aloud.
+// It always asks for a short answer that sounds good read aloud. (--speak, which used to ask for that, is ignored.)
 // If the agent is mid-task, the words wait in its queue and are answered after the current turn. Claude Code's chat is
 // followed here; everyone else's through chats.mjs.
 //
@@ -27,7 +27,7 @@ const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the t
 // ---- pure ------------------------------------------------------------------------------------------------------
 
 // With our skill installed (helpers/skill): "/yolasso-converse <words>". Without it the request goes along with the words.
-export const buildMessage = ({ words, speak, skill }) => (!speak ? words : skill ? `/yolasso-converse ${words}` : `${words}\n\n${ALOUD}`);
+export const buildMessage = ({ words, skill }) => (skill ? `/yolasso-converse ${words}` : `${words}\n\n${ALOUD}`);
 
 // Letters and digits only, lower case: survives JSON escaping, XML wrapping (<command-args>) and smart quotes.
 export const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -157,7 +157,7 @@ function follow(place, file, pos, every, onEntry) {
 async function followOther(t, words) {
   const t0 = Date.now(), name = appName(appOf(t)), needle = needleFor(words), busy = statusOf(t) === 'working';
   const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? c.size : c.touched])));
-  const err = await send(t.address, buildMessage({ words, speak: process.argv.includes('--speak') }));
+  const err = await send(t.address, buildMessage({ words }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
   note(t, (await chatOf(t).catch(() => null))?.id);
@@ -194,10 +194,8 @@ async function followOther(t, words) {
 }
 
 async function main() {
-  const args = process.argv.slice(2);
-  const speak = args.includes('--speak');
-  const [terminal, words] = args.filter((a) => a !== '--speak');
-  if (!terminal || !words) await fail('usage: bridge.mjs <terminal> <words> [--speak]');
+  const [terminal, words] = process.argv.slice(2).filter((a) => a !== '--speak');
+  if (!terminal || !words) await fail('usage: bridge.mjs <terminal> <words>');
 
   const place = placeFor(terminal), far = machineOf(terminal) !== ''; place.home().catch(() => {});      // needed soon; another computer takes a moment
   const t = await getTerminal(terminal).catch(() => null);
@@ -205,10 +203,10 @@ async function main() {
   if (t && appOf(t) !== 'claude-code') return followOther(t, words);
   let loc = await locate(terminal, t);
   const busy = loc.status === 'busy';
-  const [skill, end] = loc.err ? [false, { buf: '', start: 0 }] : await Promise.all([speak && hasSkill(place, loc.file).catch(() => false), place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 }))]);
+  const [skill, end] = loc.err ? [false, { buf: '', start: 0 }] : await Promise.all([hasSkill(place, loc.file).catch(() => false), place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 }))]);
   const offset = end.start + end.buf.length;
 
-  const err = await send(terminal, buildMessage({ words, speak, skill }));
+  const err = await send(terminal, buildMessage({ words, skill }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (t) note(t, loc.id);
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
@@ -226,7 +224,7 @@ async function main() {
   let started = false, again = false;
   const stop = follow(place, loc.file, offset, far ? 500 : 150, (entry) => {
     // It doesn't know the skill after all, and dropped the message: send it the plain way.
-    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, speak, skill: false })).then((e) => { if (e) fail(e); }); return; }
+    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, skill: false })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
       // A queued message can wait a long time behind the current turn: no fallback then, wait for our words.
       if (!isOurMessage(entry, needle) && (busy || Date.now() - t0 < START_FALLBACK_MS)) return;

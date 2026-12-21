@@ -20,8 +20,13 @@
   #t.long { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }      /* long words: their start fades out on the left */
   #t:read-only { caret-color: transparent; cursor: inherit; }
   /* who you're talking to: a click opens the list of agents. It only shows that when you point at it. */
-  #who { flex: none; max-width: 150px; color: var(--dim); font-size: 13px; line-height: 44px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; cursor: pointer; transition: color .15s; }
-  #who:hover { color: #aab2c2; }
+  #who { flex: none; max-width: 150px; padding: 3px 10px; border-radius: 14px; background: rgba(255,255,255,.06); color: var(--dim); font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; cursor: pointer; transition: background .15s, color .15s; }
+  #who:hover { background: rgba(255,255,255,.11); color: #cfd5e2; }
+  /* Talk back, the same switch as in the lasso menu and Settings: purple while it reads a reply out loud, an x for its waves when off. */
+  #tb { flex: none; position: relative; display: grid; place-items: center; width: 26px; height: 26px; margin-right: -4px; border-radius: 50%; border: 0; padding: 0; background: none; color: var(--dim); cursor: pointer; transition: color .15s, background .15s; }
+  #tb:hover { color: #fff; background: rgba(255,255,255,.08); } #tb svg { width: 16px; height: 16px; }
+  #tb .waves { transition: opacity .15s; } #tb .slash { opacity: 0; transition: opacity .15s; } #tb.off .waves { opacity: 0; } #tb.off .slash { opacity: 1; }
+  #tb.speak { color: #b18cff; } #tb.speak .waves { animation: waves 1s ease-in-out infinite; } @keyframes waves { 50% { opacity: .35; } }
 
   /* The conversation, in the phone page's lassos (rope in sync.js), smaller. At a glance: what you said last and the newest
      answer. A click on it opens all of it, to scroll through. Left alone, it's a glance again. */
@@ -65,6 +70,7 @@
   <div id="row">
     <div id="dot" aria-hidden="true"></div>
     <input id="t" placeholder="One moment…" autofocus>
+    <button id="tb" role="switch" aria-checked="true" aria-label="Talk back on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" stroke-width="1.2"/><g class="waves"><path d="M10.5 5.8a3 3 0 0 1 0 4.4"/><path d="M12.3 4a5.5 5.5 0 0 1 0 8"/></g><path class="slash" d="M10.5 5.5l4 5M14.5 5.5l-4 5"/></svg></button>
     <div id="who" role="button" aria-haspopup="menu" aria-label="Switch agent"></div>
   </div>
   <div id="feed"></div>
@@ -72,7 +78,7 @@
 <div id="x" aria-hidden="true"><svg viewBox="0 0 8 8"><path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
 <script>
 __SYNC__
-  const INIT = __INIT__;   // { hint }, filled in by Bar.swift
+  const INIT = __INIT__;   // { hint, talkBack }, filled in by Bar.swift
   const $ = (id) => document.getElementById(id);
   const post = (m) => window.webkit?.messageHandlers?.voice?.postMessage(m);
   const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -130,7 +136,7 @@ __SYNC__
   // What's there: clickable, words, or something to drag the bar by.
   const what = (x, y) => {
     const e = document.elementFromPoint(x, y), at = (s) => e?.closest(s);
-    return at('#dot, #who, .again, a') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
+    return at('#dot, #who, #tb, .again, a') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
   };
 
   // Going quiet: after `ms` ask the app to put the bar away. It may say "not yet" (mouse on it, still talking),
@@ -149,7 +155,9 @@ __SYNC__
     rest,
     hint(s) { HINT = s; },
     away() { $('card').classList.add('away'); },
-    who(m) { $('who').textContent = m.name; $('who').setAttribute('aria-label', `Talking to ${m.name}. Switch agent`); post({ name: $('who').offsetWidth }); },
+    who(m) { $('who').textContent = m.name; $('who').setAttribute('aria-label', `Talking to ${m.name}. Switch agent`); post({ name: $('card').getBoundingClientRect().right - $('tb').getBoundingClientRect().left }); },      // the name and the speaker: a click there doesn't take the keyboard
+    // Talk back on or off, and whether this Mac is reading something out loud right now.
+    speaker(m) { const b = $('tb'); b.classList.toggle('off', !m.on); b.classList.toggle('speak', !!m.speaking); b.setAttribute('aria-checked', String(!!m.on)); b.setAttribute('aria-label', m.on ? 'Talk back on' : 'Talk back off'); },
     unselect,
     forget() { told = ''; },      // the app let go of what was selected (copied, or another key): selecting it again tells it again
     what,
@@ -200,7 +208,7 @@ __SYNC__
   // Pressing and moving drags the bar from anywhere (Bar.swift), but not from a speaker, from your words while you type, or from
   // the words of an open conversation: those you select. There the bar waits to hear which of the two it is.
   window.addEventListener('mousedown', (e) => {
-    if (e.target.closest?.('.again') || (e.target === $('t') && !$('t').readOnly && document.hasFocus())) return post({ still: true });
+    if (e.target.closest?.('.again, #tb') || (e.target === $('t') && !$('t').readOnly && document.hasFocus())) return post({ still: true });
     had = picked(); onWords = e.button === 0 && isOpen && !!e.target.closest?.('.w');
     if (onWords) { link = e.target.closest('a') && document.caretRangeFromPoint(e.clientX, e.clientY); if (link) { link.x = e.clientX; link.y = e.clientY; e.preventDefault(); getSelection().removeAllRanges(); } return post({ still: true }); }
     post({ drag: true }); e.preventDefault();
@@ -212,6 +220,7 @@ __SYNC__
   });
   window.addEventListener('mouseup', () => { if (onWords) { onWords = false; setTimeout(tellPicked); } });
   window.addEventListener('click', (e) => { if (had && e.clientX > 0 && !e.target.closest?.('.w')) unselect(); });      // beside the words: nothing selected any more (after a drag it's far off, see Bar.swift)
+  $('tb').addEventListener('click', (e) => { e.stopPropagation(); post({ talkBack: true }); });      // the app turns it over, and says how it is now (ui.speaker)
   $('who').addEventListener('click', () => { const r = $('who').getBoundingClientRect(); post({ agents: true, right: r.right, bottom: r.bottom - 8 }); });
   // A click on the conversation opens it. Not one that stops a replay, or one on a link: the app opens that in your browser.
   $('feed').addEventListener('click', (e) => {
@@ -255,5 +264,6 @@ __SYNC__
     if (e.key === 'Escape') { e.preventDefault(); post({ escape: true }); }
   });
   say('idle', 'One moment…'); resize();
+  ui.speaker({ on: INIT.talkBack !== false });
 </script>
 </body></html>

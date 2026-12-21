@@ -85,7 +85,10 @@
   .from { margin: 0 4px 14px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; } h1 + .from { margin-top: -10px; } button.from { display: block; min-height: 44px; padding: 0; text-align: left; } .rows + .from { margin: 16px 0 0; text-align: center; }
   #peekhead { display: flex; align-items: center; gap: 10px; flex: none; padding: calc(10px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 6px calc(20px + env(safe-area-inset-left)); } #peekwho { min-width: 0; font: 650 18px/1.2 ui-rounded, system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #peekhead small { flex: 1; color: var(--dim); font-size: 13px; }
   #stream { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px calc(20px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
-  #stream.term { padding: 10px 12px; overflow-x: auto; } #stream pre { margin: 0; font-family: ui-monospace, Menlo, monospace; line-height: 1.25; white-space: pre; color: #d6dae3; } #stream .reply pre, #stream .say pre { overflow-x: auto; }
+  #stream.term { padding: 10px 12px; overflow-x: auto; }
+  #stream.xt { padding: 8px 4px env(safe-area-inset-bottom); overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; } #xs { min-width: 100%; width: max-content; } #xt { position: sticky; top: 0; }
+  #xt .xterm, #xt .xterm-rows, #xt .xterm-rows * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; } #xt .xterm-helper-textarea { pointer-events: none; } #xt .scrollbar { display: none; }
+  #latest { position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: none; background: #2a2f3b; box-shadow: 0 4px 16px rgba(0,0,0,.4); } #latest.on { display: block; } #stream pre { margin: 0; font-family: ui-monospace, Menlo, monospace; line-height: 1.25; white-space: pre; color: #d6dae3; } #stream .reply pre, #stream .say pre { overflow-x: auto; }
   #stream > div { margin: 0 0 10px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; } #stream .you { color: #9db9ff; margin-top: 20px; } #stream .do, #stream .out { font: 12.5px/1.45 ui-monospace, Menlo, monospace; } #stream .do { color: var(--yel); } #stream .out { color: var(--dim); padding-left: 10px; border-left: 2px solid var(--line); }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -104,7 +107,7 @@
   <button id="orb" aria-label="Talk"><svg class="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
 </footer>
 <div id="sheet"><div id="panel" role="dialog" aria-modal="true" tabindex="-1"></div></div>
-<div id="peek" role="dialog" aria-modal="true" aria-labelledby="peekwho"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="stream"></div></div>
+<div id="peek" role="dialog" aria-modal="true" aria-labelledby="peekwho"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="stream"></div><button id="latest" class="side">Jump to latest</button></div>
 <script>
 __SYNC__
   const $ = (id) => document.getElementById(id);
@@ -141,7 +144,8 @@ __SYNC__
   const ME = localStorage.getItem('me') ?? String(Math.random()).slice(2); localStorage.setItem('me', ME);
   // back: replies are read out loud. Off, they're the same short ones, only quiet. (Kept as `speak`, which used to be conversation mode.)
   // fillOn: say "still working on it" during long waits.
-  let back = localStorage.getItem('speak') !== '0', fillOn = localStorage.getItem('fill') === '1';
+  // cuesOn: the five short sounds (start listening, sent, never mind, a reply, something went wrong), as on the Mac.
+  let back = localStorage.getItem('speak') !== '0', fillOn = localStorage.getItem('fill') === '1', cuesOn = localStorage.getItem('sounds') !== '0';
 
   // ---- What is on screen ------------------------------------------------------------------------------------
   // Everything follows from a few things: `mode` (what your words are doing), `busy` (your message being answered), and `waiting`
@@ -228,7 +232,7 @@ __SYNC__
   };
   addEventListener('resize', () => { $('t').placeholder = ''; drawWho(); });
 
-  // ---- The sheet: your herd, settings, voices ---------------------------------------------------------------------
+  // ---- The sheet: open agents, settings, voices ---------------------------------------------------------------------
   let sheet = '', panelHtml = '', from = null;
   // The voices: tap one to hear it, then say who gets it. `trying`: the one you tapped.
   let voices = [], general = '', trying = '';
@@ -242,9 +246,9 @@ __SYNC__
     : row(`data-pc="${i}"`, c.name, small(away === c.origin ? 'Can’t reach it. It may be asleep, or its phone companion app is off.' : going === c.origin ? 'Opening…' : '', true), '›'))).join('')}</div>${computers.some(isHere) ? '' : served()}`);
   const toggle = (what, b, s, on) => `<button class="row" role="switch" aria-checked="${on}" data-set="${what}"><div><b>${b}</b><small class="w">${s}</small></div><i class="sw"></i></button>`;
   const PAGES = {
-    herd: () => '<h1>Your herd</h1>' + served(true) + (agents.length ? '' : `<p class="none">${reach === null ? 'Connecting…' : reach ? 'No agents running. Start one in Rex or Herdr on your computer.' : esc(trouble || 'Offline')}</p>`)
+    herd: () => '<h1>Open agents</h1>' + served(true) + (agents.length ? '' : `<p class="none">${reach === null ? 'Connecting…' : reach ? 'No agents running. Start one in Rex or Herdr on your computer.' : esc(trouble || 'Offline')}</p>`)
       + by(agents, placeOf).map(([place, all], i, places) => (places.length > 1 || all.length > 6 ? `<h2>${esc(place)}</h2>` : '') + `<div class="rows">${all.map((x) => row(`data-t="${esc(x.terminal)}"${isDest(x) ? ' aria-current="true"' : ''}`, x.name, small(x.last || x.app), [WORD[isDest(x) ? statusNow() : x.status], ago(x.since)].filter(Boolean).join(' · '), isDest(x) ? 'sel' : '', `<i class="dot ${esc(x.status ?? '')}"></i>`)).join('')}</div>`).join(''),
-    settings: () => `<h1>Settings</h1><div class="rows">${toggle('back', 'Talk back', 'Read replies out loud.', back)}${toggle('fill', 'Say “still working on it”', 'A few words during long waits.', fillOn)}</div>`
+    settings: () => `<h1>Settings</h1><div class="rows">${toggle('back', 'Talk back', 'Read replies out loud.', back)}${toggle('fill', 'Say “still working on it”', 'A few words during long waits.', fillOn)}${toggle('sounds', 'Sounds', 'Play a short sound when it starts listening, sends and answers.', cuesOn)}</div>`
       + (dest ? `<h2>${esc(dest.name)}</h2><div class="rows">${row('data-go="voice"', 'Voice', '', `${own() || 'Default'} ›`)}${row('data-go="session"', 'Open the session', small('Everything it’s doing, live.', true), '›')}</div>` : '')
       + (running.length ? `<h2>Working in the background</h2><div class="rows">${running.map((x, i) => row(`data-helper="${i}"`, x.text, small(x.kind === 'agent' ? 'Helper' : 'Command'), x.done ? 'Done ›' : 'Working ›')).join('')}</div>` : '') + fromList(),
     voice: () => `<h1><button data-go="settings" aria-label="Back to settings">‹</button>Voice</h1><div class="rows">${voices.map((v) => row(`data-try="${esc(v.name)}"`, v.name, small(v.about), v.name === trying ? '' : v.name === own() ? 'This agent' : v.name === general ? 'Default' : '', v.name === (trying || own() || general) ? 'sel' : '')).join('')}</div>`
@@ -259,7 +263,7 @@ __SYNC__
   let watching;
   const openSheet = (which) => {
     if (!sheet) from = document.activeElement; if (sheet === 'voice') hush(); sheet = which; behind(true); trying = ''; panelHtml = ''; drawPanel(); paint();
-    $('panel').scrollTop = 0; $('panel').setAttribute('aria-label', { herd: 'Your herd', settings: 'Settings', voice: 'Voice' }[which]); $('sheet').classList.add('on'); $('panel').focus({ preventScroll: true });
+    $('panel').scrollTop = 0; $('panel').setAttribute('aria-label', { herd: 'Open agents', settings: 'Settings', voice: 'Voice' }[which]); $('sheet').classList.add('on'); $('panel').focus({ preventScroll: true });
     clearInterval(watching); loadAgents(); loadComputers(); watching = setInterval(() => { loadAgents(); loadComputers(); }, 5000);
   };
   // While a sheet or the session is open, the page behind it can't be reached, also not by VoiceOver.
@@ -278,7 +282,7 @@ __SYNC__
     if (e.target === $('sheet')) return closeSheet();
     const b = e.target.closest('button'), d = b?.dataset; if (!d) return;
     if (d.set) {
-      const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); if (on) unlock(); if (d.set === 'back') setBack(on); else setFill(on);
+      const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); if (on && (d.set !== 'sounds' || mixes())) unlock(); if (d.set === 'back') setBack(on); else if (d.set === 'sounds') setCues(on); else setFill(on);
       panelHtml = PAGES[sheet]();      // it's already drawn, and slides
     } else if (d.go === 'session') { closeSheet(); look(); } else if (d.go) { openSheet(d.go); if (d.at) $(d.at)?.scrollIntoView({ block: 'start' }); }
     else if (d.pc) { if (d.pc !== 'here') goTo(computers[+d.pc]); }
@@ -402,14 +406,15 @@ __SYNC__
     }
   })();
   function look(sub = null) {
-    const g = ++watchGen, a = dest, alive = () => g === watchGen, note = (s) => { $('peekst').textContent = s; }; if (!a) return;
+    endLive?.(); const g = ++watchGen, a = dest, alive = () => g === watchGen, note = (s) => { $('peekst').textContent = s; }; if (!a) return;
     $('peekwho').textContent = sub ? sub.text : a.name; $('peekst').textContent = 'Connecting…';
     $('stream').innerHTML = ''; $('stream').className = sub ? '' : 'term'; $('peek').classList.add('on'); behind(true); $('peekx').focus({ preventScroll: true });
-    if (!sub) return every(alive, $('stream'), note, () => `/screen?t=${a.terminal}`, (w, box) => {
+    // Without xterm.js (an older computer's page server), its text once a second.
+    if (!sub) return live_(a, alive, note).catch(() => { if (!alive()) return; endLive?.(); $('stream').className = 'term'; $('stream').innerHTML = ''; every(alive, $('stream'), note, () => `/screen?t=${a.terminal}`, (w, box) => {
       const pre = box.firstChild ?? box.appendChild(document.createElement('pre')); if (pre.was === w.text) return false;
       pre.style.fontSize = Math.max(11, Math.min(14, (box.clientWidth - 24) / ((w.cols || 80) * 0.603))) + 'px';   // the whole width fits, down to 11px; then it scrolls sideways
       pre.innerHTML = linked(pre.was = w.text, esc, true); return true;
-    });
+    }); });
     let at = 0, id = '';
     every(alive, $('stream'), note, () => `/watch?t=${a.terminal}&at=${at}&id=${id}&sub=${sub.id}`, (w, box) => {
       if (w.fresh) box.innerHTML = '';
@@ -418,16 +423,107 @@ __SYNC__
       ({ at, id } = w); return w.items.length > 0;
     });
   }
-  $('peekx').onclick = () => { watchGen++; unselect(); $('peek').classList.remove('on'); behind(!!sheet); (sheet ? $('panel') : $('gear')).focus({ preventScroll: true }); };
+  // The terminal, live, in xterm.js (helpers/xterm, asked for only now): its colours, cursor, spinners and scrollback, as in Rex or
+  // Herdr. Only to look at: nothing typed goes anywhere. The whole width fits, down to MIN px, then it scrolls sideways; two fingers
+  // make it bigger or smaller. It follows the bottom unless you scroll up, and stands still while you select in it.
+  // xterm draws only what's in view: the phone scrolls an empty space as tall as everything (#xs), and that says which lines to draw.
+  const XTERM = '6.0.0', MIN = 8.5; let xtermJs = null, endLive = null;
+  const xterm = () => xtermJs ??= (async () => {
+    const [js, css] = await Promise.all(['xterm.js', 'xterm.css'].map(async (f) => { const r = await fetch(`/xterm/${f}?v=${XTERM}`); if (!r.ok) throw r.status; return r.text(); }));
+    const st = document.createElement('style'); st.textContent = css; document.head.append(st);
+    const sc = document.createElement('script'); sc.textContent = js; document.head.append(sc); if (!window.Terminal) throw new Error('no xterm');
+    return window.Terminal;
+  })().catch((e) => { xtermJs = null; throw e; });
+  async function live_(a, alive, note) {
+    const Terminal = await xterm(); if (!alive()) return;
+    const box = $('stream'); box.className = 'xt'; box.innerHTML = '<div id="xs"><div id="xt"></div></div>'; const el = $('xt'), xs = $('xs');
+    const term = new Terminal({ disableStdin: true, cursorBlink: false, scrollback: 20000, fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12, lineHeight: 1.12, cols: 80, rows: 24,
+      theme: { background: '#0f1116', foreground: '#eef0f5', cursor: '#eef0f5', cursorAccent: '#0f1116', selectionBackground: 'rgba(122,162,255,.35)' } });
+    term.open(el); const ta = term.textarea; if (ta) { ta.readOnly = true; ta.tabIndex = -1; ta.setAttribute('inputmode', 'none'); }
+    window.term_ = term;      // for the checks
+    // `up`: rows above the agent's own screen, filled with its scrollback, so a tall phone shows more of it (only where we draw every
+    // row ourselves, from Rex). Places in what's drawn move down by that many.
+    let zoom = 0, up = 0, own = false, follow = true, ctl = null, held = [], waits = false, lost = false, turn = 0, gone = false, again = 0;
+    const moved = (d) => (up ? d.replace(/\x1b\[(\d+);(\d+)H/g, (m, r, c) => `\x1b[${+r + up};${c}H`) : d);
+    const cell = () => (el.querySelector('.xterm-screen')?.offsetHeight || 0) / term.rows || 14;
+    const font = (cols) => {      // the agent's width, across the phone
+      const room = box.clientWidth - 8; term.options.fontSize = zoom || Math.round(Math.max(MIN, Math.min(15, room / (cols * 0.602))) * 2) / 2;
+      const w = (el.querySelector('.xterm-screen')?.offsetWidth || 0) * cols / term.cols; if (!zoom && w > room && term.options.fontSize > MIN) term.options.fontSize = Math.max(MIN, Math.floor(term.options.fontSize * room / w * 2) / 2);
+    };
+    const chip = () => $('latest').classList.toggle('on', alive() && !follow);
+    const place = () => {      // the space as tall as everything, and where in it you are
+      const h = cell(), b = term.buffer.active; xs.style.height = `${Math.ceil((b.baseY + term.rows) * h)}px`; el.style.width = `${el.querySelector('.xterm-screen')?.offsetWidth || 0}px`;
+      if (follow) { box.scrollTop = 1e9; if (b.viewportY !== b.baseY) term.scrollToBottom(); } chip();
+    };
+    box.onscroll = () => {
+      const h = cell(), b = term.buffer.active; follow = box.scrollTop + box.clientHeight >= box.scrollHeight - h * 1.5;
+      const at = follow ? b.baseY : Math.min(b.baseY, Math.max(0, Math.round(box.scrollTop / h))); if (at !== b.viewportY) term.scrollToLine(at); chip();
+    };
+    $('latest').onclick = () => { follow = true; place(); };
+    const quiet = () => { if (term.modes.mouseTrackingMode !== 'none') term.write('\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l'); };      // a tap is yours, not the program's
+    const put = (d) => { held.push(d); if (held.length > 4000) { held = []; lost = true; } flush(); };      // held back while you select, and until a new start is in
+    const flush = () => { if (lost && !selecting()) { lost = false; stop(); return void go(); } if (waits || selecting() || !held.length) return; term.write(moved(held.splice(0).join('')), () => { quiet(); place(); }); };
+    document.addEventListener('selectionchange', flush);
+    // Its own scrolling and selecting stay out of it: the phone does those.
+    for (const t of ['wheel', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'mousemove', 'click']) el.addEventListener(t, (e) => e.stopPropagation(), { capture: true, passive: true });
+    const on = (ev, o) => {
+      if (ev === 'init') {
+        held = []; waits = true; const n = ++turn;
+        term.write('', () => {      // after what's still being written
+          if (n !== turn || !alive()) return; term.reset(); own = !!o.lines; up = 0; term.resize(o.cols, o.rows); font(o.cols);
+          if (own) { up = Math.max(0, Math.floor((box.clientHeight - 12) / cell()) - o.rows); if (up) term.resize(o.cols, o.rows + up); }
+          const short = Math.max(0, o.rows + up - (o.lines ?? 0)); follow = true;      // fewer rows than fit: they're at the bottom
+          term.write((own ? '\r\n'.repeat(short) : '') + moved(o.data), () => { quiet(); place(); }); waits = false; flush();
+        });
+        note(NOTE[statusNow()] ?? '');
+      } else if (ev === 'data') put(o.data);
+      else if (ev === 'size') term.write('', () => { if (alive()) { term.resize(o.cols, o.rows); font(o.cols); place(); } });
+      else if (ev === 'gone') { gone = true; note('Not running anymore'); }
+    };
+    // A new size (you turned the phone, or two fingers): the rows that fit change, so it's drawn again from the start.
+    const refit = () => { clearTimeout(again); again = setTimeout(() => { if (!alive()) return; if (own) { stop(); go(); } else { font(term.cols); place(); } }, 350); };
+    // Two fingers: bigger or smaller, from MIN to 28px. The page itself doesn't zoom there.
+    let pinch = null; const span = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    box.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = { d: span(e), f: term.options.fontSize }; }, { capture: true, passive: true });
+    box.addEventListener('touchmove', (e) => { if (!pinch || e.touches.length !== 2) return; e.preventDefault(); const f = Math.max(MIN, Math.min(28, Math.round(pinch.f * span(e) / pinch.d * 2) / 2)); if (f !== zoom) { zoom = f; term.options.fontSize = f; place(); } }, { capture: true, passive: false });
+    box.addEventListener('touchend', () => { if (pinch) { pinch = null; refit(); } }, { capture: true, passive: true });
+    const stop = () => { const c = ctl; ctl = null; c?.abort(); };
+    const onVis = () => { if (document.hidden) stop(); else if (!ctl) go(); };
+    let wide = box.clientWidth, tall = box.clientHeight; const onSize = () => { if (box.clientWidth === wide && box.clientHeight === tall) return; wide = box.clientWidth; tall = box.clientHeight; refit(); };
+    window.addEventListener('offline', stop); window.addEventListener('online', onVis); document.addEventListener('visibilitychange', onVis); window.addEventListener('resize', onSize);
+    const tick = setInterval(() => { if (alive() && !gone) note(ctl ? NOTE[statusNow()] ?? '' : "Can't reach it, trying again"); }, 2000);
+    endLive = () => { endLive = null; clearTimeout(again); stop(); clearInterval(tick); box.onscroll = null; document.removeEventListener('selectionchange', flush); window.removeEventListener('offline', stop); window.removeEventListener('online', onVis); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('resize', onSize); $('latest').classList.remove('on'); term.dispose(); window.term_ = null; };
+    // Server-sent events, read here (EventSource can't send the key). It starts again after a break, with a fresh init.
+    async function go() {
+      while (alive() && !gone && !document.hidden && !ctl) {
+        const c = ctl = new AbortController();
+        try {
+          const r = await call(`/screen/stream?t=${encodeURIComponent(a.terminal)}`, { signal: c.signal }); if (!r.ok) throw r.status;
+          const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+          for (;;) {
+            const { done, value } = await rd.read(); if (done || c.signal.aborted) break; buf += dec.decode(value, { stream: true });
+            let i; while ((i = buf.indexOf('\n\n')) >= 0) { let ev = 'message', d = ''; for (const l of buf.slice(0, i).split('\n')) { if (l.startsWith('event: ')) ev = l.slice(7); else if (l.startsWith('data: ')) d += l.slice(6); } buf = buf.slice(i + 2); if (d && alive() && ctl === c) on(ev, JSON.parse(d)); }
+          }
+        } catch {}
+        if (ctl !== c) return; ctl = null; if (!alive() || gone || document.hidden) return;
+        note("Can't reach it, trying again"); await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+    go();
+  }
+  $('peekx').onclick = () => { watchGen++; endLive?.(); unselect(); $('peek').classList.remove('on'); behind(!!sheet); (sheet ? $('panel') : $('gear')).focus({ preventScroll: true }); };
 
   // ---- Sound --------------------------------------------------------------------------------------------------
   // iOS only plays sound started from a tap: open the audio engine on the tap (when the finger comes up), play replies into it
   // later. iOS can stop the engine at any time (a call, another app, the screen locking): each sound checks it runs first, and
   // gives up rather than wait for ever. Coming back to the page wakes it; one that won't wake is made again at the next tap.
-  // The audio session (iOS 17+) is 'playback' at rest and while reading out, so it plays with the silent switch on and sounds
-  // like media; 'play-and-record' only while you talk, since listening needs it.
+  // The audio session (iOS 17+) is 'playback' while reading out, so it plays with the silent switch on and sounds like media;
+  // 'play-and-record' only while you talk, since listening needs it; and 'ambient' the rest of the time (below).
   const session = (type) => { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} };
-  session('playback');
+  // At rest it's 'ambient': the short sounds mix with your music (and keep to the silent switch) instead of pausing it. 'playback'
+  // only while a reply is read out, then back.
+  session('ambient');
+  const rest = () => setTimeout(() => { if (!mode && !src && !waiting) session('ambient'); }, 0);
   let ctx = null, dead = false, skipped = null;      // skipped: a reply that couldn't play, to play on a tap
   const ctxOn = () => ctx?.state === 'running';
   const wake = async () => { if (!ctx || ctx.state === 'closed') return false; if (!ctxOn()) await Promise.race([ctx.resume().catch(() => {}), sleep(1500)]); return ctxOn(); };
@@ -435,18 +531,25 @@ __SYNC__
     if (!ctx) return; if (ctx.state === 'closed') { dead = true; return; }
     try { await Promise.race([ctx.suspend(), sleep(1500)]); } catch {} await wake(); if (!ctxOn()) dead = true;
   };
-  // The sound when your words are sent: a short soft drop.
-  const tick = () => {
-    if (!ctx) return;
-    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
-    o.frequency.setValueAtTime(880, t); o.frequency.exponentialRampToValueAtTime(440, t + .09);
-    g.gain.setValueAtTime(.16, t); g.gain.exponentialRampToValueAtTime(.001, t + .12);
-    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .13);
+  // The short sounds (/sounds, the same as the Mac's): fetched and decoded once, the first time the engine may run. cue() never
+  // waits: one that isn't here yet, or an engine that isn't running (no tap yet, or iOS stopped it), and it's skipped. It says
+  // how long it plays, in ms: listening starts after it, so it isn't heard as words.
+  const cues = {}; let cuesAsked = false;
+  const loadCues = () => {
+    if (cuesAsked || !cuesOn || !ctx) return; cuesAsked = true; const c = ctx;
+    for (const n of ['start', 'send', 'back', 'reply', 'error']) fetch(`/sounds/cue-${n}.wav`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => c.decodeAudioData(b)).then((b) => { cues[n] = b; }, () => {});
   };
+  const cue = (n) => {
+    if (!cuesOn || !ctxOn() || !cues[n] || (!back && !mixes())) return 0;
+    try { const s = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = .5; s.buffer = cues[n]; s.connect(g); g.connect(ctx.destination); s.start(0); return Math.round(cues[n].duration * 1000); } catch { return 0; }
+  };
+  // Only where the sounds can mix with your music: without the audio session (before iOS 17) the engine isn't started for them alone.
+  const mixes = () => { try { return !!navigator.audioSession; } catch { return false; } }, wantsSound = () => back || (cuesOn && mixes());
+  const setCues = (on) => { cuesOn = on; localStorage.setItem('sounds', on ? '1' : '0'); loadCues(); };
   const unlock = () => {
     if (ctx && (dead || ctx.state === 'closed')) { try { ctx.close().catch(() => {}); } catch {} ctx = null; }
     ctx ??= new (window.AudioContext || window.webkitAudioContext)(); dead = false;
-    ctx.resume().catch(() => {}); loadFillers();
+    ctx.resume().catch(() => {}); loadFillers(); loadCues();
     try { const b = ctx.createBufferSource(); b.buffer = ctx.createBuffer(1, 1, 22050); b.connect(ctx.destination); b.start(0); } catch {}
   };
   const replay = () => { const f = skipped; skipped = null; unlock(); f?.(); paint(); };
@@ -470,14 +573,14 @@ __SYNC__
   }
   // Replies are spoken in order as they arrive. hush() drops everything: bumping `voiceGen` makes older clips do nothing.
   let saying = null, voiceGen = 0, queue = Promise.resolve(), src = null;      // saying: the reply you hear
-  function hush() { if (saying) speaking(saying, false); saying = null; skipped = null; voiceGen++; waiting = 0; queue = Promise.resolve(); try { src && src.stop(); } catch {} src = null; }
+  function hush() { if (saying) speaking(saying, false); saying = null; skipped = null; voiceGen++; waiting = 0; queue = Promise.resolve(); try { src && src.stop(); } catch {} src = null; rest(); }
   // Always over by the end of the sound and a second and a half, even when iOS never says it ended.
   async function sound(buf, g) {
     if (g !== voiceGen || !ctx) return;
     if (!(await wake())) { if (g === voiceGen) { skipped = () => sound(buf, voiceGen); paint(); } return; }      // it wouldn't play: tap to hear it
     if (g !== voiceGen) return; session('playback');
     return new Promise((ok) => {
-      let guard = 0; const s = src = ctx.createBufferSource(), over = () => { clearTimeout(guard); if (src === s) src = null; ok(); };
+      let guard = 0; const s = src = ctx.createBufferSource(), over = () => { clearTimeout(guard); if (src === s) src = null; ok(); rest(); };
       s.buffer = buf; s.connect(ctx.destination); s.onended = over;
       guard = setTimeout(() => { try { s.stop(); } catch {} over(); }, ((buf?.duration ?? 0) + 1.5) * 1000);
       try { s.start(0); } catch { over(); }
@@ -533,7 +636,7 @@ __SYNC__
       // What it said in a turn of its own is read out once you're not talking or typing, on the device you used last.
       const news = late.filter((i) => !heard?.ids.has(i.id)); if (!news.length || (w.last === ME && !quiet())) continue;
       const aloud = back && w.last === ME && await canPlay(); if (!alive()) return; if (aloud && !quiet()) continue;
-      heard = { of, ids: new Set(late.map((i) => i.id)) }; if (aloud) tell(news.map((i) => i.text), a.terminal);
+      heard = { of, ids: new Set(late.map((i) => i.id)) }; if (w.last === ME) cue('reply'); if (aloud) tell(news.map((i) => i.text), a.terminal);
       else if (back && w.last === ME) { skipped = () => tell(news.map((i) => i.text), a.terminal); paint(); }      // no sound allowed yet: a tap plays it
     }
   }
@@ -546,11 +649,11 @@ __SYNC__
   // busy: the AbortController of the message being answered.
   async function send(words) {
     words = words.trim(); if (!words) return;
-    if (!dest || reach !== true) { toBox(words); return note(reach === null ? 'Connecting… Your words are in the box.' : !dest && reach ? 'No agent to talk to. Your words are in the box.' : `${trouble || OFF} Your words are in the box.`); }
+    if (!dest || reach !== true) { toBox(words); cue('error'); return note(reach === null ? 'Connecting… Your words are in the box.' : !dest && reach ? 'No agent to talk to. Your words are in the box.' : `${trouble || OFF} Your words are in the box.`); }
     unselect(); note(''); $('feed').querySelector('.quiet')?.remove();
     busy?.abort(); wait(false); hush(); if (feedOf && feedOf !== dest.terminal) show();
     const me = busy = new AbortController(), to = dest.terminal;
-    tick(); const mine = add('you', linked(words, esc)); mark(mine, 'you', words, true); answer = null; let out = false, elsewhere = false, moved = false;
+    cue('send'); const mine = add('you', linked(words, esc)); mark(mine, 'you', words, true); answer = null; let out = false, elsewhere = false, moved = false;
     let lastSound = Date.now(), nFill = 0, talkBack = null;
     const fill = (kind, after) => {
       const list = fillers[nowVoice]?.[kind];
@@ -576,7 +679,8 @@ __SYNC__
         if (e.what === 'updates') { setFill(e.to); drawPanel(); }
         if (e.what === 'conversation') { talkBack = e.to; if (moved) setBack(e.to); }
       },
-      error: (e) => { wait(false); if (!out) delete mine.k; calm(() => failed(add('err', linked(e.text || 'Something went wrong', esc)), out ? null : mine, words)); },      // it never left: not in the log
+      done: () => { if (!mode && !elsewhere && dest?.terminal === to) cue('reply'); },      // only in the conversation you're in, and not while you talk
+      error: (e) => { wait(false); cue('error'); if (!out) delete mine.k; calm(() => failed(add('err', linked(e.text || 'Something went wrong', esc)), out ? null : mine, words)); },      // it never left: not in the log
     };
     paint(); drawWho();
     try {
@@ -593,7 +697,7 @@ __SYNC__
         }
       }
     } catch (e) {
-      if (busy === me) { if (!out) delete mine.k; calm(() => failed(add(out ? 'err lost' : 'err', e === 403 ? GONE : out ? 'Lost the connection to your computer. The answer will be here when it’s back.' : 'Lost the connection to your computer, so that may not have been sent.'), out || e === 403 ? null : mine, words)); }
+      if (busy === me) { cue('error'); if (!out) delete mine.k; calm(() => failed(add(out ? 'err lost' : 'err', e === 403 ? GONE : out ? 'Lost the connection to your computer. The answer will be here when it’s back.' : 'Lost the connection to your computer, so that may not have been sent.'), out || e === 403 ? null : mine, words)); }
     }
     if (busy !== me) return;   // you started talking again
     busy = null; wait(false); doing = ''; paint(); drawWho(); lookIn();
@@ -634,11 +738,11 @@ __SYNC__
     return out.join(' ');
   };
   const write = (s) => { $mine().textContent = put_ = s; bottom(); }, $mine = () => live.firstChild;
-  const clear = () => { live?.remove(); live = null; mode = ''; words = deaf = ''; edited = false; session('playback'); if (!selecting()) catchUp(); paint(); };
+  const clear = () => { live?.remove(); live = null; mode = ''; words = deaf = ''; edited = false; session('ambient'); if (!selecting()) catchUp(); paint(); };
   // An iPhone can stop hearing for good (its microphone taken, and not given back): two turns in a row with sound and no words.
   let deafTurns = 0; const DEAF = 'iPhone stopped hearing. Swipe Yo Lasso away and reopen it.';
   const quit = () => { const me = turn; turn = null; clearTimeout(me?.timer); clearTimeout(me?.last); try { me?.r?.abort(); } catch {} };
-  const never = () => { if (!mode) return; quit(); note(''); clear(); };      // Never mind
+  const never = () => { if (!mode) return; quit(); note(''); clear(); cue('back'); };      // Never mind
   // You're done talking. It looks sent at once, and goes out when the last words are in.
   function finish() {
     const me = turn; if (!me || me.done) return;
@@ -646,8 +750,8 @@ __SYNC__
     me.last = setTimeout(me.settle, LATEST); try { me.r.stop(); } catch { me.settle(); }      // the iPhone doesn't always say it has stopped
   }
   function listen(how) {
-    if (mode) return; if (!dest) return note('No agent to talk to. Start one on your computer.');
-    if (!SR) return note("This browser can't turn speech into text. Type instead.");
+    if (mode) return; if (!dest) { cue('error'); return note('No agent to talk to. Start one on your computer.'); }
+    if (!SR) { cue('error'); return note("This browser can't turn speech into text. Type instead."); }
     unselect(); hush(); note(''); words = put_ = deaf = ''; edited = false; mode = how; session('play-and-record');
     live = add('you mine', '<span></span><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>', true); live.setAttribute('aria-live', 'off');
     live.onclick = () => { if (mode === 'listen' && words.trim()) fix(); };
@@ -658,8 +762,8 @@ __SYNC__
       if (turn !== me) return; const w = words.trim(); quit();
       if (me.audio && !me.heard) deafTurns++; else if (me.heard) deafTurns = 0; const why = me.blocked || (deafTurns >= 2 && !w ? DEAF : '');
       if (mode === 'edit') return;
-      if (w && !me.done) { fix(); return note(`${why} Your words are here.`); }      // it stopped, not you: nothing is lost, or sent
-      clear(); if (w) send(w); else note(why || "I didn't hear anything. Tap to try again.");
+      if (w && !me.done) { fix(); if (why) cue('error'); return note(`${why} Your words are here.`); }      // it stopped, not you: nothing is lost, or sent
+      clear(); if (w) send(w); else { cue(why ? 'error' : 'back'); note(why || "I didn't hear anything. Tap to try again."); }
     };
     me.open = () => {
       if (turn !== me) return;
@@ -679,7 +783,8 @@ __SYNC__
       };
       try { r.start(); } catch { me.r = null; me.blocked ||= "Couldn't start listening. Tap to try again."; me.settle(); }
     };
-    paint(); me.open();
+    // The start sound first, and the listening after it, so the sound isn't taken for words.
+    paint(); const lead = cue('start'); if (lead) setTimeout(me.open, lead); else me.open();
   }
   // Your words in their bubble, to fix before you send them.
   const toEnd = (el) => { const s = getSelection(); s.selectAllChildren(el); s.collapseToEnd(); };
@@ -709,18 +814,18 @@ __SYNC__
     down = Date.now(); pressed = true; held = !mode && !$('t').value.trim(); if (held) listen('hold');      // sound is unlocked when the finger comes up
   });
   const release = (e) => {
-    e.preventDefault(); if (!pressed) return; pressed = false; up = Date.now(); if (back) unlock();
+    e.preventDefault(); if (!pressed) return; pressed = false; up = Date.now(); if (wantsSound()) unlock();
     if (!held) return go(); held = false; if (mode !== 'hold') return;
     if (up - down < 300) { mode = 'listen'; paint(); } else finish();
   };
   $('orb').addEventListener('pointerup', release); $('orb').addEventListener('pointercancel', release);
-  $('orb').addEventListener('click', () => { if (Date.now() - up > 700) { if (back) unlock(); go(); } });      // a keyboard, or VoiceOver
+  $('orb').addEventListener('click', () => { if (Date.now() - up > 700) { if (wantsSound()) unlock(); go(); } });      // a keyboard, or VoiceOver
   $('drop').onclick = never;
   document.addEventListener('contextmenu', (e) => { if (e.target !== $('t') && !e.target.closest('#feed, #stream')) e.preventDefault(); });
 
   // ---- Typing -------------------------------------------------------------------------------------------------
   const grow = () => { const t = $('t'); t.style.height = '48px'; t.style.height = Math.min(130, Math.max(48, t.scrollHeight + 2)) + 'px'; paint(); };
-  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; grow(); if (!v.trim()) return; if (back) unlock(); send(v); };      // only spaces: just cleared
+  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; grow(); if (!v.trim()) return; if (wantsSound()) unlock(); send(v); };      // only spaces: just cleared
   $('t').oninput = grow; $('t').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('type').requestSubmit(); } };
 
   // Leaving the page while you talk: your words go to the box, and nothing is sent. Coming back: the sound is woken up.

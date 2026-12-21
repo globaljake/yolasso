@@ -5,11 +5,11 @@ import AppKit
 final class NSStatusItem { static let variableLength = CGFloat(-1); var button: NSButton?, menu: NSMenu? }
 final class NSStatusBar { static let system = NSStatusBar(), one = NSStatusItem(); func statusItem(withLength _: CGFloat) -> NSStatusItem { Self.one } }
 var did: [String] = []
-enum Settings { static var phone = false, ready = true }
+enum Settings { static var phone = false, ready = true, talkBack = true }
 enum Permission { case mic, keys; static var missing: [Permission] = []; var ok: Bool { !Self.missing.contains(self) }; func ask() { did.append("ask") } }
 struct Agent { var terminal = "t1", name = "calendar", place = "work"; var app: String?, machine: String?, space: String?, status: String? }
 @MainActor final class Agents { let list = [Agent()]; var target: Agent? { list[0] }; func refresh() {} }
-@MainActor final class Talk { let agents = Agents(); var isSpeaking = false, isUp = false, agentsMenu: () -> NSMenu? = { nil }; func hush() {}; func close() {}; func openToType() {}; func choose(_ a: Agent) { did.append(a.name) } }
+@MainActor final class Talk { let agents = Agents(); var isSpeaking = false, isUp = false, agentsMenu: () -> NSMenu? = { nil }; func hush() {}; func talkBack(_ on: Bool) { Settings.talkBack = on; did.append("talk back \(on)") }; func close() {}; func openToType() {}; func choose(_ a: Agent) { did.append(a.name) } }
 @MainActor final class Phone { enum State: Equatable { case off, working, on(String) }; var state = State.off; var link: String? { if case .on(let l) = state { l } else { nil } }; func check() { did.append("check") }; static func picture(_: String) -> NSImage? { NSImage(size: .init(width: 220, height: 220)) } }
 @MainActor final class Setup { func open() { did.append("setup") } }
 @MainActor final class SettingsWindow { enum Page: String { case phone }; var pc = "mac"; func open(_ p: Page? = nil) { did.append("settings \(p?.rawValue ?? "") \(pc)") }; func copyLink() { did.append("copy") }; func copyLink(of id: String) { did.append("copy \(id)") }; func setUpPhone() { did.append("set up phone") } }
@@ -32,8 +32,12 @@ enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-menu
     func names(_ m: NSMenu) -> [String] { m.items.map { $0.isSeparatorItem ? "-" : $0.image != nil ? "QR" : $0.title } }
     func click(_ i: NSMenuItem) -> String { did = []; _ = i.target?.perform(i.action, with: nil); return did.joined() }
     func phoneMenu() -> NSMenu { menu.menuNeedsUpdate(m); return m.items.first { $0.title == "Open on your phone" }!.submenu! }
-    let end = ["-", "Settings…", "Quit Yo Lasso"], top = ["Talking to: calendar   work", "Open on your phone", "-"]
+    let end = ["-", "Settings…", "Quit Yo Lasso"], top = ["Talking to: calendar   work", "Open on your phone", "Talk back", "-"]
     menu.menuNeedsUpdate(m); expect(names(m), top + ["Open convo"] + end)
+    // Talk back: a checkmark that shows Settings now (as changed in the Settings window too), and turns it off and on through the conversation.
+    let back = { menu.menuNeedsUpdate(m); return m.items.first { $0.title == "Talk back" }! }
+    expect([back().state == .on ? "on" : "off"], ["on"]); expect([click(back())], ["talk back false"]); expect([Settings.talkBack ? "on" : "off", back().state == .on ? "on" : "off"], ["off", "off"])
+    Settings.talkBack = true; expect([back().state == .on ? "on" : "off"], ["on"]); Settings.talkBack = false; expect([click(back())], ["talk back true"]); expect([back().state == .on ? "on" : "off"], ["on"])
     talk.isSpeaking = true; talk.isUp = true; menu.menuNeedsUpdate(m); expect(names(m), top + ["Stop speaking", "Close convo"] + end)
     Permission.missing = [.mic, .keys]; Settings.ready = false; menu.menuNeedsUpdate(m); expect(names(m), ["Allow the microphone…", "Allow the talk key (Accessibility)…", "Finish setting up…", "-"] + top + ["Stop speaking", "Close convo"] + end)
     expect(menu.keys().items.flatMap { $0.submenu!.items.map(\.keyEquivalent) }.filter { !$0.isEmpty }, [",", "w", "q", "z", "x", "c", "v", "a"])

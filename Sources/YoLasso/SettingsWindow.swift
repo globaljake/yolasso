@@ -7,7 +7,7 @@ import WebKit
   enum Page: String, CaseIterable { case general, talking, voices, phone, agents, about }
   // Everything the window shows.
   struct Shown: Equatable {
-    var speak = true, fill = false, login = Login.State.off, ready = true
+    var talkBack = true, fill = false, sounds = true, login = Login.State.off, ready = true
     var key = TalkKey.rightOption, choosing = false, wrong = false, says = "", mic = false, keys = false
     var standard = "", voices: [Voice.One] = [], added: Set<String> = [], own: [String: String] = [:], getting: String?, playing: String?, trouble = ""
     var phone = Phone.State.off, phoneOn = false, awake = false
@@ -72,7 +72,7 @@ import WebKit
     if let fake { return now = fake }
     guard window != nil else { return }
     let list = talk.agents.list, all = computers.list, pc = all.contains(where: { $0.id == self.pc }) ? self.pc : "mac", link = pc == "mac" ? nil : computers.cached(pc)      // one that's gone: This Mac
-    let s = Shown(speak: Settings.speak, fill: Settings.fill, login: page == .general ? Login.state : now.login, ready: Settings.ready, key: Settings.key, choosing: pick.on, wrong: pick.wrong, says: pick.says, mic: Permission.mic.ok, keys: Permission.keys.ok,
+    let s = Shown(talkBack: Settings.talkBack, fill: Settings.fill, sounds: Settings.sounds, login: page == .general ? Login.state : now.login, ready: Settings.ready, key: Settings.key, choosing: pick.on, wrong: pick.wrong, says: pick.says, mic: Permission.mic.ok, keys: Permission.keys.ok,
                   standard: Voice.standard, voices: Voice.all, added: Voice.added, own: Voice.owned(list.map(\.terminal)), getting: voices.getting, playing: talk.sampling, trouble: voices.trouble,
                   phone: phone.state, phoneOn: Settings.phone, awake: Settings.awake, computers: all, looking: computers.looking, missing: computers.missing, doing: computers.doing, failed: computers.failed, pc: pc, pcLink: link,
                   agents: list, target: talk.agents.target?.terminal)
@@ -82,7 +82,7 @@ import WebKit
   private func draw() {
     let k = now.key, phone = page == .phone
     let s: [String: Any] = [
-      "page": page.rawValue, "speak": now.speak, "fill": now.fill, "login": ["on": now.login.on, "waiting": now.login == .waiting], "ready": now.ready, "version": now.version,
+      "page": page.rawValue, "talkBack": now.talkBack, "fill": now.fill, "sounds": now.sounds, "login": ["on": now.login.on, "waiting": now.login == .waiting], "ready": now.ready, "version": now.version,
       "key": ["name": k.title, "symbol": k.symbol, "note": k.note], "capturing": now.choosing, "wrong": now.wrong, "says": now.says, "mic": now.mic, "keys": now.keys,
       "voices": now.voices.map(Self.json), "more": Voice.catalog.filter { c in !now.voices.contains { $0.name == c.name } }.map(Self.json), "added": now.added.sorted(), "standard": now.standard,
       "getting": now.getting ?? "", "playing": now.playing ?? "", "trouble": now.trouble, "phoneOn": now.phoneOn, "awake": now.awake, "phone": Phone.json(now.phone, qr: phone),
@@ -108,8 +108,9 @@ import WebKit
     switch act {
     case "loaded": draw()
     case "page": if let p = Page(rawValue: arg) { page = p }
-    case "speak": speak(on)
+    case "talkBack": talkBack(on)
     case "fill": fill(on)
+    case "sounds": sounds(on)
     case "login": Login.set(on)
     case "loginItems": Login.openSettings()
     case "setup": runSetup()
@@ -141,8 +142,9 @@ import WebKit
     ask(); refresh()
   }
 
-  func speak(_ on: Bool) { talk.converse(on) }
+  func talkBack(_ on: Bool) { talk.talkBack(on) }
   func fill(_ on: Bool) { Settings.fill = on }
+  func sounds(_ on: Bool) { Settings.sounds = on; if on { Sounds.play(.reply) } }      // a taste of them
   func chooseKey() { pick.on ? pick.cancel() : pick.start(in: window) }
   func allow(_ p: Permission) { p.ask() }
   func hear(_ v: String) { voices.hear(v) }

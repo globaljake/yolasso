@@ -153,8 +153,12 @@ import CoreImage.CIFilterBuiltins
 
   // ---- the code to scan ----
 
+  // What the code says: with the iPhone app it opens the app, without it yolasso.app/open goes on to the link, or says how to get
+  // Tailscale. The link, with its key, comes after the #, which a browser never sends to a website. The same as `code` in server/page.mjs.
+  static func code(_ link: String) -> String { "https://yolasso.app/open#" + link }
+
   static func picture(_ link: String) -> NSImage? {
-    let f = CIFilter.qrCodeGenerator(); f.message = Data(link.utf8); f.correctionLevel = "M"
+    let f = CIFilter.qrCodeGenerator(); f.message = Data(code(link).utf8); f.correctionLevel = "M"
     guard let qr = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)) else { return nil }
     let edge = qr.extent.insetBy(dx: -36, dy: -36)     // white edge, so it also scans in dark mode
     let i = NSImage(size: NSSize(width: 220, height: 220)), r = NSCIImageRep(ciImage: qr.composited(over: CIImage(color: .white).cropped(to: edge)))

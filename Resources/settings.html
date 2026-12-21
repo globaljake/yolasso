@@ -24,7 +24,7 @@
   .voices { margin-top: 20px; } .voices .more { grid-column: 1/-1; border-style: dashed; color: var(--dim); } .voices .play { border-color: rgba(255,255,255,.5); }
   /* what you can do with the voice you just heard. It stays in sight while you look through them. */
   #heard { position: sticky; bottom: -16px; margin-top: 14px; background: #232834; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
-  .phone { display: flex; gap: 28px; align-items: center; margin-top: 24px; } .phone p { margin-bottom: 14px; } .phone b { font-weight: 600; }
+  .phone { display: flex; gap: 28px; align-items: center; margin-top: 24px; } .phone > div:last-child { min-width: 0; } .phone p { margin-bottom: 14px; text-wrap: balance; } .phone b { font-weight: 600; }
   .qr { flex: none; width: 176px; height: 176px; border-radius: 18px; display: grid; place-items: center; color: #4a5265; border: 1px dashed rgba(255,255,255,.18); } img.qr { border: 0; background: #fff; } .qr .ic { width: 52px; height: 52px; stroke-width: 1.2; }
   /* your computers: pick one to get its code */
   .pcs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 20px; } .pcs button { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 16px; text-align: left; border-radius: 16px; background: var(--card); border: 1px solid var(--line); } .pcs button:hover { border-color: rgba(255,255,255,.28); } .pcs .sel { border-color: var(--rope); }
@@ -32,7 +32,7 @@
   .phone > div { min-width: 0; } .phone > div > b { display: block; overflow-wrap: anywhere; } .acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } .steps { margin: 10px 0 0; padding: 0; list-style: none; } .steps li { color: #8b94a6; padding: 3px 0; } .steps .did { color: var(--ok); } .steps .now { color: #fff; }
   .cmd { display: flex; align-items: center; gap: 10px; margin: -4px 0 14px; } .cmd code { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 10px; background: #0b0d12; border: 1px solid var(--line); font: 12.5px/1.4 ui-monospace, Menlo, monospace; color: #d6dae3; white-space: pre; overflow-x: auto; -webkit-user-select: text; cursor: text; }
   .rows .cmd { margin: 8px 0 0; } .gap { margin-top: 18px; }
-  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #4a5265; } .dot.on { background: var(--ok); } .dot.working { background: #7aa2ff; } .dot.blocked { background: #ffc93c; } .dot.error { background: #ff8b94; }
+  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #4a5265; } .dot.on { background: var(--ok); } .dot.working { background: #7aa2ff; } .dot.blocked { background: #ffc93c; } .dot.error { background: #ff8b94; } .dot.pip { width: 10px; height: 10px; background: #ffc93c; }
   .about { display: grid; justify-items: center; margin: 18px 0 4px; } .tile { width: 92px; height: 92px; border-radius: 22px; background: var(--rope); display: grid; place-items: center; margin-bottom: 14px; }
 </style></head>
 <body><nav aria-label="Settings"></nav><main></main>
@@ -66,13 +66,14 @@
 
   // ---- the phone: this Mac, and your other computers ----
 
+  const lead = (name) => `Scan the code to open the companion app hosted on ${name}.`;
   // This Mac's phone companion app. `many`: under your other computers, and said as one of them.
   const macPhone = (many) => { const at = s.phone.at, on = s.phoneOn && at === 'on';
     const why = { get: 'Tailscale isn’t on this Mac.', signin: 'Tailscale is signed out, or not open.', approve: 'Tailscale wants you to allow this once, on its website.', failed: esc(s.phone.why) }[at] ?? 'This Mac has no private address yet.';
-    const [title, text, button] = !s.phoneOn ? ['Talk from anywhere', 'Turn on the phone companion app to talk to your agents from your phone. Only your own devices can open it.', ''] : on ? [many ? 'Scan it to reach this Mac' : 'Scan it to talk from anywhere', many ? 'It shows the agents on all your computers, while this Mac is awake.' : 'Use the Camera app. Your phone needs Tailscale, signed in to the same account.', `<button class="go small" data-act="copy">${mine.copied ? 'Copied' : 'Copy the link'}</button>`]
+    const [title, text, button] = !s.phoneOn ? ['Talk from anywhere', 'Turn on the phone companion app to talk to your agents from your phone. Only your own devices can open it.', ''] : on ? [many ? 'Scan it to reach this Mac' : 'Scan it to talk from anywhere', lead(nameTag('this Mac')), `<button class="go small" data-act="copy">${mine.copied ? 'Copied' : 'Copy the link'}</button>`]
       : at === 'working' ? ['Connecting…', 'Your code shows up here in a moment.', ''] : ['Not connected', why, '<button class="go small" data-act="setUpPhone">Set it up</button>'];
     return `${many ? '' : '<h1>Your phone</h1>'}<div class="phone">${on ? `<img class="qr" src="${esc(s.phone.qr)}" alt="QR code for your phone" draggable="false">` : `<div class="qr">${icon('phone')}</div>`}<div><b>${title}</b><p>${text}</p>${button}</div></div>
-      <div class="rows">${turn('phone', s.phoneOn, 'Host the phone companion app here', 'Serves while this Mac is awake.')}${s.phoneOn ? turn('awake', s.awake, 'Keep this Mac awake while plugged in', 'Closing the lid still puts it to sleep.') : ''}${!on ? '' : mine.ask === 'reset' ? row('Reset the link?', 'Every phone is signed out and needs the new code.', `<button class="go small" data-act="reset">Reset</button>${ghost('keep', 'Cancel')}`) : row('Reset the link', 'Signs out every phone.', ghost('ask', 'Reset…'))}</div>`; };
+      <div class="rows">${turn('phone', s.phoneOn, 'Host the phone companion app here', '')}${s.phoneOn ? turn('awake', s.awake, 'Keep this Mac awake while plugged in', 'Closing the lid still puts it to sleep.') : ''}${!on ? '' : mine.ask === 'reset' ? row('Reset the link?', 'Every phone is signed out and needs the new code.', `<button class="go small" data-act="reset">Reset</button>${ghost('keep', 'Cancel')}`) : row('Reset the link', 'Signs out every phone.', ghost('ask', 'Reset…'))}</div>`; };
 
   const STEPS = [['copy', 'Copying Yo Lasso over'], ['download', 'Downloading what it needs'], ['start', 'Starting the phone companion app'], ['connect', 'Connecting with Tailscale']];
   const DOING = { setup: 'Setting up', update: 'Updating', on: 'Turning on the phone companion app on', off: 'Turning off the phone companion app on', reset: 'Resetting the link on', remove: 'Removing Yo Lasso from' };
@@ -85,7 +86,7 @@
   const pcCard = (c) => {
     const h = how(c), d = s.doing[c.id]?.what ?? c.doing, n = h === 'busy' ? '' : c.agents ? ` · ${c.agents} agent${c.agents > 1 ? 's' : ''}` : '';
     const word = { on: 'On', off: 'Off', none: 'Not set up', gone: 'Can’t reach it', cannot: 'Can’t install', stuck: 'Needs you', failed: s.failed[c.id]?.what === 'setup' ? 'Setup failed' : 'That didn’t work', busy: d === 'setup' ? 'Setting up…' : d === 'update' ? 'Updating…' : d === 'remove' ? 'Removing…' : 'Working on it…' }[h] ?? '';
-    return `<button class="${c.id === s.pc ? 'sel' : ''}" data-act="pc" data-arg="${esc(c.id)}" aria-pressed="${c.id === s.pc}"><span class="dot ${{ on: 'on', busy: 'working', gone: 'error', cannot: 'error', stuck: 'error', failed: 'error' }[h] ?? ''}"></span><div><b>${esc(c.name)}</b><small>${word}${n}</small></div></button>`;
+    return `<button class="${c.id === s.pc ? 'sel' : ''}" data-act="pc" data-arg="${esc(c.id)}" aria-pressed="${c.id === s.pc}" data-rope="${h === 'busy' ? 'busy' : h === 'failed' ? 'failed' : 'done'}" data-rope-id="pc-${esc(c.id)}">${h === 'busy' ? '<span class="dot pip" data-rope-icon></span>' : `<span class="dot ${{ on: 'on', gone: 'error', cannot: 'error', stuck: 'error', failed: 'error' }[h] ?? ''}" data-rope-icon></span>`}<div><b>${esc(c.name)}</b><small>${word}${n}</small></div></button>`;
   };
   const computers = () => {
     const c = s.computers.find((x) => x.id === s.pc) ?? s.computers[0];
@@ -95,35 +96,36 @@
   };
   // One of your other computers.
   const other = (c) => {
-    const name = esc(c.name), d = s.doing[c.id], f = s.failed[c.id], t = c.trouble, h = how(c), what = d?.what ?? c.doing ?? 'setup', sure = (k, q, why, yes, name1, why1, button) => (mine.ask === k ? row(q, why, go('pcAct', yes, k) + ghost('keep', 'Cancel')) : row(name1, why1, ghost('ask', button, '', k)));
+    const name = nameTag(c.name), d = s.doing[c.id], f = s.failed[c.id], t = c.trouble, h = how(c), what = d?.what ?? c.doing ?? 'setup', sure = (k, q, why, yes, name1, why1, button) => (mine.ask === k ? row(q, why, go('pcAct', yes, k) + ghost('keep', 'Cancel')) : row(name1, why1, ghost('ask', button, '', k)));
     let box = `<div class="qr">${icon('phone')}</div>`, title, text = '', acts = '';
     if (h === 'busy') {
       title = `${DOING[what] ?? 'Working on'} ${name}…`; const seen = d?.steps ?? [], at = Math.max(0, ...seen.map((x) => STEPS.findIndex(([k]) => k === x)));
       text = ['setup', 'update'].includes(what) && d ? '' : 'It only takes a moment.';
       if (['setup', 'update'].includes(what) && d) acts = `<ul class="steps">${STEPS.map(([k, x], i) => { const done = i < at, now = i === at; return `<li class="${done ? 'did' : now ? 'now' : ''}">${done ? '✓' : now ? '●' : '○'} ${x}</li>`; }).join('')}</ul>`;
-    } else if (f && !f.kept) { title = { setup: `Couldn’t set up ${name}`, update: `Couldn’t update ${name}`, remove: `Couldn’t remove it from ${name}` }[f.what] ?? `That didn’t work on ${name}`; text = esc(f.say); acts = cmd(f.run) + `<div class="acts">${fix(f)}${ghost('pcAct', 'Try again', '', f.what)}${ghost('pcOk', 'Never mind')}</div>`; }
-    else if (h === 'on') { box = s.pcQr ? `<img class="qr" src="${esc(s.pcQr)}" alt="QR code for ${name}" draggable="false">` : box; title = `Scan it to reach ${name}`; text = s.pcQr ? `It shows the agents on ${name}, even when your Mac is asleep.` : 'Getting its code…'; acts = go('pcCopy', mine.copied ? 'Copied' : 'Copy the link'); }
+    } else if (f && !f.kept) { title = { setup: `Couldn’t set up ${name}`, update: `Couldn’t update ${name}`, remove: `Couldn’t remove it from ${name}` }[f.what] ?? `That didn’t work on ${name}`; text = named(f.say, c.name); acts = cmd(f.run) + `<div class="acts">${fix(f)}${ghost('pcAct', 'Try again', '', f.what)}${ghost('pcOk', 'Never mind')}</div>`; }
+    else if (h === 'on') { box = s.pcQr ? `<img class="qr" src="${esc(s.pcQr)}" alt="QR code for ${esc(c.name)}" draggable="false">` : box; title = `Scan it to reach ${name}`; text = s.pcQr ? lead(name) : 'Getting its code…'; acts = go('pcCopy', mine.copied ? 'Copied' : 'Copy the link'); }
     else if (h === 'off') { title = 'The phone companion app is off'; text = `Turn it on to reach ${name} from your phone.`; }
     else if (h === 'gone') { title = `Can’t reach ${name}`; text = 'It may be off or asleep. Phones you connected before keep working once it’s back.'; acts = ghost('look', s.looking ? 'Looking…' : 'Try again'); }
-    else if (h === 'cannot' || h === 'stuck') { title = h === 'cannot' ? `Yo Lasso can’t run on ${name}` : `${name} needs you`; text = esc(t?.say ?? ''); acts = cmd(t?.run) + `<div class="acts">${fix(t)}${ghost('look', s.looking ? 'Looking…' : 'Try again')}</div>`; }
+    else if (h === 'cannot' || h === 'stuck') { title = h === 'cannot' ? `Yo Lasso can’t run on ${name}` : `${name} needs you`; text = named(t?.say, c.name); acts = cmd(t?.run) + `<div class="acts">${fix(t)}${ghost('look', s.looking ? 'Looking…' : 'Try again')}</div>`; }
     else if (mine.ask === 'setup') { title = `Install it on ${name}?`; text = 'This adds Yo Lasso to your account there, and keeps its phone companion app running. You can remove it here any time.'; acts = go('pcAct', 'Install', 'setup') + ' ' + ghost('keep', 'Cancel'); }
-    else { title = `Reach ${name} any time`; text = 'Put the phone companion app on it, and you can talk to its agents even when your Mac is asleep.'; acts = go('ask', 'Set it up', 'setup'); }
-    const has = ['on', 'off', 'stuck'].includes(c.state) && h !== 'busy', kept = f?.kept ? row(`Couldn’t update ${name}`, esc(f.say), ghost('pcAct', 'Try again', '', 'update') + ghost('pcOk', 'OK')) : '';
-    const rows = !has ? '' : `<div class="rows">${kept}${turn('pcPage', c.state !== 'off', 'Host the phone companion app here', 'Serves around the clock.')}${c.old && !kept ? row('An update is ready', `${name} has an older Yo Lasso than this Mac.`, ghost('pcAct', 'Update', '', 'update')) : ''}${c.note ? row('One more thing', `${esc(c.note.say)}${cmd(c.note.run)}`) : ''}${c.state === 'on' ? sure('reset', 'Reset the link?', `Every phone using ${name} needs the new code.`, 'Reset', 'Reset the link', `Signs out every phone using ${name}.`, 'Reset…') : ''}${sure('remove', `Remove it from ${name}?`, 'Your agents there keep running.', 'Remove', 'Remove Yo Lasso', `Takes it off ${name}.`, 'Remove…')}</div>`;
+    else { title = `Reach ${name} from your phone`; text = 'Put the phone companion app on it to talk to its agents.'; acts = go('ask', 'Set it up', 'setup'); }
+    const has = ['on', 'off', 'stuck'].includes(c.state) && h !== 'busy', kept = f?.kept ? row(`Couldn’t update ${name}`, named(f.say, c.name), ghost('pcAct', 'Try again', '', 'update') + ghost('pcOk', 'OK')) : '';
+    const rows = !has ? '' : `<div class="rows">${kept}${turn('pcPage', c.state !== 'off', 'Host the phone companion app here', '')}${c.old && !kept ? row('An update is ready', `${name} has an older Yo Lasso than this Mac.`, ghost('pcAct', 'Update', '', 'update')) : ''}${c.note ? row('One more thing', `${named(c.note.say, c.name)}${cmd(c.note.run)}`) : ''}${c.state === 'on' ? sure('reset', 'Reset the link?', `Every phone using ${name} needs the new code.`, 'Reset', 'Reset the link', `Signs out every phone using ${name}.`, 'Reset…') : ''}${sure('remove', `Remove it from ${name}?`, 'Your agents there keep running.', 'Remove', 'Remove Yo Lasso', `Takes it off ${name}.`, 'Remove…')}</div>`;
     return `<div class="phone">${box}<div><b>${title}</b>${text ? `<p>${text}</p>` : ''}${acts.startsWith('<div') || acts.startsWith('<ul') ? acts : `<div class="acts">${acts}</div>`}</div></div>${rows}`;
   };
 
   const parts = {
     general: ['General', () => `<h1>General</h1><p>How your agents talk back.</p>
-      <div class="rows">${turn('speak', s.speak, 'Conversation mode', 'They answer out loud in a sentence or two. The details stay in their session.')}${turn('fill', s.fill, 'Say “still working on it”', 'A few words during long waits.', !s.speak)}</div>
+      <div class="rows">${turn('fill', s.fill, 'Say “still working on it”', 'A few words during long waits.')}</div>
       <div class="rows">${turn('login', s.login.on, 'Open at login')}${s.login.waiting ? row('macOS wants your OK', 'Turn on Yo Lasso under Login Items.', '<button class="go small" data-act="loginItems">Open Login Items</button>') : ''}${s.ready ? row('Onboarding', 'Walk through every step again.', ghost('setup', 'Show it', 'Show onboarding')) : row('Onboarding', 'You’re not through it yet.', '<button class="go small" data-act="setup">Finish it</button>')}</div>`],
     talking: ['Talking', () => `<div class="center"><h1>Your talk key</h1><p>Hold it while you talk, then let go.</p>${keyHtml(s)}${pickHtml(s)}${s.key.note && !s.capturing ? `<p class="note">${esc(s.key.note)}</p>` : ''}</div>
-      <div class="rows">${allow('mic', 'Microphone', 'Your voice is turned into text on this Mac.', s.mic, 'Allow')}${allow('keys', 'Accessibility', 'So your key works while you’re in other apps.', s.keys, 'Allow')}</div>`],
+      <div class="rows">${allow('mic', 'Microphone', 'Your voice is turned into text on this Mac.', s.mic, 'Allow')}${allow('keys', 'Accessibility', 'So your key works while you’re in other apps.', s.keys, 'Allow')}</div>
+      <div class="rows">${turn('talkBack', s.talkBack, 'Talk back', 'Read replies out loud on this Mac.')}${turn('sounds', s.sounds, 'Sounds', 'Play a short sound when it starts listening, sends and answers.')}</div>`],
     voices: ['Voices', () => `<h1>Voices</h1><p>Tap one to hear it. The yellow one is everyone’s default.</p>
       <div class="voices">${s.voices.map(card).join('')}${s.more.length ? `<button class="more" data-act="more" aria-expanded="${!!mine.more}">${mine.more ? 'Fewer voices' : '+ &nbsp;More voices'}</button>` : ''}${mine.more ? s.more.map(card).join('') : ''}</div>${heard()}
       ${s.agents.length ? `<h2>Who sounds like what</h2><div class="rows">${s.agents.map((a) => row(esc(a.name), esc(a.place), voiceOf(a))).join('')}</div>` : ''}`],
     phone: ['Phone', () => (s.computers.length > 1 ? computers() : macPhone(false))],
-    agents: ['Agents', () => `<h1>Your herd</h1><p>Every agent Yo Lasso can see right now.</p>${s.agents.length ? [...new Set(s.agents.map((a) => a.machine))].map((m) => `<h2>${esc(m) || 'This Mac'}</h2><div class="rows">${s.agents.filter((a) => a.machine === m).map((a) =>
+    agents: ['Agents', () => `<h1>Open agents</h1><p>Every agent Yo Lasso can see right now.</p>${s.agents.length ? [...new Set(s.agents.map((a) => a.machine))].map((m) => `<h2>${esc(m) || 'This Mac'}</h2><div class="rows">${s.agents.filter((a) => a.machine === m).map((a) =>
         `<div class="row"><span class="dot ${esc(a.status)}"></span><div><b>${esc(a.name)}</b><small>${esc([a.app, a.space].filter(Boolean).join(' · '))}</small></div>${a.terminal === s.target ? '<span class="val own">Talking to</span>' : ''}<span class="val">${{ working: 'Working', blocked: 'Needs you', done: 'Done', error: 'Stopped with an error' }[a.status] ?? 'Idle'}</span></div>`).join('')}</div>`).join('')
       : `<div class="rows">${row('No agents running yet', 'Start one in Rex or Herdr, like Claude Code or Codex, and it shows up here.')}</div>`}`],
     about: ['About', () => `<div class="about"><div class="tile">${mark}</div><h1>Yo Lasso</h1><p>Version ${esc(s.version)}</p></div><div class="rows">${row('Source code', 'Free and open source.', '<button class="link" role="link" data-act="source">GitHub</button>')}</div>`],
@@ -136,12 +138,13 @@
     if (a.nodeType === 3) { if (a.data !== b.data) a.data = b.data; return; }
     for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
     for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
-    const was = [...a.childNodes], now = [...b.childNodes]; now.forEach((n, i) => (was[i] ? morph(was[i], n) : a.append(n))); was.slice(now.length).forEach((n) => n.remove());
+    // The wait rope (look.js) isn't the page's: it's left where it is.
+    const was = [...a.childNodes].filter((n) => !n.classList?.contains('wr')), now = [...b.childNodes]; now.forEach((n, i) => (was[i] ? morph(was[i], n) : a.append(n))); was.slice(now.length).forEach((n) => n.remove());
     if (a.nodeName === 'SELECT') a.value = [...a.options].find((o) => o.hasAttribute('selected'))?.value ?? '';
   };
   const draw = () => {
     const at = document.activeElement?.dataset ?? {}, act = at.act, arg = at.arg, m = $('main'), next = m.cloneNode(false);
-    next.innerHTML = parts[s.page][1](); morph(m, next);
+    next.innerHTML = parts[s.page][1](); morph(m, next); ropes();
     $('#key')?.classList.toggle('wait', !!s.capturing); m.setAttribute('aria-label', parts[s.page][0]);
     for (const b of document.querySelectorAll('nav button')) { const on = b.dataset.arg === s.page; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }
     if (act && document.activeElement === document.body) (mine.ask && act === 'ask' ? $('[data-act=keep]') : [...document.querySelectorAll('[data-act]')].find((e) => e.dataset.act === act && e.dataset.arg === arg) ?? (act === 'keep' && $('[data-act=ask]')))?.focus();

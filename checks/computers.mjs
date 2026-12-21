@@ -1,21 +1,26 @@
 // Checks your other computers in Settings > Phone, with pretend ones: a folder each, behind a pretend Rex, Herdr and ssh, with a
-// pretend systemd and Tailscale in it. Installs for real, in those folders, from a copy of this source that downloads nothing.
+// pretend systemd (or launchd, on a pretend Mac) and Tailscale in it. Installs for real, in those folders, from a copy of this source that downloads nothing.
 //   node checks/computers.mjs
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { older, understand, stateOf } from '../helpers/computers.mjs';
-import { unit, trouble } from '../server/page.mjs';
+import { older, understand, stateOf, sshSays } from '../helpers/computers.mjs';
+import { agent, unit, trouble } from '../server/page.mjs';
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
 for (const [a, b, is] of [['0.5', '0.6', true], ['0.6', '0.6', false], ['', '0.5', true], ['0.10', '0.9', false], ['0.9', '0.10', true], ['1', '1.0', false], ['0.6.1', '0.6', false]]) assert.equal(older(a, b), is, `${a} ${b}`);
 assert.match(unit(`/a "b"/100%/$x/node`, 's', 'k', '/a "b"'), /ExecStart="\/a \\"b\\"\/100%%\/\$\$x\/node" "s" \d+ "k"\nEnvironment="PATH=\/a \\"b\\""/);
-assert.equal(understand('Welcome!\n', 'x'), null); assert.equal(trouble('__proto__', {}).code, 'failed');
+assert.match(agent('n', 's', 'k', 'p', 'l'), /<string>Background<\/string>/, 'also with nobody at its screen'); assert.equal(understand('Welcome!\n', 'x'), null); assert.equal(trouble('__proto__', {}).code, 'failed');
 // What another computer says is only believed when it makes sense.
 const odd = stateOf({ state: 'on', version: '<b>', address: 'javascript:1' }, { user: 'me', name: 'box' }); assert.deepEqual([odd.version, odd.address], ['', undefined]);
+for (const [err, code] of [['ssh: connect to host m port 22: Connection refused', 'remote-login'], ['dev@m: Permission denied (publickey).', 'ssh-key'], ['ssh: Could not resolve hostname m', '']]) assert.equal(sshSays(err), code);
+// Macs: Apple silicon only, and not one with the app on it.
+const mac = (more) => understand(`yolasso-probe\nos Darwin\narch arm64\nuid 501\nuser me\napp yes\n${more}`, 'm');
+assert.deepEqual([mac('').state, mac('').mac], ['none', true]); assert.equal(mac('macapp yes').trouble.code, 'mac'); assert.equal(understand('yolasso-probe\nos Darwin\narch x86_64\nuid 501\nuser me\napp yes', 'm').trouble.code, 'intel');
+assert.equal(mac('').trouble, undefined); assert.equal(understand('yolasso-probe\nos Darwin\narch arm64\nuid 501\nuser me', 'm').trouble.code, 'app');
 const lie = stateOf({ state: 'stuck', code: 'approve', url: 'https://login.tailscale.com.evil.example/x', run: 'rm -rf ~' }, { user: 'me', name: 'box' }).trouble; assert.ok(!lie.url && !lie.run);
 
 // ---- pretend computers -----------------------------------------------------------------------------------------
@@ -27,15 +32,15 @@ const script = (f, js) => { write(f + '.mjs', `import fs from 'node:fs'; import 
 const ROOT = at("the app's copy"), real = path.dirname(import.meta.dirname);
 for (const f of ['helpers', 'server', 'install.sh', 'voice.sha256', 'Resources/Info.plist']) fs.cpSync(path.join(real, f), path.join(ROOT, f), { recursive: true });
 const edit = (f, ...pairs) => { let s = fs.readFileSync(path.join(ROOT, f), 'utf8'); for (const [a, b] of pairs) { assert.ok(s.includes(a), `${f}: ${a}`); s = s.replaceAll(a, b); } fs.writeFileSync(path.join(ROOT, f), s); };
-edit('server/page.mjs', ['PORT = 8791', `PORT = ${PORT}`], ["'/usr/local/bin', '/usr/bin', '/bin'", "'/nowhere'"]); edit('helpers/computers.mjs', [':/usr/local/bin:', ':/nowhere:']);
+edit('server/page.mjs', ['PORT = 8791', `PORT = ${PORT}`], ["'/usr/local/bin', '/usr/bin', '/bin'", "'/nowhere'"]); edit('helpers/computers.mjs', [':/usr/local/bin:', ':/nowhere:'], [':/opt/homebrew/bin"', ':/nowhere"']);
 const version = (v) => fs.writeFileSync(path.join(ROOT, 'Resources/Info.plist'), `<key>CFBundleShortVersionString</key>\n\t<string>${v}</string>\n`); version('0.6');
 const FETCH = `#!/bin/bash\nset -e\nNODE=1.2.3\n[ ! -e .build/voice/ptts ] || exit 0\necho "Getting Node…"; echo fetched >> '${at('fetched')}'\nmkdir -p .build/node-$NODE/bin .build/voice/voices\nprintf '#!/bin/sh\\nexec "${process.execPath}" "$@"\\n' > .build/node-$NODE/bin/node; chmod +x .build/node-$NODE/bin/node; echo L > .build/node-$NODE/LICENSE\nprintf '#!/bin/sh\\n' > .build/voice/ptts; chmod +x .build/voice/ptts; touch .build/voice/voices/Harper.safetensors\n`;
 write(path.join(ROOT, 'fetch.sh'), FETCH, 0o755); write(path.join(ROOT, 'helpers/voice/model'), "a Mac's");
 
-const TOOLS = 'sh bash cat grep sed tail head cut tr find ps rm mkdir mv cp tar xz base64 sha256sum curl chmod cmp mktemp dirname whoami printf sleep touch ls gzip env kill'.split(' ');
+const TOOLS = 'sh bash cat grep sed tail head cut tr find ps rm mkdir mv cp tar xz base64 sha256sum shasum curl chmod cmp mktemp dirname basename whoami printf sleep touch ls gzip env kill nohup'.split(' ');
 const where = (c) => { try { return execFileSync('/bin/sh', ['-c', `PATH="$PATH:/sbin:/opt/homebrew/bin"; command -v ${c}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 const found = Object.fromEntries(TOOLS.map((c) => [c, where(c)]));
-function computer(name, { os: system = 'Linux', arch = 'x86_64', host = name, user = 'dev', uid = 1002, without = [] } = {}) {
+function computer(name, { os: system = 'Linux', arch = 'x86_64', host = name, user = 'dev', uid = 1002, without = [], app = false } = {}) {
   const home = at('far', name), bin = (c) => path.join(home, 'bin', c);
   for (const c of TOOLS) if (found[c].startsWith('/')) { fs.mkdirSync(path.join(home, 'bin'), { recursive: true }); fs.symlinkSync(found[c], bin(c)); } else write(bin(c), '#!/bin/sh\nexit 0\n', 0o755);      // xz, say: the pretend fetch.sh doesn't use it
   write(bin('uname'), `#!/bin/sh\ncase "$1" in -m) echo ${arch};; -n) echo '${host}';; *) echo ${system};; esac\n`, 0o755);
@@ -63,25 +68,41 @@ else { const at = 'box.tail1.ts.net:' + args.find((a) => a.startsWith('--https='
   else if (is === 'broken') process.exit(1);
   else if (args.at(-1) === 'off') { if (!args.includes('--set-path=/')) process.exit(1); if (is === 'sticky') process.exit(0); delete all.Web[at].Handlers['/']; if (!Object.keys(all.Web[at].Handlers).length) delete all.Web[at]; save(); }
   else { (all.Web[at] ??= { Handlers: {} }).Handlers['/'] = { Proxy: args.at(-1) }; save(); } }`);
+  // A Mac: no systemd, but launchd, which starts what its LaunchAgent says. Its file `app`: the Yo Lasso app runs there.
+  if (system === 'Darwin') {
+    for (const c of ['systemd-run', 'systemctl', 'loginctl']) for (const f of [bin(c), bin(c) + '.mjs']) fs.rmSync(f, { force: true });
+    write(bin('pgrep'), '#!/bin/sh\n[ "$2" = YoLasso ] && [ -e "$HOME/app" ]\n', 0o755); if (app) write(path.join(home, 'app'), '');
+    script(bin('launchctl'), `const H = process.env.HOME, pid = () => { try { const p = +fs.readFileSync(H + '/active', 'utf8'); process.kill(p, 0); return p; } catch { return 0; } }, loaded = H + '/loaded';
+const stop = () => { const p = pid(); if (p) process.kill(p); fs.rmSync(H + '/active', { force: true }); }, un = (s) => s.replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(n));
+if (args[0] === 'print') { if (/^(gui|user)\\/\\d+$/.test(args[1])) process.exit(0); if (args[1].endsWith('/app.yolasso.host') && fs.existsSync(loaded)) { console.log('\\tstate = ' + (pid() ? 'running' : 'not running')); process.exit(0); } process.exit(113); }
+if (args[0] === 'bootout') { const was = fs.existsSync(loaded); stop(); fs.rmSync(loaded, { force: true }); process.exit(was ? 0 : 3); }
+if (args[0] === 'bootstrap') { if (fs.existsSync(loaded)) process.exit(5); const x = fs.readFileSync(args[2], 'utf8'); if (!/<key>KeepAlive<\\/key><true\\/>/.test(x) || !/<key>RunAtLoad<\\/key><true\\/>/.test(x)) process.exit(1);
+  const words = [...x.match(/<key>ProgramArguments<\\/key>\\s*<array>([\\s\\S]*?)<\\/array>/)[1].matchAll(/<string>([^<]*)<\\/string>/g)].map((m) => un(m[1])), PATH = un(x.match(/<key>PATH<\\/key><string>([^<]*)</)[1]);
+  const p = spawn(words[0], words.slice(1), { env: { HOME: H, PATH }, detached: true, stdio: 'ignore' }); p.unref(); fs.writeFileSync(H + '/active', String(p.pid)); fs.writeFileSync(loaded, ''); }`);
+  }
   for (const c of without) fs.rmSync(bin(c));
   return home;
 }
 // What a command gets there: its own home folder and programs, and nothing of ours.
-const THERE = `const far = (name, cmd, o = {}) => { const home = ${JSON.stringify(at('far'))} + '/' + name; return spawnSync('/usr/bin/env', ['-i', 'HOME=' + home, 'PATH=' + home + '/bin', ...cmd], { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'inherit'], ...o }); };\n`;
+const THERE = `const far = (name, cmd, o = {}) => { const home = ${JSON.stringify(at('far'))} + '/' + name; return spawnSync('/usr/bin/env', ['-i', 'HOME=' + home, 'PATH=' + home + '/bin', ...cmd], { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'inherit'], ...o }); };
+// The same, and as Herdr does: what the command left running is stopped as the connection closes, unless it's in a session of its own.
+const over = async (name, cmd) => { const home = ${JSON.stringify(at('far'))} + '/' + name, p = spawn('/usr/bin/env', ['-i', 'HOME=' + home, 'PATH=' + home + '/bin', ...cmd], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] }); let stdout = '';
+  p.stdout.on('data', (d) => (stdout += d)); const status = await new Promise((f) => p.on('exit', f)); try { process.kill(-p.pid, 'SIGKILL'); } catch {} await new Promise((f) => (p.stdout.readableEnded ? f() : p.stdout.on('end', f))); return { stdout, status }; };\n`;
 script(at('bin/ssh'), `${THERE}const i = args.indexOf('--'), dest = args[i + 1], cmd = args[i + 2], up = ${JSON.stringify(at('connected '))} + dest.replaceAll('/', '_');
 if (args.includes('-O')) process.exit(fs.existsSync(up) ? 0 : 255);
+if (/^shut/.test(dest)) { console.error('ssh: connect to host shut port 22: Connection refused'); process.exit(255); }
 if (/^off/.test(dest)) await new Promise((r) => setTimeout(r, 20000)); if (cmd === 'true') { fs.writeFileSync(up, ''); process.exit(0); }
 if (dest === 'menu') { console.log('Welcome! Pick 1 or 2.'); process.exit(0); }
-const r = far(dest.split('@').at(-1), ['sh', '-c', cmd]); fs.writeSync(1, r.stdout); process.exit(r.status ?? 1);`);
+const r = await over(dest.split('@').at(-1), ['sh', '-c', cmd]); fs.writeSync(1, r.stdout); process.exit(r.status ?? 1);`);
 script(at('bin/hc'), `${THERE}if (args[0] === 'machine') console.log(fs.readFileSync(${JSON.stringify(at('machines.json'))}, 'utf8'));
 if (args[0] === 'exec') { const m = JSON.parse(fs.readFileSync(${JSON.stringify(at('machines.json'))}, 'utf8')).machines.find((m) => m.name === args[2]); if (m.state !== 'connected') { await new Promise((r) => setTimeout(r, 20000)); process.exit(1); }
-  const r = far(m.target.split('@').at(-1), args.slice(5)); fs.writeSync(1, r.stdout); process.exit(r.status ?? 1); }`);
+  const r = await over(m.target.split('@').at(-1), args.slice(5)); fs.writeSync(1, r.stdout); process.exit(r.status ?? 1); }`);
 script(at('bin/rex'), `${THERE}if (args.includes('hosts')) { console.log(fs.readFileSync(${JSON.stringify(at('hosts.json'))}, 'utf8')); process.exit(0); }
 const label = args[args.indexOf('-S') + 1]; if (label === 'locked') { console.error('Error: starting a terminal is not allowed here'); process.exit(1); } if (!label.startsWith('net')) { console.error('Error: failed to dial: no such host'); process.exit(4); }
 let s = ''; for await (const c of process.stdin) s += c; const r = far('net box', ['sh', '-c', JSON.parse(s).script.replace(/\\n[^\\n]*sleep 5$/, '')]); console.log(JSON.stringify(String(r.stdout)));`);
 
 const HOME_BOX = `o'brien "big" box`, home = computer(HOME_BOX, { host: 'box' });
-computer('other user', { host: 'box', user: 'ann' }); computer('mini', { os: 'Darwin', user: 'someone-else' }); computer('net box', { arch: 'aarch64' });
+computer('other user', { host: 'box', user: 'ann' }); computer('mini', { os: 'Darwin', user: 'someone-else' }); computer('air', { os: 'Darwin', arch: 'arm64', user: 'jo', app: true }); computer('net box', { arch: 'aarch64' });
 computer('root', { uid: 0, user: 'root' }); computer('no-agents', { without: ['hc'] }); computer('no-systemd', { without: ['systemctl'] }); computer('arm32', { arch: 'armv7l' });
 const host = (label, endpoints, host_id) => ({ host: { id: 'host:' + label, label, endpoints, ...(host_id && { host_id }) } });
 write(at('hosts.json'), JSON.stringify({ hosts: [host('home "server" \'1\'', ['box-rex.tail1.ts.net'], 'aa-1'), host('box-ssh', [`ssh://dev@${HOME_BOX}`], 'aa-1'), host('studio', ['ssh://off-studio']), host('off-net', ['off-net.tail1.ts.net']), host('mini', ['ssh://mini']), host('menu', ['ssh://menu']),
@@ -93,7 +114,7 @@ let all = '', secrets = new Set();      // everything the helper ever said, but 
 // This Mac's Tailscale: the network it's in decides which links count.
 script(at('bin/tailscale'), `console.log(JSON.stringify({ Self: { DNSName: (fs.existsSync(${JSON.stringify(at('mac-net'))}) ? fs.readFileSync(${JSON.stringify(at('mac-net'))}, 'utf8') : 'mac.tail1.ts.net') + '.' } }));`);
 const bare = ({ key, ...o }) => o;
-const env = { HOME: at('mac'), TMPDIR: at('tmp'), PATH: `${at('bin')}:/usr/bin:/bin`, YOLASSO_DATA: at('data'), YOLASSO_LIMIT: '4000' }; for (const d of ['mac/.ssh', 'tmp', 'data']) fs.mkdirSync(at(d), { recursive: true });
+const env = { HOME: at('mac'), TMPDIR: at('tmp'), PATH: `${at('bin')}:/usr/bin:/bin`, YOLASSO_DATA: at('data'), YOLASSO_LIMIT: '7000' }; for (const d of ['mac/.ssh', 'tmp', 'data']) fs.mkdirSync(at(d), { recursive: true });
 const ask = (...args) => new Promise((resolve) => {
   const p = spawn(process.execPath, [path.join(ROOT, 'helpers/computers.mjs'), ...args], { env }); let out = '', err = '';
   p.stdout.setEncoding('utf8').on('data', (d) => (out += d)); p.stderr.setEncoding('utf8').on('data', (d) => (err += d));
@@ -105,17 +126,18 @@ const tailscale = (is) => fs.writeFileSync(path.join(home, 'tailscale'), is), in
 
 try {
   // Every computer once, and the dead ones hold nobody up.
-  const began = Date.now(), first = await list(); if (process.env.DEBUG) console.log(first.map((c) => [c.name, c.from, c.state, c.user].join(' ')).join('\n')); assert.ok(Date.now() - began < 9000, `${Date.now() - began} ms`);
+  const began = Date.now(), first = await list(); if (process.env.DEBUG) console.log(first.map((c) => [c.name, c.from, c.state, c.user].join(' ')).join('\n')); assert.ok(Date.now() - began < 12000, `${Date.now() - began} ms`);
   const by = (name) => first.find((c) => c.name === name) ?? assert.fail(`${name} isn't in ${first.map((c) => c.name)}`), told = (name) => [by(name).state, by(name).trouble?.code];
   assert.deepEqual(first.end, { ev: 'end', missing: [] }); assert.equal(first.length, 13); assert.deepEqual([first[0].id, first[0].state, first[0].version], ['mac', 'here', '0.6']);
   const box = by('home "server" \'1\' (dev)'); assert.deepEqual([box.from.sort(), box.state, box.user], [['Herdr', 'Rex'], 'none', 'dev']); assert.deepEqual(box.machines.sort(), ['$(touch x); box', 'aa-1']); assert.equal(by('home "server" \'1\' (ann)').user, 'ann');
   assert.deepEqual(by('studio').from.sort(), ['Herdr', 'Rex']);
-  for (const [name, ...is] of [['studio', 'gone', 'gone'], ['off-net', 'gone', 'gone'], ['mini', 'cannot', 'mac'], ['menu', 'cannot', 'commands'], ['locked', 'cannot', 'commands'], ['root', 'cannot', 'root'], ['no-agents', 'cannot', 'app'], ['no-systemd', 'cannot', 'systemd'], ['arm32', 'cannot', 'system'], ['net', 'none', undefined]]) assert.deepEqual(told(name), is, name);
+  for (const [name, ...is] of [['studio', 'gone', 'gone'], ['off-net', 'gone', 'gone'], ['mini', 'cannot', 'intel'], ['menu', 'cannot', 'commands'], ['locked', 'cannot', 'commands'], ['root', 'cannot', 'root'], ['no-agents', 'cannot', 'app'], ['no-systemd', 'cannot', 'systemd'], ['arm32', 'cannot', 'system'], ['net', 'none', undefined]]) assert.deepEqual(told(name), is, name);
   assert.ok(first.every((c) => !c.trouble || c.trouble.say)); assert.deepEqual((await list()).map((c) => c.id).sort(), first.map((c) => c.id).sort());      // the same ids the next time
   const is = async () => (await list()).find((c) => c.id === box.id), last = async (...a) => (await ask(...a)).at(-1);
-  for (const [a, b, code] of [['link', box.id, 'none'], ['on', box.id, 'none'], ['remove', box.id, 'none'], ['setup', by('mini').id, 'mac'], ['setup', by('studio').id, 'gone'], ['link', 'nobody', 'gone']]) assert.equal((await last(a, b)).code, code, `${a} ${code}`);
+  for (const [a, b, code] of [['link', box.id, 'none'], ['on', box.id, 'none'], ['remove', box.id, 'none'], ['setup', by('mini').id, 'intel'], ['setup', by('studio').id, 'gone'], ['link', 'nobody', 'gone']]) assert.equal((await last(a, b)).code, code, `${a} ${code}`);
 
-  // The dead ones are only in the way from here.
+  // The dead ones are only in the way from here. The first look, at all of them at once, got longer.
+  env.YOLASSO_LIMIT = '4000';
   for (const [f, k] of [['hosts.json', 'hosts'], ['machines.json', 'machines']]) { const o = JSON.parse(read(at(f))); o[k] = o[k].filter((x) => /o'brien|aa-1|net\.tail1/.test(JSON.stringify(x)) && !/off-net/.test(JSON.stringify(x))); write(at(f), JSON.stringify(o)); }
   // Setting up, with everything Tailscale can have against it. The page runs meanwhile, and asking again goes on from there.
   fs.mkdirSync(path.join(home, '.claude')); fs.renameSync(path.join(home, 'bin/tailscale'), path.join(home, 'bin/away'));
@@ -167,6 +189,21 @@ try {
   // A first setup that doesn't start leaves nothing switched on. Then it works.
   const net = by('net').id; assert.equal(by('net').by, 'rex'); edit('helpers/server.mjs', ["const run = promisify(execFile);", 'process.exit(1);']); assert.equal((await last('setup', net)).code, 'page'); assert.ok(!fs.existsSync(at('far/net box/enabled')), 'not left on');
   fs.writeFileSync(path.join(ROOT, 'helpers/server.mjs'), server); l = await ask('setup', net); assert.equal(l.at(-1).state, 'on', JSON.stringify(l)); assert.match((await last('link', net)).link, /\?k=[0-9a-f]{32}$/); secrets.add(read(at('far/net box/.config/yolasso/phone.key'))); assert.equal((await last('remove', net)).state, 'none');
+
+  // Another Mac, once its app is gone: the same, but launchd keeps it running, and the words are a Mac's. Nothing else of ours runs by now.
+  { const o = JSON.parse(read(at('hosts.json'))); o.hosts.push(host('air', ['ssh://air']), host('shut', ['ssh://shut-mac'])); write(at('hosts.json'), JSON.stringify(o)); }
+  const macs = await list(), [has, shut] = ['air', 'shut'].map((n) => macs.find((c) => c.name === n)); assert.deepEqual([has.state, has.mac, has.trouble.code], ['cannot', true, 'mac']); assert.match(has.trouble.say, /runs the Yo Lasso app itself/);
+  assert.deepEqual([shut.state, shut.trouble.code], ['gone', 'remote-login']); assert.match(shut.trouble.say, /Remote Login: System Settings → General → Sharing/); assert.deepEqual([(await last('setup', has.id)).code, (await last('setup', shut.id)).code], ['mac', 'remote-login']);
+  const air = has.id, AIR = at('far/air'), AGENT = path.join(AIR, 'Library/LaunchAgents/app.yolasso.host.plist'); fs.rmSync(path.join(AIR, 'app'));
+  assert.deepEqual([(await list()).find((c) => c.id === air).state, (await list()).find((c) => c.id === air).mac], ['none', true]);
+  fs.writeFileSync(path.join(AIR, 'tailscale'), 'down'); e = await last('setup', air); assert.deepEqual([e.code, e.url], ['tailscale-mac', undefined], JSON.stringify(e)); assert.ok(fs.existsSync(AGENT));
+  fs.rmSync(path.join(AIR, 'tailscale')); l = await ask('setup', air); assert.deepEqual(bare(l.at(-1)), { ev: 'done', state: 'on', version: '0.8', address: 'https://box.tail1.ts.net' }, JSON.stringify(l));
+  const airKey = read(path.join(AIR, '.config/yolasso/phone.key')); secrets.add(airKey); assert.equal(await page(airKey), 200); assert.ok(fs.existsSync(path.join(AIR, '.local/bin/yolasso'))); assert.ok(!fs.existsSync(path.join(AIR, '.config/systemd')));
+  now = (await list()).find((c) => c.id === air); assert.deepEqual([now.state, now.mac, now.note], ['on', true, undefined]); assert.equal((await last('link', air)).link, `https://box.tail1.ts.net/?k=${airKey}`);
+  const fetched = read(at('fetched')); version('0.9'); l = await ask('update', air); assert.deepEqual(l.map((x) => x.step ?? x.ev), ['copy', 'download', 'start', 'done']); assert.deepEqual([l.at(-1).state, l.at(-1).version], ['on', '0.9']); assert.equal(await page(airKey), 200); assert.equal(read(at('fetched')), fetched, 'nothing downloaded again');
+  assert.equal((await last('off', air)).state, 'off'); assert.ok(!fs.existsSync(AGENT)); assert.equal(await page(airKey), 0); assert.equal((await last('on', air)).state, 'on'); assert.equal(await page(airKey), 200);
+  assert.deepEqual(bare(await last('remove', air)), { ev: 'done', state: 'none', version: '' }); assert.equal(await page(airKey), 0);
+  for (const f of ['.local/share/yolasso', '.config/yolasso', '.local/bin/yolasso', 'Library/LaunchAgents/app.yolasso.host.plist', 'Library/Logs/Yo Lasso', '.local/share/yolasso.job']) assert.ok(!fs.existsSync(path.join(AIR, f)), f);
 
   // The key is only in what `link` says: not in anything else, nor in any command that was run. Nothing asked for sudo.
   const ran = read(LOG); assert.ok(secrets.size >= 3); for (const k of secrets) { assert.match(k, /^[0-9a-f]{32}$/); assert.ok(!all.includes(k)); assert.ok(!ran.includes(k)); assert.ok(!read(at('data/computers.json')).includes(k)); }

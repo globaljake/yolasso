@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Your other computers, for Settings > Phone: the ones in this Mac's Rex and Herdr, and the phone companion app each Linux one can have.
+// Your other computers, for Settings > Phone: the ones in this Mac's Rex and Herdr, and the phone companion app each one can have:
+// a Linux computer, or another Mac (Apple silicon) that doesn't run the Yo Lasso app itself. There it's only the page, with launchd.
 // It's all done over the connection Rex or Herdr already has (or uses), as your own user there, never with sudo.
 //   node computers.mjs list               every computer
 //   node computers.mjs setup <id>         puts Yo Lasso on it, or finishes that
@@ -11,14 +12,14 @@
 //   {ev: 'computer', id, name, state, …}  list: one computer. A later line with the same id replaces it.
 //     state: here (this Mac) | on | off | stuck (set up, but `trouble` is in the way) | none (not set up) | busy (`doing` what)
 //            | cannot (`trouble` says why) | gone (can't be reached)
-//     also: user, from: ['Rex', 'Herdr'], by: ssh | rex | herdr, version ('' before 0.6), old, address, key: a short fingerprint
+//     also: user, mac: true for a Mac, from: ['Rex', 'Herdr'], by: ssh | rex | herdr, version ('' before 0.6), old, address, key: a short fingerprint
 //     of its key (it changes when the link does), note: what could be better, machines: what its agents' `terminal` starts
 //     with, before the last /, to count them
 //   {ev: 'end', missing: ['Rex']}         list: that was all. `missing` didn't answer, so its computers may not be in the list.
 //   {ev: 'step', step: copy | download | start | connect, say}
 //   {ev: 'done', state, …}, {ev: 'link', link} or {ev: 'error', code, say, run, url}      the last line of everything else
 //     run: a command for the person to run there. url: a page for them to open. kept: the update failed, the old one is back.
-// A change runs there by itself (a systemd job of its own), so it's finished also when this is stopped or the connection goes.
+// A change runs there by itself (a systemd job of its own; on a Mac a process of its own, away from the connection), so it's finished also when this is stopped or the connection goes.
 // Asking for the same again follows the one that's under way.
 // An id is what Rex or Herdr call that computer. What a computer says about itself only joins two ways to it that already agree.
 import { execFile } from 'node:child_process';
@@ -29,7 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as herdr from './herdr.mjs';
 import * as rex from './rex.mjs';
-import { trouble } from '../server/page.mjs';
+import { trouble, PORT } from '../server/page.mjs';
 
 const ROOT = path.dirname(import.meta.dirname), run = promisify(execFile);
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
@@ -63,11 +64,12 @@ export const understand = (out, name) => {
   const l = String(out).split('\n'), at = l.indexOf('yolasso-probe'); if (at < 0) return null;
   const p = Object.fromEntries(l.slice(at + 1).filter((x) => x.includes(' ')).map((x) => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1).trim()]));
   const r = { user: text(p.user, /^[\w.][\w.-]{0,31}\$?$/) ?? 'you', name, who: hash([p.machine, p.os === 'Linux' ? p.host : '', p.uid, p.user].join('\n')), host: text(p.host, /^[\w.-]{1,64}$/) ?? '' }, cannot = (code) => ({ ...r, state: 'cannot', trouble: about(code, r) });
-  if (p.os === 'Darwin') return cannot('mac');
+  // A Mac: Apple silicon, and one that doesn't already have the app (that has its own page and code).
+  if (p.os === 'Darwin') { if (p.arch !== 'arm64') return cannot('intel'); r.mac = true; if (p.macapp && !p.installed && !p.job) return cannot('mac'); }
   if (p.job) return { ...r, state: 'busy', doing: p.job === 'uninstall' ? 'remove' : text(p.job, /^[a-z]+$/), installed: !!p.installed };
   if (p.installed) { const s = { ...r, installed: true, ...stateOf(parse(p.status), r) }; return { ...s, old: older(s.version, VERSION) }; }
-  if (p.os !== 'Linux' || !/^(x86_64|aarch64)$/.test(p.arch)) return cannot('system');
-  return p.uid === '0' ? cannot('root') : !p.app ? cannot('app') : !p.systemd ? cannot('systemd') : { ...r, state: 'none' };
+  if (!r.mac && (p.os !== 'Linux' || !/^(x86_64|aarch64)$/.test(p.arch))) return cannot('system');
+  return p.uid === '0' ? cannot('root') : !p.app ? cannot('app') : !r.mac && !p.systemd ? cannot('systemd') : { ...r, state: 'none' };
 };
 
 // Which ways to a computer are the same computer. Each answer: {route, is (what it said) or code (why it didn't)}.
@@ -94,23 +96,26 @@ export const groups = (answers, keys = {}) => {
 
 // Every script that needs it gets page.mjs first, for a Yo Lasso that's too old to have it. It travels packed, so no shell changes a thing in it.
 // yo <what>: the `yolasso` command, answering in JSON (what to do is an argument, never part of the code).
-// busy: is a change of ours under way? It runs as a systemd job of its own; one that's just been opened counts for a minute.
+// busy: is a change of ours under way? It runs as a systemd job of its own (on a Mac a process: `pid`); one that's just been opened
+// counts for a minute.
 const LENT = fs.readFileSync(path.join(ROOT, 'server/page.mjs')).toString('base64');
 const START = `LENT=$1; shift
-export PATH="$HOME/.local/bin:$PATH:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin"
+export PATH="$HOME/.local/bin:$PATH:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:/opt/homebrew/bin"
 [ -n "$XDG_RUNTIME_DIR" ] || [ ! -d "/run/user/$(id -u)" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 A=$HOME/.local/share/yolasso J=$HOME/.local/share/yolasso.job
 yo() { if [ -e "$A/version" ]; then "$A/node" "$A/server/yolasso.mjs" "$1" --json; else "$A/node" --input-type=module -e "$(printf %s "$LENT" | base64 -d; echo; echo 'await machine(process.argv[1])')" "$1"; fi; }
-runs() { [ -e "$J/unit" ] && systemctl --user is-active --quiet "$(cat "$J/unit")" 2>/dev/null; }
-young() { [ -n "$(find "$J" -prune -mmin -1 2>/dev/null)" ]; }
+runs() { if [ -e "$J/pid" ]; then kill -0 "$(cat "$J/pid")" 2>/dev/null; else [ -e "$J/unit" ] && systemctl --user is-active --quiet "$(cat "$J/unit")" 2>/dev/null; fi; }
+young() { [ ! -e "$J/pid" ] && [ -n "$(find "$J" -prune -mmin -1 2>/dev/null)" ]; }
 busy() { [ -e "$J" ] && [ ! -e "$J/code" ] && { runs || young; }; }
 `;
+// On a Mac, `macapp`: the Yo Lasso app runs there, or something of ours answers that isn't this.
 const PROBE = `echo yolasso-probe
 echo "os $(uname -s)"; echo "arch $(uname -m)"; echo "host $(uname -n)"; echo "uid $(id -u)"; echo "user $(id -un)"
 echo "machine $(cat /etc/machine-id 2>/dev/null || /usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | grep IOPlatformUUID)"
 if command -v hc >/dev/null || command -v rex >/dev/null; then echo "app yes"; fi
-[ "$(uname -s)" != Darwin ] || exit 0
-! systemctl --user show-environment >/dev/null 2>&1 || echo "systemd yes"
+if [ "$(uname -s)" = Darwin ]; then
+  if pgrep -x YoLasso >/dev/null 2>&1 || { [ ! -x "$A/node" ] && [ "$(curl -s -m 2 http://127.0.0.1:${PORT}/ping 2>/dev/null)" = yolasso ]; }; then echo "macapp yes"; fi
+elif systemctl --user show-environment >/dev/null 2>&1; then echo "systemd yes"; fi
 ! busy || echo "job $(cat "$J/what")"
 if [ -x "$A/node" ]; then echo "installed yes"; busy || printf 'status %s\\n' "$(yo status 2>/dev/null)"; fi
 exit 0`;
@@ -119,9 +124,11 @@ const OPEN = `umask 077; if busy; then if [ "$(cat "$J/what" 2>/dev/null)" = "$1
 rm -rf "$J"; mkdir -p "$J" && echo "$1" > "$J/what" && echo ready`;
 const PUT = `printf %s "$1" >> "$J/files" && echo ok`;
 const GO = `umask 077; cd "$J" || exit 1
-if [ -n "$2" ]; then base64 -d < files > files.tgz; [ "$(sha256sum < files.tgz | cut -c1-64)" = "$2" ] && mkdir src && tar -xzf files.tgz -C src || { rm -rf "$J"; exit 1; }; fi
+if [ -n "$2" ]; then base64 -d < files > files.tgz; [ "$({ sha256sum 2>/dev/null || shasum -a 256; } < files.tgz | cut -c1-64)" = "$2" ] && mkdir src && tar -xzf files.tgz -C src || { rm -rf "$J"; exit 1; }; fi
 u=yolasso-job-$(date +%s)-$$; echo "$u" > unit
-systemd-run --user --collect --quiet --unit="$u" --working-directory="$J" -- sh -c "$3" yolasso.job "$LENT" "$1" "$2" || { rm -rf "$J"; exit 1; }
+if [ "$(uname -s)" = Darwin ]; then      # no systemd: a session of its own. Herdr stops all of its own one as the connection closes, also after nohup.
+  /usr/bin/perl -MPOSIX -e 'pipe(R, W); my $p = fork; defined $p or exit 1; if ($p) { close W; <R>; print "$p\\n"; exit } close R; setsid(); close W; exec @ARGV or exit 1' sh -c "$3" yolasso.job "$LENT" "$1" "$2" </dev/null >pid 2>/dev/null || { rm -rf "$J"; exit 1; }
+else systemd-run --user --collect --quiet --unit="$u" --working-directory="$J" -- sh -c "$3" yolasso.job "$LENT" "$1" "$2" || { rm -rf "$J"; exit 1; }; fi
 echo ok`;
 const WORK = `${START}exec >log 2>err
 if [ -n "$2" ]; then (cd src && bash ./install.sh --json "$1"); else yo "$1"; fi
@@ -154,11 +161,21 @@ const FILE = path.join(process.env.YOLASSO_DATA || process.env.XDG_RUNTIME_DIR |
 let keys = { ...parse(read(FILE))?.keys };
 const save = () => { try { fs.writeFileSync(`${FILE}.${process.pid}`, JSON.stringify({ keys }), { mode: 0o600 }); fs.renameSync(`${FILE}.${process.pid}`, FILE); } catch {} };
 
+// Why ssh can't get in, when it says so at once: nothing listens (on a Mac, Remote Login is off), or the key isn't taken. Else ''.
+// Asked plainly, without the shared connection, and never for long.
+export const sshSays = (err) => (/connection refused/i.test(err) ? 'remote-login' : /permission denied/i.test(err) ? 'ssh-key' : '');
+async function why(dest) {
+  const at = dest.lastIndexOf(':'), host = dest.slice(0, at), port = dest.slice(at + 1);
+  try { await run('ssh', ['-T', '-x', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3', '-o', 'ControlPath=none', ...(port ? ['-p', port] : []), '--', host, 'true'], { timeout: 3500 }); return ''; }
+  catch (e) { return e.killed ? '' : sshSays(String(e.stderr ?? '')); }
+}
 async function probe(route) {
-  let out; try { out = await there(route, PROBE, { lent: true, ms: LIMIT }); } catch (e) {
+  const began = Date.now(); let out; try { out = await there(route, PROBE, { lent: true, ms: LIMIT }); } catch (e) {
     // Rex got there, and it wouldn't run anything.
     const no = route.by === 'rex' && !e.killed && e.said && !/connect|dial|reach|timed? ?out|resolve|no such host|away/i.test(e.said);
-    throw Object.assign(new Error('no'), { code: no ? 'commands' : 'gone' });
+    // Turned away at once, over ssh: maybe it says why.
+    const said = !no && route.dest && route.by === 'ssh' && Date.now() - began < 2000 ? await why(route.dest) : '';
+    throw Object.assign(new Error('no'), { code: no ? 'commands' : said || 'gone' });
   }
   const r = understand(out, route.name); if (!r) throw Object.assign(new Error('no'), { code: 'commands' }); return r;
 }
@@ -218,8 +235,8 @@ async function find(id) {
 
 const SAY = { copy: 'Copying Yo Lasso over', download: 'Downloading what it needs', start: 'Starting the phone companion app', connect: 'Connecting with Tailscale' };
 const step = (name) => Object.hasOwn(SAY, name) && say({ ev: 'step', step: name, say: SAY[name] });
-// What install.sh needs, packed: these files of this app's own copy, and nothing else. Not the voice, which is for a Mac.
-const FILES = ['agents.mjs', 'bridge.mjs', 'catalog.json', 'chats.mjs', 'herdr.mjs', 'history.mjs', 'icon.png', 'phone.html', 'places.mjs', 'rex.mjs', 'server.mjs', 'sync.js', 'terminals.mjs', 'voice.mjs', 'voices.mjs', 'skill/SKILL.md']
+// What install.sh needs, packed: these files of this app's own copy, and nothing else. Not the voice: fetch.sh gets the one for there.
+const FILES = ['agents.mjs', 'bridge.mjs', 'catalog.json', 'chats.mjs', 'herdr.mjs', 'history.mjs', 'icon.png', 'phone.html', 'places.mjs', 'rex.mjs', 'server.mjs', 'stream.mjs', 'sync.js', 'terminals.mjs', 'voice.mjs', 'voices.mjs', 'skill/SKILL.md', 'xterm/xterm.js', 'xterm/xterm.css', 'xterm/LICENSE', 'xterm/README', ...['start', 'send', 'back', 'reply', 'error'].map((c) => `sounds/cue-${c}.wav`)]
   .map((f) => `helpers/${f}`).concat(['server/page.mjs', 'server/qrcode.mjs', 'server/yolasso.mjs', 'install.sh', 'fetch.sh', 'voice.sha256']);
 async function packed() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-send-')), src = path.join(dir, 'src'), file = path.join(dir, 'files.tgz');
@@ -255,7 +272,9 @@ async function change(c, what, files, follow = false) {
     await sleep(route.by === 'rex' ? 2500 : 700);
   }
   const why = open === 'ready' ? (await ask(CLOSE).catch(() => '')).replace(/[0-9a-f]{32,}/gi, '…').split('\n').filter(Boolean).at(-1) : '', r = { user: c.is.user, name: c.name };
-  if (!end) return { ev: 'done', ...(await find(c.id)).is };      // whoever started it heard how it went, or it's gone: how it is now
+  if (!end) {      // whoever started it heard how it went, or it's gone: how it is now. Ours only goes without a word when it was stopped.
+    const is = (await find(c.id)).is; if (open === 'ready' && ['setup', 'update', 'on'].includes(what) && is.state !== 'on') stop('failed', c); return { ev: 'done', ...is };
+  }
   if (end.ev === 'done') return { ev: 'done', ...stateOf(end, r) };
   const t = about(end.code ?? 'failed', r, end); throw new Stop({ ...t, ...(why && ['failed', 'download'].includes(t.code) && { detail: why }), ...(back && { kept: true, say: `${t.say} The version it had still works.` }) });
 }

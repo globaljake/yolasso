@@ -22,6 +22,7 @@ import AppKit
     let target = talk.agents.target
     m.addItem(sub("Talking to: \(target?.name ?? "nobody")\(target.map { $0.place.isEmpty ? "" : "   \($0.place)" } ?? "")", agents(target)))
     m.addItem(sub("Open on your phone", phoneItems()))
+    m.addItem(row("Talk back", on: Settings.talkBack) { [talk] in talk.talkBack(!Settings.talkBack) })      // the same switch as in Settings > Talking
     m.addItem(.separator())
     if talk.isSpeaking { m.addItem(row("Stop speaking") { [talk] in talk.hush() }) }
     m.addItem(talk.isUp ? row("Close convo") { [talk] in talk.close() } : row("Open convo") { [talk] in talk.openToType() })
