@@ -63,9 +63,9 @@
   #hint:disabled { color: inherit; } #hint b { color: var(--yel); font-weight: 500; } #hint.bad { color: #ff8b94; }
   footer { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 6px calc(16px + env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); } .keys footer { padding-bottom: 8px; }
   form { display: contents; }
-  #t { flex: 1; min-width: 0; height: 48px; max-height: 130px; margin: 0 0 6px; resize: none; border-radius: 24px; border: 1px solid var(--line); background: var(--card); color: #fff; font: 17px/24px -apple-system, system-ui; padding: 11px 18px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  #t { flex: 1; min-width: 0; height: 60px; max-height: 150px; margin: 0; resize: none; border-radius: 30px; border: 1px solid var(--line); background: var(--card); color: #fff; font: 17px/24px -apple-system, system-ui; padding: 17px 20px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
   #t:focus { border-color: rgba(255,255,255,.26); } #t::placeholder { color: var(--dim); }      /* 6.5:1 on the box */
-  #drop { display: none; flex: 1; height: 48px; margin-bottom: 6px; border-radius: 24px; border: 1px solid var(--line); color: var(--dim); } .taken #t { display: none; } .taken #drop { display: block; }
+  #drop { display: none; flex: 1; height: 60px; border-radius: 30px; border: 1px solid var(--line); color: var(--dim); } .taken #t { display: none; } .taken #drop { display: block; }
   #orb { flex: none; width: 60px; height: 60px; touch-action: none; }      /* its look: sync.js */
   #orb svg { width: 34px; height: 34px; } #orb .ar, .arrow #orb .la { display: none; } .arrow #orb .ar { display: block; }
   .live #orb { transform: scale(1.12); }
@@ -837,7 +837,7 @@ __SYNC__
   document.addEventListener('contextmenu', (e) => { if (e.target !== $('t') && !e.target.closest('#feed, #stream')) e.preventDefault(); });
 
   // ---- Typing -------------------------------------------------------------------------------------------------
-  const grow = () => { const t = $('t'); t.style.height = '48px'; t.style.height = Math.min(130, Math.max(48, t.scrollHeight + 2)) + 'px'; paint(); };
+  const grow = () => { const t = $('t'); t.style.height = '60px'; t.style.height = Math.min(150, Math.max(60, t.scrollHeight + 2)) + 'px'; paint(); };
   $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; grow(); if (!v.trim()) return; if (wantsSound()) unlock(); send(v); };      // only spaces: just cleared
   $('t').oninput = grow; $('t').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('type').requestSubmit(); } };
 

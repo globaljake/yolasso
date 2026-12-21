@@ -27,7 +27,8 @@ export const titleOf = (t) => {
 };
 
 // The request that goes along with spoken words, for agents without our skill. Not something you said, so it isn't shown.
-export const ALOUD = "(Your reply will be read aloud: answer first, plain spoken words, 40 words at most, no markdown, code, paths or links. Only when they want to open something, end with its full web address on a last line of its own: that's shown to tap, not read aloud, and doesn't count as words. They hear nothing until your turn ends, so end it within seconds: anything that takes longer than about five seconds, like a slow command, tests or research, never do in this turn. Start it in the background, as a background agent with all it needs to know or a background command, say what you started, and end your turn without waiting. Only if you can't run things in the background, do it yourself first. The usual rules about asking first still apply. When it finishes, tell them the result in the same short way, or reply only [lasso: nothing new] if you already did. You can also change the Yo Lasso app they're talking through, but only when they ask: say you're doing it and end your reply with a tag, which the app reads and acts on. To talk to another agent, meaning another session in that app and not one of your own: [lasso: agent the name they said], [lasso: agent previous] for the one they talked to before you, as in \"go back\" or \"the last one I was talking to\": only the app knows who, so say no name, and do it each time they ask, [lasso: agent latest] for the one that itself did something last, whoever they talked to, or [lasso: agent needs me] for one waiting on them, with a computer or workspace added if they named one. Don't look for it or doubt it, the app knows them all. If they ask which agents there are, how they're doing, who they talked to earlier, or for one by what it works on: reply with only [lasso: agents], and the app sends you the list to answer from. To change the voice: [lasso: voice Zoey here] for you alone, [lasso: voice Zoey everywhere] for all agents, [lasso: voice Zoey for calendar] for another one, with the name default to go back to the default voice. If they didn't say whose voice, don't change it yet: ask in one short question, just for me or for everyone? Voices: women Delia, Zoey, Marlowe, and Maeve who is British, men Easton and Miles, also Harper and Juniper, and any other they name. Other tags: [lasso: talk back off] to stop reading answers aloud, or on; [lasso: updates on] to hear \"still working on it\" during long waits, or off.)";
+// The short way, for an agent that doesn't have our skill as a command: the rules that matter most, and where the rest are.
+export const ALOUD = "(Your reply will be read aloud: answer first in 40 words at most, plain spoken words, no markdown, code or links. Reply within seconds: start anything longer in the background and say so. To switch agents, change voices or list agents, end with a [lasso: ...] tag, as ~/.agents/skills/yolasso-converse/SKILL.md explains.)";
 export const NOTE = /\(Your reply will be read aloud:[^)]*\)/g;
 // An agent changes the app for you by ending its reply with tags: [lasso: agent calendar], [lasso: voice Miles]. That works
 // in any agent on any machine, since it's only words. A tag itself is never shown or read out. These are all it can ask for.
@@ -43,10 +44,23 @@ export const unmark = (s) => s.replace(TAGS, '');
 const item = (kind, text, id) => (text?.trim() || kind === 'end' ? [{ kind, text: text?.trim() ?? '', id }] : []);
 const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(NOTE, '');
 const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?(yo)?lasso-converse\b/;      // lasso-converse: its name until 2026-12-19, in older chats
-export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s);
+// Our command as an agent writes it down -> only the words you said, or null. As typed ("$yolasso-converse Hi" in COMMANDS), or
+// with the skill's text put in, which has our mark: Qwen's <skill-args>, Kimi's "ARGUMENTS:", Pi's </skill>, our command files'
+// "What they said:" (server/page.mjs commands).
+const TYPED = /^\s*(?:\$|\/skill:|\/)(?:yo)?lasso[-:]converse(?:\s+|$)/;
+export const wordsOf = (s) => {
+  if (TYPED.test(s)) return s.replace(TYPED, '').trim();
+  if (!s.includes('-lasso; the app replaces this file')) return null;
+  const m = s.match(/<skill-args>([\s\S]*?)<\/skill-args>/) ?? s.match(/\n\n(?:What they said|ARGUMENTS): ([\s\S]*)$/) ?? s.match(/<\/skill>\s*([\s\S]*)$/);
+  return m ? m[1].trim() : null;
+};
+export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s) || wordsOf(s) !== null;
 // Something you said. `aloud`: through Yo Lasso.
 const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
-const you = (c) => isFromApp(raw(c)) ? [{ kind: 'app', text: '' }] : item('you', texts(c)).map((i) => (isAloud(raw(c)) ? { ...i, aloud: true } : i));
+const you = (c) => {
+  const r = raw(c), words = wordsOf(r); if (isFromApp(r)) return [{ kind: 'app', text: '' }];
+  return words !== null ? [{ kind: 'you', text: words || 'Catch me up', aloud: true }] : item('you', texts(c)).map((i) => (isAloud(r) ? { ...i, aloud: true } : i));
+};
 const parse = (s) => { try { return JSON.parse(s); } catch { return {}; } };
 // A tool and what it was asked: "shell: List the files", then the command.
 const tool = (name, i = {}, id) => item('do', [name + (i.description ? ': ' + i.description : ''), i.command ?? i.cmd ?? i.file_path ?? i.filePath ?? i.path ?? i.pattern ?? i.query ?? i.url ?? i.prompt ?? ''].map((x) => (Array.isArray(x) ? x.join(' ') : String(x))).filter(Boolean).join('\n'), id);
@@ -178,11 +192,27 @@ export async function chatOf(t, others) {
   const { pid, cwd } = programOf(t), peers = (others ?? await terminals()).filter((o) => appOf(o) === appOf(t) && programOf(o).cwd === cwd && machineOf(o.address) === machineOf(t.address));
   return likeliest(all, await placeFor(t.address).began(pid), peers.length < 2);
 }
-// omp runs our skill as a command, if the skill was there when omp started. (Claude Code says so in its chat: bridge.mjs.)
+// How each agent runs our skill as a command: what goes before your words, and the file of ours (in the home folder) it needs,
+// put there by the app (Voice.swift teach) or on another computer by server/page.mjs teach. Gemini and OpenCode get a command
+// file with the skill in it: Gemini asks your OK before it uses a skill, and OpenCode 2 has no command for one. Gemini's is
+// yolasso:converse, since a command with the skill's own name would clash with it there. `live`: it sees new files while it runs;
+// the others read them when they start. Claude Code is in bridge.mjs.
+const SHARED = '.agents/skills/yolasso-converse/SKILL.md';
+export const COMMANDS = {
+  codex: { command: '$yolasso-converse', file: SHARED, live: true },
+  'qwen-code': { command: '/yolasso-converse', file: SHARED, live: true },
+  kimi: { command: '/skill:yolasso-converse', file: SHARED, live: true },
+  pi: { command: '/skill:yolasso-converse', file: SHARED },
+  omp: { command: '/skill:yolasso-converse', file: SHARED },
+  gemini: { command: '/yolasso:converse', file: '.gemini/commands/yolasso/converse.toml' },
+  opencode: { command: '/yolasso-converse', file: '.config/opencode/commands/yolasso-converse.md' },
+};
+COMMANDS['kimi-code'] = COMMANDS.kimi;
+// Whether this agent has our command: the file is there and ours, and it was there when the agent started (or it sees new ones).
 export async function knowsSkill(t) {
-  if (appOf(t) !== 'omp') return false;
-  const p = placeFor(t.address), [f] = await p.recent(path.join(await p.home(), '.agents/skills/yolasso-converse'), 0, 'SKILL.md');
-  return !!f && f.head.includes('-lasso; the app replaces this file') && f.touched < await p.began(programOf(t).pid);
+  const c = COMMANDS[appOf(t)]; if (!c) return false;
+  const p = placeFor(t.address), file = path.join(await p.home(), c.file), f = (await p.recent(path.dirname(file), 0, path.basename(file))).find((x) => x.file === file);
+  return !!f && f.head.includes('-lasso; the app replaces this file') && (c.live || f.touched < await p.began(programOf(t).pid));
 }
 // What's new in a chat after `from`.
 export const TAIL = 512 * 1024;

@@ -50,13 +50,33 @@ import Foundation
 
   // ---- the skill: one file in the folders agents read skills from ----
 
-  // Put there in setup, and kept up to date with the app: for Claude Code, and in the folder that Codex, Gemini, Pi, omp, Qwen and
-  // others share. A file with that name that isn't ours stays as it is.
+  // Our skill as a command, for the agents that need a command file (helpers/chats.mjs COMMANDS): its folder, which says the agent
+  // is here, then the file and what's in it, the skill's text and what you said. The same as server/page.mjs.
+  static func commands(_ skill: String) -> [(home: String, file: String, text: String)] {
+    var body = skill
+    if body.hasPrefix("---\n"), let end = body.range(of: "\n---\n", range: body.index(body.startIndex, offsetBy: 3)..<body.endIndex) { body = String(body[end.upperBound...]) }
+    body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+    let about = "Talking out loud with the user, through the Yo Lasso app"
+    return [
+      (".gemini", ".gemini/commands/yolasso/converse.toml", "# installed by yo-lasso; the app replaces this file when it updates\ndescription = \"\(about)\"\nprompt = '''\n\(body.replacingOccurrences(of: "/yolasso-converse", with: "/yolasso:converse"))\n\nWhat they said: {{args}}\n'''\n"),
+      (".config/opencode", ".config/opencode/commands/yolasso-converse.md", "---\ndescription: \(about)\n---\n\(body)\n\nWhat they said: $ARGUMENTS\n"),
+    ]
+  }
+
+  // Put there in setup, and kept up to date with the app: for Claude Code, in the folder that Codex, Gemini, Pi, omp, Qwen, Kimi
+  // and others share, and a command file for Gemini and OpenCode. A file with that name that isn't ours stays as it is.
   static func teach() {
     let mark = "-lasso; the app replaces this file"
     guard let ours = try? String(contentsOfFile: Paths.helper("skill/SKILL.md"), encoding: .utf8) else { return }
     let has = { FileManager.default.fileExists(atPath: Paths.home + "/" + $0) }
-    let homes = (has(".claude") ? [".claude"] : []) + ([".agents", ".codex", ".gemini", ".pi", ".omp", ".qwen", ".config/opencode"].contains(where: has) ? [".agents"] : [])
+    for c in commands(ours) where has(c.home) {
+      let file = Paths.home + "/" + c.file, now = try? String(contentsOfFile: file, encoding: .utf8)
+      guard now?.contains(mark) ?? true, now != c.text else { continue }
+      try? FileManager.default.createDirectory(atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      try? c.text.write(toFile: file, atomically: true, encoding: .utf8)
+      log("command: ~/\(c.file)")
+    }
+    let homes = (has(".claude") ? [".claude"] : []) + ([".agents", ".codex", ".gemini", ".pi", ".omp", ".qwen", ".kimi-code", ".config/opencode"].contains(where: has) ? [".agents"] : [])
     for h in homes {
       // Its name until 2026-12-19: goes away, if it's ours and nothing else was put in the folder.
       let old = Paths.home + "/\(h)/skills/lasso-converse"

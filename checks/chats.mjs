@@ -1,7 +1,11 @@
 // Checks how each agent's chat lines are read. The lines are real ones, cut down to what matters.
 //   node checks/chats.mjs
 import assert from 'node:assert/strict';
-import { READ, ALOUD, NOTE, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud } from '../helpers/chats.mjs';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { READ, ALOUD, NOTE, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
 import { entry, watchItems, inOrder, meant, find, listFor } from '../helpers/agents.mjs';
 import { buildMessage } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
@@ -105,7 +109,7 @@ const list = listFor(busy, 't1', new Map([['t1', now - 60e3 * 2]]), now); assert
 assert.deepEqual(tagsIn('[lasso: agents]'), [{ what: 'agents', to: '' }]);
 // Talk back, also by its old name: both reach the Mac and the phone as the same thing.
 for (const on of ['on', 'off']) for (const name of ['talk back', 'Talk back', 'talkback', 'conversation']) assert.deepEqual(tagsIn(`Sure. [lasso: ${name} ${on}]`), [{ what: 'conversation', to: on }], name);
-assert.ok(ALOUD.includes('[lasso: talk back off]') && !ALOUD.includes('[lasso: conversation')); assert.equal(buildMessage({ words: 'Hi', skill: true }), '/yolasso-converse Hi'); assert.equal(buildMessage({ words: 'Hi' }), `Hi\n\n${ALOUD}`);
+assert.ok(ALOUD.length < 400 && ALOUD.includes('skills/yolasso-converse/SKILL.md')); assert.ok(buildMessage({ words: 'Hi', app: 'claude-code' }).includes('~/.claude/skills/yolasso-converse')); assert.equal(`x ${ALOUD.replace('.agents/', '.claude/')} y`.replace(NOTE, ''), 'x  y'); assert.equal(buildMessage({ words: 'Hi', skill: true }), '/yolasso-converse Hi'); assert.equal(buildMessage({ words: 'Hi' }), `Hi\n\n${ALOUD}`);
 assert.deepEqual(conversation([cmd('Who is there?'), says('Let me look. [lasso: agents]'), end, user(`\n\n<pasted_content id="1">\n${list}\n</pasted_content>`), says('Three of them.'), end, says('And news.'), end].flatMap((e) => (e.kind ? [e] : watchItems(e)))).map((i) => i.text), ['Who is there?', 'Three of them.', 'And news.']);
 
 // Rex's terminals, and addresses.
@@ -127,4 +131,49 @@ assert.deepEqual(both(ts).map((h) => [h.id, h.name, h.label, h.net, h.dest, h.po
 assert.equal(both('my box')[0].name, 'my box'); assert.equal(both('my box')[0].id, 'one');
 // Where a terminal is: the session, or the tab when everything is in Rex's first session.
 for (const [session, window, is] of [['default', 'beamy', 'beamy'], ['default', 'Window 23130504', 'default'], ['work', 'agents', 'work'], [undefined, undefined, '']]) assert.equal(placeOf({ session, window }), is);
+
+// Each agent's own command for our skill, and only the words after it.
+for (const [app, is] of [['codex', '$yolasso-converse Hi'], ['qwen-code', '/yolasso-converse Hi'], ['kimi', '/skill:yolasso-converse Hi'], ['kimi-code', '/skill:yolasso-converse Hi'], ['pi', '/skill:yolasso-converse Hi'], ['omp', '/skill:yolasso-converse Hi'], ['gemini', '/yolasso:converse Hi'], ['opencode', '/yolasso-converse Hi'], ['claude-code', '/yolasso-converse Hi']]) {
+  assert.equal(buildMessage({ words: 'Hi', skill: true, app }), is, app); assert.equal(buildMessage({ words: 'Hi', app }), `Hi\n\n${app === 'claude-code' ? ALOUD.replace('.agents/', '.claude/') : ALOUD}`, app);
+}
+assert.equal(buildMessage({ words: 'Hi', skill: true, app: 'aider' }), '/yolasso-converse Hi');
+// What each one writes down for it: only the words, said aloud.
+const MARK = '<!-- installed by yo-lasso; the app replaces this file when it updates -->';
+for (const [s, is] of [['$yolasso-converse Hi there', 'Hi there'], ['/skill:yolasso-converse Hi', 'Hi'], ['/yolasso:converse Hi', 'Hi'], ['/yolasso-converse', ''], [`Base directory\n${MARK}\nrules\n<skill-args-file>x</skill-args-file>\n<skill-args>Hi</skill-args>\n`, 'Hi'],
+  [`${MARK}\nrules\n\nWhat they said: Hi\nthere`, 'Hi\nthere'], [`${MARK}\nrules\n\nARGUMENTS: Hi`, 'Hi'], [`<skill name="yolasso-converse">\n${MARK}\nrules\n</skill>\n\nHi`, 'Hi'], ['Hi', null], ['/yolasso-conversely', null], [`${MARK} only`, null]]) assert.equal(wordsOf(s), is, s);
+assert.deepEqual(READ['qwen-code']({ type: 'user', message: { parts: [{ text: `${MARK}\n<skill-args>What is here?</skill-args>` }] } }), [{ kind: 'you', text: 'What is here?', aloud: true }]);
+assert.deepEqual(READ.codex(msg('user', '$yolasso-converse')), [{ kind: 'you', text: 'Catch me up', aloud: true }]); assert.deepEqual(READ.gemini({ type: 'user', content: 'Hi' }).map((i) => i.aloud), [undefined]);
+// The files go in a made-up home: only for the agents there, never over a file that isn't ours, and then each agent knows its
+// command, once it's there and ours, and for most only if it was there when the agent started. In another node, for its own home.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-chats-')), app = path.join(home, '.local/share/yolasso/helpers/skill');
+try {
+  fs.mkdirSync(app, { recursive: true }); fs.copyFileSync(new URL('../helpers/skill/SKILL.md', import.meta.url), path.join(app, 'SKILL.md'));
+  for (const d of ['.gemini', '.qwen', '.config/opencode/commands']) fs.mkdirSync(path.join(home, d), { recursive: true });
+  fs.writeFileSync(path.join(home, '.config/opencode/commands/mine.md'), 'my own');
+  const child = `
+    import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path';
+    const page = await import(${JSON.stringify(new URL('../server/page.mjs', import.meta.url).href)}), { knowsSkill, COMMANDS } = await import(${JSON.stringify(new URL('../helpers/chats.mjs', import.meta.url).href)});
+    const H = process.env.HOME, at = (f) => path.join(H, f), read = (f) => { try { return fs.readFileSync(at(f), 'utf8'); } catch { return null; } };
+    page.teach();
+    const skill = read('.agents/skills/yolasso-converse/SKILL.md'), toml = read('.gemini/commands/yolasso/converse.toml'), md = read('.config/opencode/commands/yolasso-converse.md');
+    assert.ok(skill.includes('-lasso; the app replaces this file')); assert.equal(read('.claude/skills/yolasso-converse/SKILL.md'), null);      // no Claude Code here
+    assert.match(toml, /^# installed by yo-lasso; the app replaces this file/); assert.match(toml, /\\nprompt = '''\\n<!-- installed by yo-lasso/); assert.match(toml, /\\n\\nWhat they said: \\{\\{args\\}\\}\\n'''\\n$/); assert.ok(!toml.includes('/yolasso-converse') && toml.split("'''").length === 3);
+    assert.match(md, /^---\\ndescription: [^\\n]+\\n---\\n<!-- installed by yo-lasso/); assert.match(md, /What they said: \\$ARGUMENTS\\n$/); assert.ok(md.includes(skill.split('\\n---\\n')[1].trim())); assert.equal(read('.config/opencode/commands/mine.md'), 'my own');
+    for (const [k, c] of Object.entries(COMMANDS)) assert.ok(c.command.endsWith('yolasso-converse') || k === 'gemini', k);
+    // Someone's own file with our name stays theirs, and doesn't count.
+    fs.writeFileSync(at('.gemini/commands/yolasso/converse.toml'), 'prompt = "mine"'); page.teach(); assert.equal(read('.gemini/commands/yolasso/converse.toml'), 'prompt = "mine"');
+    const t = (app) => ({ address: 't1', status: { app }, foreground: { pid: process.pid } }), age = (f, ms) => fs.utimesSync(at(f), new Date(ms), new Date(ms));
+    assert.equal(await knowsSkill(t('gemini')), false);
+    fs.rmSync(at('.gemini/commands/yolasso/converse.toml')); page.teach();
+    const long = Date.now() - 3600e3, late = Date.now() + 60e3;
+    for (const f of ['.agents/skills/yolasso-converse/SKILL.md', '.gemini/commands/yolasso/converse.toml', '.config/opencode/commands/yolasso-converse.md']) age(f, long);
+    for (const a of ['codex', 'qwen-code', 'kimi', 'kimi-code', 'pi', 'omp', 'gemini', 'opencode']) assert.equal(await knowsSkill(t(a)), true, a);
+    for (const a of ['claude-code', 'aider', '']) assert.equal(await knowsSkill(t(a)), false, a);
+    // Put there after the agent started: only the ones that look again know it.
+    for (const f of ['.agents/skills/yolasso-converse/SKILL.md', '.gemini/commands/yolasso/converse.toml', '.config/opencode/commands/yolasso-converse.md']) age(f, late);
+    for (const [a, is] of [['codex', true], ['qwen-code', true], ['kimi', true], ['pi', false], ['omp', false], ['gemini', false], ['opencode', false]]) assert.equal(await knowsSkill(t(a)), is, a + ' late');
+    fs.rmSync(at('.agents/skills/yolasso-converse'), { recursive: true }); assert.equal(await knowsSkill(t('codex')), false);
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', child], { env: { ...process.env, HOME: home }, stdio: 'inherit' });
+} finally { fs.rmSync(home, { recursive: true, force: true }); }
 console.log('ok');

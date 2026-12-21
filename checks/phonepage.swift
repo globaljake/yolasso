@@ -202,6 +202,11 @@ window.fetch = async (u, o) => {
     func load(_ url: String = "https://phone.example/?k=x") { page.loadHTMLString(read("phone.html").replacingOccurrences(of: "__SYNC__", with: read("sync.js")), baseURL: URL(string: url)!); wait(0.5); _ = js("document.head.insertAdjacentHTML('beforeend', '<style>* { transition: none !important; } .rope, .rope path { animation: none !important; }</style>')") }      // a window nobody sees would stop the rope half thrown
     func soon(_ c: String, _ what: String) { expect(until(c), what + ": " + text("JSON.stringify([mode, $('hint').textContent, $('t').value, reach, S.sent.slice(-2)])")) }
     load(); soon("document.querySelectorAll('#feed .reply').length > 0", "the page"); shot("9a-phone-chat")
+    // The text box is as tall as the button, and grows with longer words, up to about five lines.
+    expect(text("$('t').offsetHeight + ' ' + $('orb').offsetHeight") == "60 60", "box and button match: \(text("$('t').offsetHeight + ' ' + $('orb').offsetHeight"))")
+    _ = js("$('t').value = 'I am confused on why we did not think of this before. Just skipped our mind? And can it show all of it while I type more lines?'; $('t').dispatchEvent(new Event('input', { bubbles: true }))"); wait(0.2)
+    expect(text("String($('t').offsetHeight > 90 && $('t').offsetHeight <= 150)") == "true", "it grows: \(text("$('t').offsetHeight"))"); shot("9a2-phone-long-typing")
+    _ = js("$('t').value = ''; $('t').dispatchEvent(new Event('input', { bubbles: true }))"); wait(0.2)
     // Words before it's connected stay in the box. Only spaces: the box is cleared, and that's all.
     _ = js("reach = null; $('t').value = 'early words'; $('type').requestSubmit()"); expect(yes("$('t').value === 'early words' && S.sent.length === 0 && $('hint').textContent.startsWith('Connecting…')"), "words before it connects stay: \(text("$('hint').textContent"))")
     _ = js("reach = true; $('t').value = '   '; $('type').requestSubmit()"); expect(yes("$('t').value === '' && S.sent.length === 0"), "only spaces: cleared")
@@ -226,7 +231,7 @@ window.fetch = async (u, o) => {
     soon("term_?.cols === 200 && term_.options.fontSize === 8.5 && $('stream').scrollWidth > $('stream').clientWidth + 100", "never smaller than 8.5px; then it scrolls sideways")
     _ = js("$('peekx').click(); S.text = 'line one'"); expect(yes("!$('feed').inert"), "closed")
     // A long name: one line, ending in …. The words in the box can be read (4.5:1).
-    _ = js("dest.name = 'a very long name for an agent that goes on and on and on'; drawWho()"); expect(yes("$('t').placeholder.endsWith('…') && $('t').scrollHeight <= 50"), "a long name: \(text("$('t').placeholder"))"); _ = js("dest.name = 'calendar'; drawWho()")
+    _ = js("dest.name = 'a very long name for an agent that goes on and on and on'; drawWho()"); expect(yes("$('t').placeholder.endsWith('…') && $('t').scrollHeight <= 62"), "a long name: \(text("$('t').placeholder"))"); _ = js("dest.name = 'calendar'; drawWho()")
     expect(yes("[...document.styleSheets[0].cssRules].some((r) => r.selectorText === '#t::placeholder' && r.style.color === 'var(--dim)')"), "readable: the dim words are 6.5:1 on the box")
     // Room for the notch when the phone is on its side.
     expect(yes("[...document.styleSheets[0].cssRules].filter((r) => /^(header|footer|#feed)$/.test(r.selectorText)).every((r) => r.cssText.includes('safe-area-inset-left') && r.cssText.includes('safe-area-inset-right'))"), "landscape: room on both sides")

@@ -140,10 +140,10 @@ try {
   env.YOLASSO_LIMIT = '4000';
   for (const [f, k] of [['hosts.json', 'hosts'], ['machines.json', 'machines']]) { const o = JSON.parse(read(at(f))); o[k] = o[k].filter((x) => /o'brien|aa-1|net\.tail1/.test(JSON.stringify(x)) && !/off-net/.test(JSON.stringify(x))); write(at(f), JSON.stringify(o)); }
   // Setting up, with everything Tailscale can have against it. The page runs meanwhile, and asking again goes on from there.
-  fs.mkdirSync(path.join(home, '.claude')); fs.renameSync(path.join(home, 'bin/tailscale'), path.join(home, 'bin/away'));
+  fs.mkdirSync(path.join(home, '.claude')); fs.mkdirSync(path.join(home, '.gemini')); fs.renameSync(path.join(home, 'bin/tailscale'), path.join(home, 'bin/away'));
   let l = await ask('setup', box.id); assert.deepEqual(l.filter((x) => x.ev === 'step').map((x) => x.step), ['copy', 'download', 'start', 'connect'], JSON.stringify(l)); assert.ok(l.every((x) => x.ev !== 'step' || x.say));
   assert.deepEqual([l.at(-1).ev, l.at(-1).code, l.code], ['error', 'no-tailscale', 1]); assert.match(l.at(-1).run, /--operator=dev$/); assert.equal(await page(key()), 200);
-  assert.ok(read(path.join(home, '.claude/skills/yolasso-converse/SKILL.md'))); assert.ok(!fs.existsSync(installed('helpers/voice/model'))); assert.equal(fs.statSync(KEY).mode & 0o77, 0);
+  assert.ok(read(path.join(home, '.claude/skills/yolasso-converse/SKILL.md'))); assert.match(read(path.join(home, '.gemini/commands/yolasso/converse.toml')), /^# installed by yo-lasso[\s\S]*\{\{args\}\}/); assert.ok(read(path.join(home, '.agents/skills/yolasso-converse/SKILL.md'))); assert.ok(!fs.existsSync(path.join(home, '.config/opencode'))); assert.ok(!fs.existsSync(installed('helpers/voice/model'))); assert.equal(fs.statSync(KEY).mode & 0o77, 0);
   let now = await is(); assert.deepEqual([now.state, now.trouble.code, now.version, now.old, now.note.code], ['stuck', 'no-tailscale', '0.6', false, 'linger']); assert.match(now.note.run, /^sudo loginctl enable-linger dev$/);
   fs.renameSync(path.join(home, 'bin/away'), path.join(home, 'bin/tailscale'));
   for (const [how, code, run, url] of [['down', 'tailscale-stopped', /tailscaled/], ['out', 'signed-out', /tailscale up/], ['wait', 'not-approved', undefined, /admin/], ['operator', 'operator', /set --operator=dev/], ['broken', 'serve'], ['approve', 'approve', undefined, /^https:\/\/login\.tailscale\.com\/f\/serve\?node=abc123$/]]) {

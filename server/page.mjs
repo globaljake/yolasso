@@ -16,6 +16,16 @@ const AGENT = path.join(HOME, 'Library/LaunchAgents', `${LABEL}.plist`), LOGS = 
 export const VOICE = path.join(DATA, 'voice');
 const SKILLS = ['.claude', '.agents'].map((d) => path.join(HOME, d, 'skills/yolasso-converse/SKILL.md'));      // Claude Code's folder, and the one other agents share
 const OLD = SKILLS.map((f) => f.replace('yolasso-', 'lasso-'));      // its name until 2026-12-19
+// Our skill as a command, for the agents that need a command file (helpers/chats.mjs COMMANDS): its folder, which says the agent
+// is here, then the file and what's in it, the skill's text and what you said. The same as Voice.swift.
+export const commands = (skill) => {
+  const body = skill.replace(/^---\n[\s\S]*?\n---\n/, '').trim(), about = 'Talking out loud with the user, through the Yo Lasso app';
+  return [
+    ['.gemini', '.gemini/commands/yolasso/converse.toml', `# installed by yo-lasso; the app replaces this file when it updates\ndescription = "${about}"\nprompt = '''\n${body.replaceAll('/yolasso-converse', '/yolasso:converse')}\n\nWhat they said: {{args}}\n'''\n`],
+    ['.config/opencode', '.config/opencode/commands/yolasso-converse.md', `---\ndescription: ${about}\n---\n${body}\n\nWhat they said: $ARGUMENTS\n`],
+  ];
+};
+const COMMANDS = commands('').map(([, f]) => path.join(HOME, f));
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
@@ -172,8 +182,10 @@ const ours = (f) => read(f).includes('-lasso; the app replaces this file'), has 
 const forget = (files) => { for (const f of files) if (ours(f) && fs.readdirSync(path.dirname(f)).length === 1) fs.rmSync(path.dirname(f), { recursive: true }); };
 // The skill, for the agents you have. A file with that name that isn't ours stays as it is.
 export function teach() {
-  const want = [has('.claude'), ['.agents', '.codex', '.gemini', '.pi', '.qwen', '.config/opencode'].some(has)];
-  for (const f of SKILLS.filter((f, i) => want[i] && (!read(f) || ours(f)))) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.copyFileSync(path.join(APP, 'helpers/skill/SKILL.md'), f); }
+  const skill = path.join(APP, 'helpers/skill/SKILL.md'), mine = (f) => !read(f) || ours(f), put = (f) => fs.mkdirSync(path.dirname(f), { recursive: true });
+  const want = [has('.claude'), ['.agents', '.codex', '.gemini', '.pi', '.omp', '.qwen', '.kimi-code', '.config/opencode'].some(has)];
+  for (const f of SKILLS.filter((f, i) => want[i] && mine(f))) { put(f); fs.copyFileSync(skill, f); }
+  for (const [d, f, text] of read(skill) ? commands(fs.readFileSync(skill, 'utf8')) : []) { const at = path.join(HOME, f); if (has(d) && mine(at)) { put(at); fs.writeFileSync(at, text); } }
   forget(OLD);
 }
 
@@ -228,7 +240,7 @@ export async function off() { unserve(); halt(); await gone(); }
 export async function reset() { const on = isActive() || isEnabled(); fs.rmSync(KEY, { force: true }); if (on) await start(); }
 export async function remove() {
   unserve(); halt(); if (!mac()) { fs.rmSync(UNIT, { force: true }); systemctl('daemon-reload'); } await gone();
-  forget([...SKILLS, ...OLD]);
+  forget([...SKILLS, ...OLD, ...COMMANDS]);
   for (const p of [APP, APP + '.old', APP + '.new', DATA, COMMAND, ...(mac() ? [path.join(LOGS, 'host.log')] : [])]) fs.rmSync(p, { recursive: true, force: true });
   if (mac()) try { fs.rmdirSync(LOGS); } catch {}      // only when nothing else is in it
 }

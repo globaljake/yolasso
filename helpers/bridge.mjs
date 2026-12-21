@@ -19,16 +19,16 @@ import { placeFor } from './places.mjs';
 import { getTerminal, inRex, machineOf, send as type, sh } from './terminals.mjs';
 import { names } from './voice.mjs';
 import { catalog, wish, pick, pickAll, pickHeard, seen as settled } from './voices.mjs';
-import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat, knowsSkill } from './chats.mjs';
+import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat, knowsSkill, COMMANDS } from './chats.mjs';
 
 const MAX_MS = 15 * 60 * 1000;          // give up following a turn after this long
 const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the transcript, follow anyway
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
-// With our skill installed (helpers/skill): "/yolasso-converse <words>", or in omp "/skill:yolasso-converse <words>". Without
-// it the request goes along with the words.
-export const buildMessage = ({ words, skill, app }) => (skill ? `/${app === 'omp' ? 'skill:' : ''}yolasso-converse ${words}` : `${words}\n\n${ALOUD}`);
+// With our skill installed (helpers/skill): its command and the words, "/yolasso-converse <words>" in Claude Code, the others'
+// in COMMANDS (chats.mjs). Without it, a short request goes along with the words.
+export const buildMessage = ({ words, skill, app }) => (skill ? `${COMMANDS[app]?.command ?? '/yolasso-converse'} ${words}` : `${words}\n\n${app === 'claude-code' ? ALOUD.replace('.agents/', '.claude/') : ALOUD}`);
 
 // Letters and digits only, lower case: survives JSON escaping, XML wrapping (<command-args>) and smart quotes.
 export const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -134,9 +134,11 @@ async function locate(terminal, known) {
 }
 
 // Only our own skill counts, not someone's command with the same name. And only once this chat knows it: Claude Code writes the
-// skills it has in the chat, with your first message, and again when there are new ones. Until then your words go the plain way.
+// skills it has in the chat, with your first message, and again when there are new ones.
 const LISTED = '"type":"skill_listing".*yolasso-converse';
-const hasSkill = async (p, file) => { const [listed, skill] = await Promise.all([p.has(file, LISTED), p.read(path.join(await p.home(), '.claude/skills/yolasso-converse/SKILL.md'))]); return listed && /-lasso; the app/.test(skill ?? ''); };
+// A new agent has no chat yet: it read its skills when it started, so ours counts if it's there (and if not, isUnknown sends it again).
+const ours = async (p) => /-lasso; the app/.test(await p.read(path.join(await p.home(), '.claude/skills/yolasso-converse/SKILL.md')) ?? '');
+const hasSkill = async (p, file) => { const [listed, skill] = await Promise.all([file ? p.has(file, LISTED) : true, ours(p)]); return listed && skill; };
 
 const send = (terminal, text) => type(terminal, text).then(() => null, (e) => whyNot(e.said ?? '', e.message));      // null: it went out
 
@@ -206,10 +208,10 @@ async function main() {
   if (t && appOf(t) !== 'claude-code') return followOther(t, words);
   let loc = await locate(terminal, t);
   const busy = loc.status === 'busy';
-  const [skill, end] = loc.err ? [false, { buf: '', start: 0 }] : await Promise.all([hasSkill(place, loc.file).catch(() => false), place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 }))]);
+  const [skill, end] = loc.err ? [await hasSkill(place, null).catch(() => false), { buf: '', start: 0 }] : await Promise.all([hasSkill(place, loc.file).catch(() => false), place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 }))]);
   const offset = end.start + end.buf.length;
 
-  const err = await send(terminal, buildMessage({ words, skill }));
+  const err = await send(terminal, buildMessage({ words, skill, app: 'claude-code' }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (t) note(t, loc.id);
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
@@ -227,7 +229,7 @@ async function main() {
   let started = false, again = false;
   const stop = follow(place, loc.file, offset, far ? 500 : 150, (entry) => {
     // It doesn't know the skill after all, and dropped the message: send it the plain way.
-    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, skill: false })).then((e) => { if (e) fail(e); }); return; }
+    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, skill: false, app: 'claude-code' })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
       // A queued message can wait a long time behind the current turn: no fallback then, wait for our words.
       if (!isOurMessage(entry, needle) && (busy || Date.now() - t0 < START_FALLBACK_MS)) return;
