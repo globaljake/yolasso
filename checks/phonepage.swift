@@ -19,6 +19,7 @@ window.AudioContext = class {
   createBufferSource() { return { connect() {}, stop() { this.stopped = true; }, start() { if (this.buffer?.cue) return void (S.cues ??= []).push(this.buffer.cue); S.played = (S.played ?? 0) + 1; if (!S.mute) this.t = setTimeout(() => this.onended?.(), S.long); } }; }
   createOscillator() { return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x) => x, start() {}, stop() {} }; }
   createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x) => x }; }
+  createAnalyser() { const context = this; return { context, connect() {}, getByteTimeDomainData(d) { const t = performance.now(), v = Math.abs(Math.sin(t / 70) * Math.sin(t / 230)); for (let i = 0; i < d.length; i++) d[i] = 128 + Math.round(40 * v * Math.sin(i / 3)); } }; }      // a voice that comes and goes
 };
 if (localStorage.getItem('sounds') === null) localStorage.setItem('sounds', '0');      // the short sounds stay out of the way until their own part, near the end
 Object.defineProperty(navigator, 'audioSession', { value: localStorage.getItem('test-no-session') ? undefined : { type: 'auto', was: [] } });      // an iPhone before iOS 17 has none
@@ -61,7 +62,9 @@ window.fetch = async (u, o) => {
   if (p.pathname === '/tts') S.tts.push(p.searchParams.get('text'));
   if (p.pathname === '/picked' && o?.body) P = JSON.parse(o.body);
   if (p.pathname === '/screen') return ok({ text: S.text, cols: 80 });
-  if (p.pathname === '/send') { S.sends.push(JSON.parse(o.body)); S.sent.push(S.sends.at(-1).words); return { ok: true, body: { getReader: () => ({ read: async () => { while (!S.events.length) if (S.cut) { S.cut = false; throw new TypeError('gone'); } else await new Promise((r) => setTimeout(r, 20)); const e = S.events.shift(); return e ? { done: false, value: new TextEncoder().encode(`data: ${JSON.stringify(e)}\\n\\n`) } : { done: true }; } }) } }; }
+  if (p.pathname === '/prompt') { const t = p.searchParams.get('t'); return ok((S.prompts ?? {})[t] ?? { terminal: t, kind: 'none', id: '', summary: '', title: '', command: '', detail: '', questions: [] }); }
+  if (p.pathname === '/answer') { (S.answers ??= []).push(JSON.parse(o.body)); const [status, body] = S.answerReply ?? [200, { ok: true, prompt: { kind: 'none', questions: [] } }]; return { ok: status < 300, status, json: async () => body }; }
+  if (p.pathname === '/send') { S.sends.push(JSON.parse(o.body)); S.sent.push(S.sends.at(-1).words); const n = S.sends.length; return { ok: true, body: { getReader: () => ({ read: async () => { if (o?.signal?.aborted) throw new DOMException('aborted', 'AbortError'); while (!S.events.length || (S.latest && n !== S.sends.length)) if (o?.signal?.aborted) throw new DOMException('aborted', 'AbortError'); else if (S.cut) { S.cut = false; throw new TypeError('gone'); } else await new Promise((r) => setTimeout(r, 20)); const e = S.events.shift(); return e ? { done: false, value: new TextEncoder().encode(`data: ${JSON.stringify(e)}\\n\\n`) } : { done: true }; } }) } }; }
   return { ...ok({ picked: P, voice: 'Harper' }), headers: { get: () => 'Harper' }, arrayBuffer: async () => 0 };
 };
 """
@@ -111,7 +114,7 @@ window.fetch = async (u, o) => {
     _ = js("getSelection().selectAllChildren(document.querySelector('#feed .reply'))"); expect(copied() == "Here it is: the page, or https://example.com/a/b.", "only the words: \(copied())")
     _ = js("getSelection().selectAllChildren(document.querySelector('#feed .you'))"); expect(copied() == "Where is it? https://example.com/a/b", "yours too: \(copied())")
     _ = js("getSelection().removeAllRanges(); document.querySelector('#feed .copy').click()"); wait(0.1)
-    expect(text("S.copied") == "Here it is: the page (https://example.com/a/b?a=1&b=2), or https://example.com/a/b.", "the whole reply: \(text("S.copied"))"); expect(yes("document.querySelector('.copy.ok')"), "and it says so"); wait(1.5); expect(yes("!document.querySelector('.copy.ok')"), "for a moment")
+    expect(text("S.copied") == "Here it is: the page (https://example.com/a/b?a=1&b=2), or https://example.com/a/b.", "the whole reply: \(text("S.copied"))"); expect(yes("document.querySelector('.copy.ok')"), "and it says so"); expect(yes("document.querySelector('.copy.ok svg path[d^=\"M3 8.5\"]') && getComputedStyle(document.querySelector('.copy.ok')).color === getComputedStyle(document.documentElement).getPropertyValue('--yel').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`)"), "with a yellow check: \(text("getComputedStyle(document.querySelector('.copy.ok')).color"))"); wait(1.7); expect(yes("!document.querySelector('.copy.ok') && document.querySelector('#feed .copy').getAttribute('aria-label') === 'Copy'"), "for a moment, then the copy icon again")
     _ = js("S.locked = true; document.querySelector('#feed .copy').click()"); wait(0.1); expect(yes("selecting()"), "not allowed: it's selected instead"); _ = js("S.locked = false; document.querySelector('#who').parentElement.click()"); expect(yes("!selecting()"), "a tap elsewhere ends that")
     // Links.
     expect(text("[...document.querySelectorAll('#feed a')].map((a) => a.href + ' ' + a.target + ' ' + a.rel).join('|')") == ["https://example.com/a/b", "https://example.com/a/b?a=1&b=2", "https://example.com/a/b"].map { $0 + " _blank noopener noreferrer" }.joined(separator: "|"), "links")
@@ -169,7 +172,8 @@ window.fetch = async (u, o) => {
     expect(orb() == "idle Talk", "at rest: \(orb())"); _ = js("tap(); hear('run the')"); expect(orb() == "listen Send" && yes("mode === 'listen' && live.textContent === 'run the' && $('drop').checkVisibility() && !$('t').checkVisibility()"), "your words, in a bubble: \(orb())")
     _ = js("tap()"); wait(0.1); expect(orb() == "sent Send" && yes("S.sent.length === 0 && S.recs.at(-1).stopped"), "the second tap ends it: \(orb())"); _ = js("hear('run the tests')"); soon("S.sent.at(-1) === 'run the tests' && !live", "sent, with the last word"); expect(yes("S.sends.at(-1).speak === true"), "for a short answer")
     _ = js("S.events.push({ ev: 'sent' }); S.long = 1500"); soon("document.querySelector('#feed .wait')", "three dots while it works"); expect(orb() == "work Talk", "working: \(orb())"); _ = js("S.events.push({ ev: 'text', text: 'They pass.' })"); soon("document.querySelector('.saying')?.raw === 'They pass.' && !document.querySelector('.wait')", "read out loud"); expect(orb() == "talk Talk", "speaking: \(orb())")
-    _ = js("tap()"); expect(orb() == "listen Send" && yes("!waiting"), "talking wins, and it's silent: \(orb())"); _ = js("$('drop').click(); S.events.push({ ev: 'done' }, null); S.items = [...S.items, you('run the tests'), bot('They pass.')]"); soon("!busy && !mode", "never mind"); expect(yes("S.sent.length === 1 && S.recs.at(-1).aborted"), "sends nothing")
+    expect(yes("$('orb').hasAttribute('data-voiced')"), "its bars follow the voice (below)")
+    _ = js("tap()"); expect(orb() == "listen Send" && yes("!waiting"), "talking wins, and it's silent: \(orb())"); expect(yes("!$('orb').hasAttribute('data-voiced') && [...$('orb').querySelectorAll('.b')].every((b) => !b.style.transform)"), "and the bars stop following it"); _ = js("$('drop').click(); S.events.push({ ev: 'done' }, null); S.items = [...S.items, you('run the tests'), bot('They pass.')]"); soon("!busy && !mode", "never mind"); expect(yes("S.sent.length === 1 && S.recs.at(-1).aborted"), "sends nothing")
     _ = js("S.recs.at(-1).hear('too late')"); expect(yes("!live && !mode"), "and nothing comes of what it hears later")
     _ = js("S.long = 2000; $('t').value = 'Say it'; $('type').requestSubmit(); ends({ ev: 'text', text: 'Saying it.' })"); soon("$('hint').dataset.act === 'stop'", "a way to stop it"); _ = js("$('hint').click()"); expect(yes("!waiting && !document.querySelector('.saying')"), "stopped"); soon("!busy", "done"); _ = js("S.long = 30; S.items = [...S.items, you('Say it'), bot('Saying it.')]")
     // Fixing. The last words still come in, but never over what you changed.
@@ -184,6 +188,32 @@ window.fetch = async (u, o) => {
     // Talk back off: the same short answers, silent. An agent can turn it off too, after its reply was read out.
     _ = js("S.tts = []; $('back').click(); $('t').value = 'Quietly'; $('t').oninput()"); expect(orb() == "idle Send" && yes("!back && $('back').getAttribute('aria-checked') === 'false' && localStorage.speak === '0'"), "talk back is off"); _ = js("tap(); ends({ ev: 'text', text: 'Sure.' })"); soon("S.sent.at(-1) === 'Quietly' && !busy", "typed"); expect(yes("S.sends.at(-1).speak === true && !S.tts.length && [...document.querySelectorAll('.reply')].at(-1).raw === 'Sure.'"), "short, and silent")
     _ = js("document.querySelector('.reply .again').click()"); soon("S.tts.length === 1", "you can still hear one"); _ = js("hush(); $('back').click(); S.tts = []; $('t').value = 'Be quiet'; $('type').requestSubmit(); ends({ ev: 'set', what: 'conversation', to: false }, { ev: 'text', text: 'Going quiet.' })"); soon("!back && S.tts.length === 1", "asked for"); _ = js("setBack(true); note('')")
+    // Still working on one, you talk or type again: its dots stay whole in their own row, and your words go below them,
+    // while you say them and once they're sent (build 17 had them side by side, the dots' rope broken and empty).
+    let lastRows = "[...$('feed').children].slice(-3).map((e) => e.matches('.wait') ? (e.querySelectorAll('.dots i').length === 3 ? 'dots' : 'broken') : e === live ? 'mine:' + e.textContent : e.textContent).join(' | ')"
+    _ = js("S.latest = true; $('t').value = 'Slow one'; $('type').requestSubmit(); S.events.push({ ev: 'sent' })"); soon("document.querySelector('#feed .wait') && S.sent.at(-1) === 'Slow one'", "its dots")
+    _ = js("tap(); hear('and more')"); expect(until("live?.textContent === 'and more'") && text(lastRows) == "Slow one | dots | mine:and more", "talking meanwhile: your words below its dots: \(text(lastRows))")
+    _ = js("tap(); hear('and more then')"); soon("S.sent.at(-1) === 'and more then' && !live", "sent by voice"); _ = js("S.events.push({ ev: 'sent' })"); wait(0.2)
+    expect(text(lastRows) == "Slow one | dots | and more then", "sent: still below its dots: \(text(lastRows))")
+    _ = js("$('t').value = 'typed too'; $('type').requestSubmit(); S.events.push({ ev: 'sent' })"); soon("S.sent.at(-1) === 'typed too'", "typed meanwhile"); wait(0.2)
+    expect(text("[...$('feed').children].slice(-4).map((e) => e.matches('.wait') ? 'dots' : e.textContent).join(' | ')") == "Slow one | dots | and more then | typed too", "typed: below its dots too: \(text(lastRows))")
+    // Its answer comes: it takes the dots' place, above what you sent meanwhile, and grows out of them: the dots' rope, from
+    // their size to the answer's (not thrown in anew), then the fill.
+    _ = js("window.dotsW = document.querySelector('#feed .wait').offsetWidth; S.events.push({ ev: 'text', text: 'Got all three of them.' })"); soon("answer?.raw === 'Got all three of them.'", "its answer")
+    expect(text("[...$('feed').children].slice(-4).map((e) => e.matches('.wait') ? 'dots' : e.raw ?? e.textContent).join(' | ')") == "Slow one | Got all three of them. | and more then | typed too", "in the dots' place: \(text("[...$('feed').children].slice(-4).map((e) => e.raw ?? e.textContent).join(' | ')"))")
+    expect(yes("answer.classList.contains('roped') && !answer.classList.contains('thrown') && answer.growing && answer.querySelector('.rope path').getBBox().width < answer.offsetWidth - 8"), "growing out of the dots: \(text("[answer.className, answer.growing, Math.round(answer.querySelector('.rope path').getBBox().width), dotsW, answer.offsetWidth]"))")
+    expect(until("!answer.growing && Math.abs(answer.querySelector('.rope path').getBBox().width - answer.offsetWidth) < 4"), "grown to the answer's size")
+    _ = js("S.events.push({ ev: 'done' }, null); S.items = [...S.items, you('Slow one'), bot('Got all three of them.'), you('and more then'), you('typed too')]"); soon("!busy && !document.querySelector('#feed .wait') && !S.events.length", "and done"); _ = js("S.latest = false"); wait(1)
+    // The rope fades into the fill the moment it's drawn (`DRAW`), not on a timer after; an active one keeps it until it isn't;
+    // one read out while it's still being drawn waits for the draw; the dots keep theirs. The line and the fill cross-fade together.
+    let b = { (n: String, cls: String) in "window.\(n) = document.createElement('div'); \(n).className = '\(cls)'; \(n).textContent = 'x'; $('feed').append(\(n));" }
+    _ = js("\(b("rd", "reply")) \(b("rl", "reply")) \(b("rs", "reply")) \(b("rw", "reply wait")) light(rl, rs); [rd, rl, rs, rw].forEach((d) => roped(d)); light(rl); settle(rs)")
+    wait(0.3); expect(yes("[rd, rl, rs, rw].every((d) => d.classList.contains('roped'))"), "still being drawn: all ropes")
+    wait(0.35); expect(yes("!rd.classList.contains('roped') && !rs.classList.contains('roped')"), "drawn: they fade into the fill at once, the one read out too"); expect(yes("rl.classList.contains('roped') && rw.classList.contains('roped')"), "the active one and the dots keep theirs")
+    _ = js("light(); settle(rl)"); wait(0.05); expect(yes("!rl.classList.contains('roped') && rw.classList.contains('roped')"), "no longer active: it fades; the dots still don't")
+    let css = read("phone.html"), fade = { (k: String) in css.range(of: "\n  .\(k) {[^}]*transition: opacity ([^;]*);", options: .regularExpression).map { String(css[$0]).components(separatedBy: "transition: opacity ").last! } ?? "none" }
+    expect(fade("back") == fade("rope") && fade("rope") == ".3s ease;", "the line out and the fill in: one .3s cross-fade: \(fade("back")) \(fade("rope"))")
+    _ = js("[rd, rl, rs, rw].forEach((d) => d.remove())")
     // The connection.
     _ = js("$('t').value = 'Lost?'; $('type').requestSubmit(); S.events.push({ ev: 'sent' }); setTimeout(() => S.cut = true, 200)"); soon("document.querySelector('.err')?.textContent.startsWith('Lost the connection') && !busy", "lost"); _ = js("S.down = true; loadAgents()"); soon("$('hint').textContent.startsWith(\"Can't reach your computer\") && $('who').textContent.includes('Offline')", "offline"); _ = js("S.down = false"); soon("!trouble", "and back, by itself")
     // The sheets.
@@ -193,10 +223,56 @@ window.fetch = async (u, o) => {
     // An older page's setting: conversation mode off is talk back off.
     expect(yes("!document.querySelector('#mode, #kb, #end')"), "no mode switch, and no Type button"); _ = js("localStorage.setItem('speak', '0'); localStorage.setItem('dest', '{broken')")
     page.loadHTMLString(read("phone.html").replacingOccurrences(of: "__SYNC__", with: read("sync.js")), baseURL: URL(string: "https://phone.example/?k=x")!); wait(0.5); soon("typeof back !== 'undefined' && !back && document.querySelectorAll('#feed .reply').length > 0", "an older setting is kept")
-    qa(); attachments(); switching()
+    qa(); attachments(); answering(); switching()
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 
+  // An agent that needs you: a card for this one, a pill for another, and the sheet that answers, with key presses on the computer.
+  static func answering() {
+    let read = { (f: String) in try! String(contentsOfFile: "helpers/" + f, encoding: .utf8) }
+    page.loadHTMLString(read("phone.html").replacingOccurrences(of: "__SYNC__", with: read("sync.js")), baseURL: URL(string: "https://phone.example/?k=x")!); wait(0.5)
+    _ = js("document.head.insertAdjacentHTML('beforeend', '<style>* { transition: none !important; }</style>')")
+    func soon(_ c: String, _ what: String) { expect(until(c), what + ": " + text("JSON.stringify([sheet, $('needs').textContent, $('pill').textContent, S.answers])")) }
+    soon("document.querySelectorAll('#feed .reply').length > 0", "the page")
+    _ = js("""
+      const opt = (label, more = {}) => ({ label, description: '', other: false, no: false, ...more });
+      S.prompts = { t1: { terminal: 't1', kind: 'permission', id: 'aaaaaaaaaaaa', summary: 'Wants to run npm test -- calendar', title: 'Bash command', command: 'npm test -- calendar', detail: 'Run the calendar tests', questions: [{ header: '', question: 'Do you want to proceed?', many: false, options: [opt('Yes'), opt('Yes, and don’t ask again for: npm test *'), opt('No', { no: true })] }] },
+        t2: { terminal: 't2', kind: 'multi', id: 'bbbbbbbbbbbb', summary: '2 questions: Time zone, Platforms', title: 'Question 1 of 2', command: '', detail: '', questions: [{ header: 'Time zone', question: 'Which time zone should all-day events use?', many: false, options: [opt('The phone’s time zone', { description: 'An all-day event follows you when you travel.' }), opt('UTC'), opt('Type something else', { other: true })] }, { header: 'Platforms', question: 'Which platforms should get it?', many: true, options: [opt('iPhone'), opt('Mac'), opt('Web'), opt('Type something else', { other: true })] }] } };
+      window.T1 = S.prompts.t1; S.answers = []; S.answerReply = null; P = A; S.agents = [{ ...A, status: 'blocked' }, B]; S.status = 'blocked'; promptAt = {}; loadAgents().then(lookIn)
+    """)
+    // This one: a card under the conversation, its command as code. Another: a pill under the header.
+    soon("dest?.terminal === 't1' && $('needs').querySelector('.askcard .ans') && $('needs').querySelector('.q').textContent === 'Wants to run npm test -- calendar' && $('needs').querySelector('.q code')?.textContent === 'npm test -- calendar'", "the card")
+    soon("!$('pill').hidden && $('pill').textContent.startsWith('web shop needs you · 2 questions: Time zone, Platforms')", "the pill"); shot("11a-phone-needs-you")
+    expect(yes("$('pill').getBoundingClientRect().top >= document.querySelector('header').getBoundingClientRect().bottom - 1 && $('needs').getBoundingClientRect().bottom <= $('line').getBoundingClientRect().top + 1"), "the pill under the header, the card above the line")
+    // Answer: the sheet, with the command and big numbered rows. Yes goes as {pick: 1}, and the card folds to one line.
+    _ = js("$('needs').querySelector('.ans').click()")
+    soon("sheet === 'ask' && $('panel').querySelectorAll('.row[data-opt]').length === 3 && $('panel').querySelector('.cmd').textContent === 'npm test -- calendarRun the calendar tests' && $('panel').querySelector('.kind').textContent === 'Bash command'", "the sheet")
+    expect(yes("[...$('panel').querySelectorAll('.row .n')].map((n) => n.textContent).join() === '1,2,3' && $('panel').querySelector('.row.no small').textContent === 'Or type what to do instead' && $('panel').querySelector('[data-ask-form] input')"), "numbered, No says you can type instead, and a box"); shot("11b-phone-answer-sheet")
+    _ = js("S.status = 'working'; $('panel').querySelector('[data-opt=\"0\"]').click()")
+    soon("S.answers.length === 1 && !sheet", "sent and closed"); expect(text("JSON.stringify(S.answers[0])") == "{\"terminal\":\"t1\",\"id\":\"aaaaaaaaaaaa\",\"answers\":[{\"pick\":1}]}", "the answer: \(text("JSON.stringify(S.answers[0])"))")
+    soon("$('needs').querySelector('.doneB')?.textContent === 'Answered “Yes” · npm test'", "folded to one line"); shot("11c-phone-answered")
+    // The pill: the sheet for that agent, over this chat. Your own words for the first question, two ticked for the second: one answer.
+    _ = js("$('pill').querySelector('.ans').click()")
+    soon("sheet === 'ask' && askAt.t === 't2' && $('panel').querySelectorAll('.step').length === 2 && $('panel').querySelector('.kind').textContent === 'Question 1 of 2'", "the other agent's sheet")
+    expect(yes("dest.terminal === 't1' && $('panel').querySelector('.sayhint').textContent === 'Answers go to web shop · you stay in calendar' && $('panel').querySelector('.row.other b').textContent === 'Other'"), "you stay here, and Other is there"); shot("11d-phone-pill-sheet")
+    _ = js("const f = $('panel').querySelector('[data-ask-form]'); f.a.value = 'Whatever the phone says'; f.requestSubmit()")
+    soon("$('panel').querySelector('.kind')?.textContent === 'Question 2 of 2' && $('panel').querySelector('.step.ok')", "on to the second")
+    _ = js("$('panel').querySelector('[data-opt=\"0\"]').click()"); _ = js("$('panel').querySelector('[data-opt=\"2\"]').click()")
+    soon("$('panel').querySelectorAll('.row.sel').length === 2 && $('panel').querySelector('.sendmany').textContent === 'Send 2 picked'", "two ticked"); expect(yes("S.answers.length === 1"), "nothing sent yet"); shot("11e-phone-tick-several")
+    _ = js("$('panel').querySelector('.sendmany').click()")
+    soon("S.answers.length === 2 && !sheet", "both answers at once"); expect(text("JSON.stringify(S.answers[1])") == "{\"terminal\":\"t2\",\"id\":\"bbbbbbbbbbbb\",\"answers\":[{\"text\":\"Whatever the phone says\"},{\"picks\":[1,3]}]}" && yes("dest.terminal === 't1'"), "as one, and still here: \(text("JSON.stringify(S.answers[1])"))")
+    // It didn't take: why, and its terminal is a tap away.
+    _ = js("S.prompts.t1 = T1; S.status = 'blocked'; answered = null; promptAt = {}; S.answerReply = [502, { ok: false, why: 'It’s still asking. Look at its terminal.', prompt: T1 }]; lookIn()")
+    soon("$('needs').querySelector('.askcard .ans')", "asking again"); _ = js("$('needs').querySelector('.ans').click()"); soon("sheet === 'ask' && $('panel').querySelector('[data-opt]')", "the sheet")
+    _ = js("$('panel').querySelector('[data-opt=\"1\"]').click()"); soon("$('panel').querySelector('.note.bad')?.textContent === 'It’s still asking. Look at its terminal.' && $('panel').querySelector('[data-ask=\"look\"]')", "it says why"); shot("11f-phone-answer-failed")
+    _ = js("$('panel').querySelector('[data-ask=\"look\"]').click()"); soon("!sheet && $('peek').classList.contains('on') && $('peekwho').textContent === 'calendar'", "its terminal"); _ = js("$('peekx').click()")
+    // A question that can't be read here: only its terminal.
+    _ = js("S.prompts.t1 = { terminal: 't1', kind: 'unknown', id: '', summary: 'It needs you: look at its terminal', title: '', command: '', detail: '', questions: [], screen: 'x' }; promptAt = {}; S.answerReply = null; lookIn()")
+    soon("$('needs').querySelector('.q')?.textContent === 'It needs you: look at its terminal'", "the card says so"); _ = js("$('needs').querySelector('.ans').click()")
+    soon("sheet === 'ask' && $('panel').querySelector('.ask-h')?.textContent === 'This one can only be answered in its terminal.' && $('panel').querySelector('[data-ask=\"look\"]') && !$('panel').querySelector('[data-opt]')", "only its terminal"); shot("11g-phone-cant-read")
+    _ = js("$('panel').querySelector('[data-ask=\"later\"]').click()"); soon("!sheet", "Later closes it"); expect(yes("S.answers.length === 3"), "and nothing more was sent")
+    _ = js("S.agents = undefined; S.status = undefined; S.prompts = {}; P = A")
+  }
   // Going to your other computers, from Settings. Nothing really goes anywhere: the check stops it and looks where it went.
   final class Stop: NSObject, WKNavigationDelegate {
     var on = false, went: [URL] = []
@@ -213,10 +289,12 @@ window.fetch = async (u, o) => {
     func load(_ url: String = "https://phone.example/?k=x") { page.loadHTMLString(read("phone.html").replacingOccurrences(of: "__SYNC__", with: read("sync.js")), baseURL: URL(string: url)!); wait(0.5); _ = js("document.head.insertAdjacentHTML('beforeend', '<style>* { transition: none !important; } .rope, .rope path { animation: none !important; }</style>')") }      // a window nobody sees would stop the rope half thrown
     func soon(_ c: String, _ what: String) { expect(until(c), what + ": " + text("JSON.stringify([mode, $('hint').textContent, $('t').value, reach, S.sent.slice(-2)])")) }
     load(); soon("document.querySelectorAll('#feed .reply').length > 0", "the page"); shot("9a-phone-chat")
-    // The text box is as tall as the button, and grows with longer words, up to about five lines.
-    expect(text("$('box').offsetHeight + ' ' + $('orb').offsetHeight") == "60 60", "box and button match: \(text("$('box').offsetHeight + ' ' + $('orb').offsetHeight"))")
+    // The +, the text box and the button are all 44 px, and the box grows with longer words, up to about six lines.
+    expect(text("$('add').offsetHeight + ' ' + $('box').offsetHeight + ' ' + $('orb').offsetHeight") == "44 44 44", "the +, the box and the button match: \(text("$('add').offsetHeight + ' ' + $('box').offsetHeight + ' ' + $('orb').offsetHeight"))")
     _ = js("$('t').value = 'I am confused on why we did not think of this before. Just skipped our mind? And can it show all of it while I type more lines?'; $('t').dispatchEvent(new Event('input', { bubbles: true }))"); wait(0.2)
     expect(text("String($('t').offsetHeight > 90 && $('t').offsetHeight <= 150)") == "true", "it grows: \(text("$('t').offsetHeight"))"); shot("9a2-phone-long-typing")
+    let low = "[$('add'), $('box'), $('orb')].map((e) => Math.round(e.getBoundingClientRect().bottom)).join(' ')"
+    expect(text("new Set(\(low).split(' ')).size === 1 ? 'same' : \(low)") == "same", "the + and the button stay at the bottom, by the last line: \(text(low))")
     _ = js("$('t').value = ''; $('t').dispatchEvent(new Event('input', { bubbles: true }))"); wait(0.2)
     // Words before it's connected stay in the box. Only spaces: the box is cleared, and that's all.
     _ = js("reach = null; $('t').value = 'early words'; $('type').requestSubmit()"); expect(yes("$('t').value === 'early words' && S.sent.length === 0 && $('hint').textContent.startsWith('Connecting…')"), "words before it connects stay: \(text("$('hint').textContent"))")
@@ -262,6 +340,14 @@ window.fetch = async (u, o) => {
     _ = js("S.empty = []; S.agents = null"); load("https://phone2.example/?k=x"); _ = js("")
     _ = js("S.nobody = true; localStorage.removeItem('dest'); dest = null; loadAgents()"); soon("dest?.terminal === 't2'", "first time: the one that needs you")
     _ = js("S.agents = [{ ...A, since: 5 }, { ...A, terminal: 't4', name: 'busy one', since: 9 }]; dest = null; loadAgents()"); soon("dest?.terminal === 't4'", "or the one that did something last"); _ = js("S.agents = null; S.nobody = false; setDest(A); show()")
+    // Open agents: by computer, each one's in its own card under its name ("This Mac" for this one), the most recently active
+    // first, and the computer with the most recently active agent first. One computer still has its title.
+    let byPc = "[...$('panel').querySelectorAll('h2')].map((h) => h.textContent + ': ' + [...h.nextElementSibling.querySelectorAll('.row b')].map((b) => b.textContent).join(', ')).join(' | ')"
+    _ = js("S.agents = [{ ...A, name: 'notes', terminal: 'a1', active: 100 }, { ...A, name: 'weight', terminal: 'a2', machine: 'my-pc', active: 500 }, { ...A, name: 'trading', terminal: 'a3', active: 300 }, { ...A, name: 'general', terminal: 'a4', machine: 'my-pc', active: 200 }]; loadAgents()")
+    soon("agents.length === 4", "four agents"); _ = js("openSheet('herd')")
+    expect(text(byPc) == "my-pc: weight, general | This Mac: trading, notes", "by computer, newest first: \(text(byPc))"); expect(yes("$('panel').querySelectorAll('.rows').length === 2"), "a card each")
+    _ = js("closeSheet(); S.agents = [{ ...A, active: 1 }]; loadAgents()"); soon("agents.length === 1", "one agent"); _ = js("openSheet('herd')"); expect(text(byPc) == "This Mac: calendar", "one computer: still its title: \(text(byPc))")
+    _ = js("closeSheet(); S.agents = null; loadAgents()"); soon("agents.length === 2", "and back")
     // After the page opens again mid-reply: the dots, while it works.
     _ = js("S.status = 'working'; lookIn()"); soon("document.querySelector('#feed .wait')", "dots while it works"); _ = js("S.status = 'idle'; lookIn()"); soon("!document.querySelector('#feed .wait')", "gone when it's done")
 
@@ -278,6 +364,11 @@ window.fetch = async (u, o) => {
     // The audio session: ambient at rest (your music plays on), playback only while reading out, play-and-record while you talk.
     expect(text("navigator.audioSession.type") == "ambient", "at rest: \(text("navigator.audioSession.type"))"); _ = js("tap()"); expect(text("navigator.audioSession.type") == "play-and-record", "talking"); _ = js("$('drop').click()"); expect(text("navigator.audioSession.type") == "ambient", "and back")
     _ = js("S.long = 400; navigator.audioSession.was = []; unlock(); speak('Read me.', 't1')"); soon("navigator.audioSession.type === 'playback' && src", "playback while reading out"); soon("!src && !waiting && navigator.audioSession.type === 'ambient'", "then ambient again"); _ = js("S.long = 30")
+    // While it reads out loud, the button talks: its bars follow the voice's level (the pretend one comes and goes), not a
+    // steady loop, and not all three alike. Then they're still again.
+    _ = js("S.long = 8000; window.mouthSeen = new Set(); window.mouthObs = new MutationObserver(() => mouthSeen.add([...$('orb').querySelectorAll('.b')].map((b) => b.style.transform).join())); $('orb').querySelectorAll('.b').forEach((b) => mouthObs.observe(b, { attributes: true })); unlock(); speak('Read me out.', 't1')")
+    expect(until("mouthSeen.size > 4 && [...mouthSeen].some((m) => new Set(m.split(',')).size > 1)") && yes("getComputedStyle($('orb').querySelector('.b')).animationName === 'none'"), "the bars talk with the voice: \(text("JSON.stringify([...mouthSeen].slice(-3))"))")
+    _ = js("mouthObs.disconnect(); hush(); paint(); S.long = 30"); expect(yes("!$('orb').hasAttribute('data-voiced') && [...$('orb').querySelectorAll('.b')].every((b) => !b.style.transform)"), "and still once it's quiet")
     // Leaving while you talk: your words go to the box, nothing is sent. Aborted while hidden is a stop too.
     _ = js("S.sent = []; tap(); hear('away we'); S.hidden = true; document.dispatchEvent(new Event('visibilitychange')); S.hidden = false"); soon("!mode && $('t').value === 'away we' && !S.sent.length", "hidden while talking")
     _ = js("$('t').value = ''; tap(); hear('also'); S.hidden = true; S.recs.at(-1).onerror({ error: 'aborted' }); S.hidden = false"); soon("!mode && $('t').value === 'also' && !S.sent.length", "aborted while hidden"); _ = js("$('t').value = ''; grow()")
@@ -392,6 +483,23 @@ window.fetch = async (u, o) => {
     _ = js("document.querySelector('#feed .tile').click()"); soon("$('vbody').querySelector('video[controls][playsinline]')", "it plays full screen"); _ = js("$('vx').click()")
     _ = js("S.items = [...S.items, sentItem('Three', ['a', 'b', 'c'].map((n, i) => fileItem('img00000000' + i, n + '.png', 'image', { thumb: (i % 2 ? sketch : chart).toDataURL() })))]")
     soon("document.querySelector('#feed .media.n3')", "three"); expect(text("getComputedStyle(document.querySelector('#feed .media.n3')).gridTemplateColumns.split(' ').length") == "2", "in two columns"); wait(0.3); shot("10f-three")
+    // Dragged in (a screenshot's thumbnail, a photo from another app) or pasted into the box: the same way as picked. A fake
+    // DataTransfer on a plain event, as the page reads only its types and files. Words dragged or pasted are left alone.
+    _ = js("""
+      window.dt = (files, words) => { const d = new DataTransfer(); files.forEach((f) => d.items.add(f)); if (words) d.setData('text/plain', words); return d; };
+      window.fire = (type, at, d, field = 'dataTransfer') => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, field, { value: d }); return !at.dispatchEvent(e); };
+      S.holdUploads = false; S.sends = []; window.shotFile = await fileOf(chart, 'Screenshot.png'); window.taken = [fire('dragenter', $('feed'), dt([shotFile])), fire('dragover', $('t'), dt([shotFile]))];
+    """)
+    expect(yes("taken.every(Boolean) && $('dropzone').classList.contains('on') && $('dropzone').checkVisibility() && $('dropzone').getBoundingClientRect().height === innerHeight"), "files over the page: the drop state, over all of it"); shot("10g-dropping")
+    _ = js("fire('dragleave', $('dropzone'), dt([shotFile]))"); expect(yes("!$('dropzone').classList.contains('on')"), "dragged away: gone")
+    _ = js("window.taken = [fire('dragenter', $('feed'), dt([], 'hi')), fire('dragover', $('t'), dt([], 'hi')), fire('drop', $('t'), dt([], 'hi'))]")
+    expect(yes("taken.every((t) => !t) && !$('dropzone').classList.contains('on') && !tray.length"), "words dragged in: left to the box")
+    _ = js("fire('dragenter', $('feed'), dt([shotFile])); window.taken = fire('drop', $('dropzone'), dt([shotFile, csv]))")
+    soon("taken && !$('dropzone').classList.contains('on') && tray.length === 2 && tray.every((it) => it.up) && tray[0].name === 'Screenshot.png'", "dropped: in the box and up, like picked")
+    _ = js("window.taken = fire('paste', $('t'), dt([shotFile]), 'clipboardData')"); soon("taken && tray.length === 3 && tray[2].up && $('t').value === ''", "a pasted picture: a square, not words"); shot("10h-dropped-and-pasted")
+    _ = js("window.taken = fire('paste', $('t'), dt([], 'just words'), 'clipboardData')"); expect(yes("!taken && tray.length === 3"), "pasted words: left to the box")
+    _ = js("for (let i = 0; i < 8; i++) fire('paste', $('t'), dt([shotFile]), 'clipboardData')"); expect(yes("tray.length === 10"), "and the + button's limit: \(text("tray.length"))")
+    _ = js("[...document.querySelectorAll('.sq .x')].forEach((x) => x.click())"); expect(yes("!tray.length"), "taken out again")
   }
   static func switching() {
     let stop = Stop(), read = { (f: String) in try! String(contentsOfFile: "helpers/" + f, encoding: .utf8) }; page.navigationDelegate = stop

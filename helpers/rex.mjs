@@ -212,6 +212,31 @@ export async function send(address, text) {
   const how = JSON.parse(await rex(machineOf(address), ['do', '--args', '-', '-e', TYPE], { input: JSON.stringify({ block: idOf(address), session: sessions.get(idOf(address)), text: text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '') }) }));
   if (how !== 'sent') throw Object.assign(new Error("it isn't running anymore"), { said: how === 'blocked' ? JSON.stringify({ error: { kind: 'blocked' } }) : '' });
 }
+// Presses keys (an answer to a question it's waiting on, so it may be blocked): each step is bytes to write, or words to paste.
+const PRESS = `local T, k = "com.superlogical.terminal", rex.args.block
+for _, s in ipairs(rex.args.session and { { session_id = rex.args.session } } or rex.call("session.list").sessions) do
+  local id = s.session_id; rex.call("session.attach", { session_id = id })
+  if rex.block.call(T, "program_status", { session_id = id, block_id = k }) then
+    for _, d in ipairs(rex.args.steps) do
+      local _, e
+      if d.paste then _, e = rex.call("block.event", { session_id = id, block_id = k, event = { type = "paste", payload = { text = d.paste } } })
+      else _, e = rex.block.call(T, "write", { session_id = id, block_id = k, args = { data = d.data } }) end
+      if e then error(e, 0) end
+      rex.sleep(d.wait or 0.08)
+    end
+    return "sent"
+  end
+end
+return "gone"`;
+export const BYTES = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', tab: '\t', space: ' ' };
+const press = async (address, steps) => {
+  const how = JSON.parse(await rex(machineOf(address), ['do', '--args', '-', '-e', PRESS], { input: JSON.stringify({ block: idOf(address), session: sessions.get(idOf(address)), steps }) }));
+  if (how !== 'sent') throw new Error("it isn't running anymore");
+};
+// Keys by name: enter, esc, up, down, tab, space, or one letter or digit.
+export const keys = (address, names) => press(address, names.map((n) => { const data = BYTES[n] ?? (/^[\w]$/.test(n) ? n : null); if (data === null) throw new Error(`no key ${n}`); return { data }; }));
+// Types words where it's waiting for them, then presses enter.
+export const typeIn = (address, text) => press(address, [{ paste: text.replace(/[\x00-\x1f\x7f]/g, ' ') , wait: 0.15 }, { data: '\r' }]);
 export async function screen(address) { const t = await one(address, 'screen=1'); return { cols: t.cols, text: t.screen.trimEnd(), status: t.status?.state }; }
 // Runs a Lua script about one terminal, in Rex on the computer it's on, and lets it run: the process, whose output is what it
 // prints as it goes. Its rex.args: `args`, with the terminal's block and session. stopAll stops it too.

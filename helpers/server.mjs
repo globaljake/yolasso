@@ -10,7 +10,8 @@
 //   chat, live), /talk?t= (the conversation you've had with it), /screen?t= (its terminal), /screen/stream?t= (its terminal, live:
 //   server-sent events, stream.mjs), /tts?text=&t= (a wav, in that agent's voice, or
 //   in ?v=), /picked (who you're talking to; POST changes it), POST /voice?v=&t= (that agent's own voice, none to go back to the
-//   default; without t, everyone's), POST /send (server-sent events), /computers (your other computers, by name and address) and,
+//   default; without t, everyone's), POST /send (server-sent events), /prompt?t= (what an agent that needs you is asking), POST /answer
+//   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
 // Files you send (files.mjs): POST /upload?name=&type= with the file as the body (100 MB at most), then their ids in POST /send's
 // `files`. GET /file?id= gives one back (&thumb=1: its picture), in parts too (Range), for a video. Each file the server hands
@@ -29,6 +30,7 @@ import * as stream from './stream.mjs';
 import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
 import * as files from './files.mjs';
+import { promptIn, answerIn } from './prompts.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
@@ -127,6 +129,15 @@ const routes = {
   'GET /watch': chat(async (q) => withLinks(await watch(q('t'), +q('at') || 0, q('id'), q('sub')))),
   'GET /talk': chat(async (q) => ({ ...withLinks(await talk(q('t'), q('id'), +q('at') || 0)), last: last() })),
   'GET /screen': chat((q) => screen(q('t'))),
+  // An agent that needs you: what it's asking (prompts.mjs), and your answer, as key presses. The answer goes only if it's
+  // still asking the same thing (`id`); then the screen is read again to see that it's gone.
+  'GET /prompt': chat((q) => promptIn(q('t'))),
+  'POST /answer': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
+    if (!isTerminal(m?.terminal) || typeof m.id !== 'string' || !/^[0-9a-f]{12}$/.test(m.id) || !Array.isArray(m.answers) || !m.answers.length || m.answers.length > 10) return send(res, 400, 'text/plain', 'terminal, id and answers needed');
+    const r = await answerIn(m.terminal, m.id, m.answers).catch(() => ({ code: 502, ok: false, why: "Couldn't reach it. Look at its terminal.", prompt: null }));
+    send(res, r.code, 'application/json', JSON.stringify({ ok: r.ok, ...(r.why && { why: r.why }), prompt: r.prompt }));
+  },
   'GET /screen/stream': (q, res, req) => (isTerminal(q('t')) ? stream.watch(q('t'), req, res) : send(res, 400, 'text/plain', 'which terminal?')),
   // Words, files, or both.
   'POST /send': async (q, res, req) => {

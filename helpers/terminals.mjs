@@ -3,6 +3,8 @@
 //   getTerminal(address)  one of them
 //   send(address, text)   types it and presses enter
 //   screen(address)       {cols, text, status}
+//   keys(address, names)  presses keys by name (enter, esc, up, down, 1…), also while it waits for an answer
+//   typeIn(address, text) types words where it's waiting for them, then presses enter
 //   sh(address, script, ...args)  runs a script on the machine that terminal is on
 //   put(address, file, bytes)     writes a file there, and its folder
 import * as herdr from './herdr.mjs';
@@ -18,6 +20,8 @@ const at = (address) => (inRex(address) ? rex : herdr);
 export const getTerminal = (a) => at(a).get(a);
 export const send = (a, text) => at(a).send(a, text);
 export const screen = (a) => at(a).screen(a);
+export const keys = (a, names) => at(a).keys(a, names);
+export const typeIn = (a, text) => at(a).typeIn(a, text);
 export const sh = (a, script, ...args) => (inRex(a) ? rex.sh(a, script, ...args) : herdr.sh(machineOf(a), script, ...args));
 export const spaces = herdr.spaces;
 // Over ssh in one go. Otherwise in pieces small enough to be a script's argument anywhere, up to 25 MB.

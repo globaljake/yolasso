@@ -1,0 +1,17 @@
+zone?", options "Phone", "Event", "UTC". 2) header "Platforms", question "Which platforms should get
+  it?", options "iPhone", "Mac", "Web", multiSelect true. Then repeat my answers.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Time zone ✔   Platforms ✔   Submit
+
+  Which platforms should get it?
+  ❯ 1. [✔] iPhone
+           Send to iPhone
+    2. [ ] Mac
+           Send to Mac
+    3. [✔] Web
+           Send to the web app
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

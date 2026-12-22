@@ -1,0 +1,24 @@
+
+────────────────────────────────────────────────────────────
+ Bash command
+ Create build/out and copy package.json into it
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ mkdir -p build/out && cp package.json
+ │  build/out/package-copy-for-the-calendar-release.json &&
+ │  echo copied
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for mkdir -p build/out and
+      cp package.json
+      build/out/package-copy-for-the-calendar-release.json
+      commands in /Users/me/repo/calendar-and-a-long-na
+      me-that-wraps
+   3. Yes, and switch to auto mode · auto mode handles
+      these prompts for you
+   4. No
+
+ tab to amend · esc to cancel
+

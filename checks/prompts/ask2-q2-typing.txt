@@ -1,0 +1,14 @@
+  Ask  Time zone ✔   Reminders   Submit
+
+  When should reminders go out by default?
+    1. 10 minutes before
+       Reminder 10 minutes before the event starts
+    2. 1 hour before
+       Reminder 1 hour before the event starts
+    3. No reminder
+       No default reminder is set
+  ❯ 4. Two hours before
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Nvim · esc to cancel
+
+

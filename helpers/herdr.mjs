@@ -13,11 +13,16 @@ export async function list() {
 // The workspaces in its window, in order. None without a window, like on a server.
 export const spaces = () => run('herdr-app', ['ls'], { timeout: 3000, maxBuffer: 1e7 }).then((r) => JSON.parse(r.stdout).spaces, () => []);
 // Types the text and presses enter. Fails with what Herdr said.
-export const send = (t, text) => new Promise((resolve, reject) => {
-  const p = spawn('hc', ['send', t, text], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
+export const send = (t, text, force) => new Promise((resolve, reject) => {
+  const p = spawn('hc', ['send', ...(force ? ['--force'] : []), t, text], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
   p.stderr.on('data', (d) => (err += d)); p.on('error', reject);
   p.on('exit', (code) => (code === 0 ? resolve() : reject(Object.assign(new Error(`exit ${code}`), { said: err }))));
 });
+// Presses keys by name: enter, esc, up, down, tab, space, or one letter or digit.
+const KEYS = new Set(['enter', 'esc', 'up', 'down', 'left', 'right', 'tab', 'space']);
+export const keys = async (t, names) => { for (const n of names) if (!KEYS.has(n) && !/^\w$/.test(n)) throw new Error(`no key ${n}`); await run('hc', ['keys', t, ...names], { timeout: 8000 }); };
+// Types words where it's waiting for them, then presses enter.
+export const typeIn = (t, text) => send(t, text.replace(/[\x00-\x1f\x7f]/g, ' '), true);      // into its question: it's blocked, and that's the point
 export async function screen(t) {
   const [got, read] = await Promise.all([get(t), run('hc', ['read', t, '--json'])]);
   return { cols: got.cols, text: JSON.parse(read.stdout).text.trimEnd(), status: got.status?.state };

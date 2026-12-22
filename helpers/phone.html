@@ -20,12 +20,17 @@
   #who small { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font-size: 13px; white-space: nowrap; } #who small span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); } .dot.done, .dot.idle { background: var(--ok); } .dot.working { background: var(--blue); } .dot.blocked { background: var(--yel); } .dot.error { background: #ff8b94; }
 
-  /* Talk bubbles made of rope, yours on the right, theirs on the left. A new one is thrown: the rope runs round and settles. */
+  /* Talk bubbles, yours on the right, theirs on the left. A new one is thrown (`.roped`): the rope runs round and settles,
+     and the moment it's drawn, or once it's no longer active if that's later, it fades into a filled bubble. What's already there is filled. */
   #feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 10px calc(20px + env(safe-area-inset-right)) 26px calc(20px + env(safe-area-inset-left)); -webkit-overflow-scrolling: touch; -webkit-mask: linear-gradient(transparent, #000 26px); mask: linear-gradient(transparent, #000 26px); }
   #feed::-webkit-scrollbar, #panel::-webkit-scrollbar { width: 0; } #feed > :first-child { margin-top: auto !important; }
-  #feed :is(.you, .reply) { position: relative; flex: none; max-width: 82%; margin-top: 22px; padding: 10px 17px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
-  #feed .you { align-self: flex-end; --rope: var(--yel); } #feed .reply { align-self: flex-start; --rope: var(--gray); } #feed .old { opacity: .6; }
-  .rope { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--rope); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+  #feed :is(.you, .reply) { position: relative; flex: none; max-width: 82%; margin-top: 22px; padding: 10px 17px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; isolation: isolate; transition: opacity .3s; }
+  #feed .you { align-self: flex-end; --rope: var(--yel); --fill: #312b1b; } #feed .reply { align-self: flex-start; --rope: var(--gray); --fill: var(--card); } #feed .old { opacity: .6; } #feed.instant > * { transition: none !important; }
+  /* the filled bubble: the rope's own shape with its tail filled (`fillPath`), behind the words */
+  .back { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: var(--fill); stroke: var(--fill); stroke-width: 3.5; stroke-linejoin: round; opacity: 1; transition: opacity .3s ease; }
+  :is(.roped, .mine, .wait) > .back { opacity: 0; } .you .back { transform: scaleX(-1); }
+  .rope { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--rope); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .3s ease; }
+  :is(.roped, .mine, .wait) > .rope { opacity: 1; }
   .you .rope { transform: scaleX(-1); }
   .thrown .rope { animation: settle .75s ease-out; } .thrown .rope path { stroke-dasharray: 1; animation: throw .5s ease-out both; }
   @keyframes throw { from { stroke-dashoffset: 1; } }
@@ -43,7 +48,8 @@
   .again, .copy { -webkit-user-select: none; user-select: none; }
   .tail { white-space: nowrap; }
   .copy { position: relative; width: 16px; height: 16px; margin-left: 14px; vertical-align: -2px; color: var(--dim); opacity: .85; } .copy::after { content: ''; position: absolute; inset: -14px -14px -14px -12px; }
-  .copy svg { display: block; width: 16px; height: 16px; } .copy.ok { color: var(--ok); opacity: 1; }
+  .copy svg { display: block; width: 16px; height: 16px; } .copy.ok { color: var(--yel); opacity: 1; }
+  .copy { transition: transform .12s ease, opacity .12s ease; } .copy:active { transform: scale(.8); opacity: 1; }      /* pressed: it gives under your finger; copied: a yellow check, for a moment */
   #feed a, #stream a { color: #9db9ff; text-decoration: underline; text-underline-offset: 2px; padding: 9px 2px; margin: 0 -2px; overflow-wrap: anywhere; }
   a.long { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; vertical-align: bottom; word-break: break-all; }      /* two lines of it; all of it when you open or copy it */
   #feed a.long, #stream a.long { padding: 0; margin: 0; }
@@ -63,13 +69,13 @@
   #hint:disabled { color: inherit; } #hint b { color: var(--yel); font-weight: 500; } #hint.bad { color: #ff8b94; }
   footer { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 6px calc(16px + env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); } .keys footer { padding-bottom: 8px; }
   form { display: contents; }
-  #box { flex: 1; min-width: 0; border-radius: 30px; border: 1px solid var(--line); background: var(--card); } #box:focus-within { border-color: rgba(255,255,255,.26); }
-  #t { display: block; width: 100%; height: 58px; max-height: 148px; margin: 0; resize: none; border: 0; border-radius: 30px; background: none; color: #fff; font: 17px/24px -apple-system, system-ui; padding: 16px 20px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  #box { flex: 1; min-width: 0; border-radius: 22px; border: 1px solid var(--line); background: var(--card); } #box:focus-within { border-color: rgba(255,255,255,.26); }
+  #t { display: block; width: 100%; height: 42px; max-height: 148px; margin: 0; resize: none; border: 0; border-radius: 22px; background: none; color: #fff; font: 16px/22px -apple-system, system-ui; padding: 10px 16px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
   #t::placeholder { color: var(--dim); }      /* 6.5:1 on the box */
-  #drop { display: none; flex: 1; height: 60px; border-radius: 30px; border: 1px solid var(--line); color: var(--dim); } .taken #box, .taken #add { display: none; } .taken #drop { display: block; }
+  #drop { display: none; flex: 1; height: 44px; border-radius: 22px; border: 1px solid var(--line); color: var(--dim); } .taken #box, .taken #add { display: none; } .taken #drop { display: block; }
   /* Files: + opens the phone's own picker. What you picked waits at the top of the box, in squares, with a bar while it goes up. */
-  #add { flex: none; width: 44px; height: 44px; margin-bottom: 8px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); color: #eef0f5; display: grid; place-items: center; } #add svg { width: 22px; height: 22px; }
-  #tray { display: flex; gap: 8px; padding: 10px 10px 0; overflow-x: auto; scrollbar-width: none; } #tray[hidden] { display: none; } #tray::-webkit-scrollbar { display: none; } #tray:not([hidden]) + #type #t { padding: 12px 18px 15px; }
+  #add { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); color: #eef0f5; display: grid; place-items: center; } #add svg { width: 22px; height: 22px; }
+  #tray { display: flex; gap: 8px; padding: 10px 10px 0; overflow-x: auto; scrollbar-width: none; } #tray[hidden] { display: none; } #tray::-webkit-scrollbar { display: none; } #tray:not([hidden]) + #type #t { padding: 8px 16px 10px; }
   .sq { position: relative; flex: none; width: 84px; height: 84px; border-radius: 16px; overflow: hidden; background: #232838; } .sq > img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .sq .x { position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; border-radius: 50%; background: rgba(15,17,22,.8); color: #fff; display: grid; place-items: center; } .sq .x::after { content: ''; position: absolute; inset: -8px; } .sq .x svg, #vx svg { width: 12px; height: 12px; }
   .sq .bar { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; border-radius: 2px; background: rgba(15,17,22,.7); overflow: hidden; visibility: hidden; } .sq.up .bar { visibility: visible; } .sq .bar i { display: block; height: 100%; background: var(--yel); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .2s; }
@@ -77,6 +83,11 @@
   .sq .redo b { width: 24px; height: 24px; border-radius: 50%; background: #ff5a64; display: grid; place-items: center; font-size: 15px; } .sq.bad { box-shadow: inset 0 0 0 2px #ff5a64; } .sq.bad .doc small { visibility: hidden; }
   .sq .doc { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; padding: 0 6px; } .sq .doc small { max-width: 100%; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sq .doc .badge { width: 30px; height: 36px; font-size: 9.5px; }
   .badge { flex: none; width: 40px; height: 48px; border-radius: 6px; background: #4a5060; color: #fff; font: 700 11px system-ui; display: grid; place-items: center; } .badge.pdf { background: #e8453c; } .badge.sheet { background: #2f9e5b; } .badge.word { background: #3d6fe0; }
+  /* Files dragged over the page: where they go, over everything. Its insides let the drag through, so only leaving the
+     whole page is a dragleave. */
+  #dropzone { position: fixed; inset: 0; z-index: 5; display: none; place-items: center; padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); background: rgba(15,17,22,.78); } #dropzone.on { display: grid; }
+  #dropzone > div { pointer-events: none; width: 100%; height: 100%; border: 2.5px dashed var(--yel); border-radius: 30px; background: rgba(255,201,60,.07); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #eef0f5; font: 600 19px/1.3 ui-rounded, system-ui; text-align: center; }
+  #dropzone .plus { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--yel); color: var(--ink); } #dropzone svg { width: 30px; height: 30px; }
   .play { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(15,17,22,.7); display: grid; place-items: center; pointer-events: none; } .play svg { width: 20px; height: 20px; } .sq .play { width: 34px; height: 34px; margin: -17px 0 0 -17px; } .sq .play svg { width: 14px; height: 14px; }
   /* What you sent with your words, as in a text: photos and videos bare, other files as cards, then your words close under them. */
   #feed .sent { flex: none; align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; margin-top: 22px; transition: opacity .3s; } #feed .sent.old { opacity: .6; } #feed .sent > .you { margin-top: 6px; max-width: 100%; }
@@ -93,10 +104,11 @@
   #vbody { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: pan-y; } #vbody img, #vbody video { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
   #vdots { flex: none; display: flex; justify-content: center; gap: 6px; padding: 14px 0 18px; } #vdots button { position: relative; width: 8px; height: 8px; border-radius: 50%; background: #4a5060; } #vdots button::after { content: ''; position: absolute; inset: -12px -6px; } #vdots button[aria-current] { background: #fff; }
   #vcap { flex: none; margin: 0; padding: 0 24px calc(28px + env(safe-area-inset-bottom)); text-align: center; font-size: 15px; color: #c9ced9; overflow-wrap: anywhere; } #vcap:empty { display: none; }
-  #orb { flex: none; width: 60px; height: 60px; touch-action: none; }      /* its look: sync.js */
-  #orb svg { width: 34px; height: 34px; } #orb .ar, .arrow #orb .la { display: none; } .arrow #orb .ar { display: block; }
+  #orb { flex: none; width: 44px; height: 44px; touch-action: none; }      /* its look: sync.js */
+  #orb svg { width: 25px; height: 25px; } #orb .ar { width: 19px; height: 19px; } #orb .ar, .arrow #orb .la { display: none; } .arrow #orb .ar { display: block; }
   .live #orb { transform: scale(1.12); }
   .offline #orb.lasso { --c: #343a49; color: #98a1b3; }      /* no connection: grey */
+  #orb[data-voiced] .b { animation: none !important; }      /* reading out loud: its bars follow the voice (mouth(), below) */
 
   #sheet { position: fixed; inset: 0; z-index: 2; background: rgba(0,0,0,.55); opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; display: flex; align-items: flex-end; } #sheet.on { opacity: 1; visibility: visible; }
   #panel { width: 100%; max-height: 82%; overflow-y: auto; background: #14171e; border-radius: 28px 28px 0 0; padding: 24px calc(18px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); outline: 0; transform: translateY(40px); transition: transform .28s cubic-bezier(.2,.9,.3,1); } #sheet.on #panel { transform: none; }
@@ -107,6 +119,39 @@
   .sw { flex: none; width: 48px; height: 29px; border-radius: 15px; background: #343a49; position: relative; transition: background .2s; } .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 23px; height: 23px; border-radius: 50%; background: #fff; transition: transform .2s; } [aria-checked=true] .sw { background: var(--yel); } [aria-checked=true] .sw::after { transform: translateX(19px); background: var(--ink); }
   .side { min-width: 64px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); color: #eef0f5; font-size: 15px; }
   .pick { position: sticky; bottom: -1px; display: flex; gap: 10px; padding-top: 14px; background: #14171e; } .pick .side { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* An agent that needs you: a card under the conversation (another agent: a pill under the header), and its answers in the sheet. */
+  #needs { flex: none; padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)); } #needs:empty { display: none; }
+  .askcard { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 12px 12px 12px 16px; border-radius: 18px; background: var(--card); border: 1px solid rgba(255,201,60,.38); } .askcard > div { flex: 1; min-width: 0; }
+  .cap { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--yel); font-weight: 600; margin-bottom: 2px; } .askcard .q { font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
+  .askcard code, #pill code { white-space: nowrap; font: 14.5px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; }
+  .ans { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--yel); color: var(--ink); font-weight: 600; font-size: 15px; }
+  .doneB { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 7px; margin: 10px auto 4px; color: var(--dim); font-size: 13px; padding: 6px 12px; border-radius: 14px; background: rgba(255,255,255,.035); } .doneB span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .doneB svg, .step svg { flex: none; width: 14px; height: 14px; stroke: var(--ok); fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  #pill { flex: none; margin: 0 calc(16px + env(safe-area-inset-right)) 4px calc(16px + env(safe-area-inset-left)); display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 14px; border-radius: 22px; background: #1d1b17; border: 1px solid rgba(255,201,60,.4); font-size: 14.5px; } #pill[hidden] { display: none; }
+  #pill > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); } #pill > span b { color: #eef0f5; font-weight: 600; }
+  #pill .ans { min-height: 34px; padding: 0 14px; border-radius: 17px; font-size: 14px; }
+  #panel.asking { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; max-height: 86%; }
+  .ask-top { display: flex; align-items: center; gap: 8px; margin: 0 4px 6px; color: var(--dim); font-size: 13px; } .ask-top > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ask-top b { color: #eef0f5; font-weight: 600; } .ask-top .side { margin-left: auto; }
+  .ask-h { font: 650 22px/1.2 ui-rounded, system-ui; margin: 6px 4px 12px; overflow-wrap: anywhere; }
+  .kind { display: inline-block; margin: 6px 4px 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+  .cmd { margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; background: #0c0e13; border: 1px solid var(--line); font: 14px/1.45 ui-monospace, Menlo, monospace; color: #eef0f5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; -webkit-user-select: text; user-select: text; }
+  .cmd small { display: block; font: 13px -apple-system, system-ui; color: var(--dim); margin-top: 4px; }
+  .note { margin: -4px 4px 14px; color: var(--dim); font-size: 14px; line-height: 1.4; } .note.bad { color: #ff8b94; }
+  .ask-scroll { overflow-y: auto; min-height: 0; flex: 1; padding-bottom: 6px; } .ask-scroll::-webkit-scrollbar { width: 0; }
+  .ask-scroll .rows .row { min-height: 62px; padding: 12px 16px; gap: 14px; }
+  .n { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #262a35; color: #eef0f5; font: 600 14px ui-rounded, system-ui; }
+  .row.sel { background: rgba(255,201,60,.09); } .row.sel .n { background: var(--yel); color: var(--ink); }
+  .row .chk { flex: none; width: 20px; height: 20px; stroke: var(--yel); fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .row.other b { font-weight: 500; } .row.other .n { background: transparent; border: 1px dashed #4a5060; color: var(--dim); } .row.no b { font-weight: 500; }
+  .steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 4px 10px; }
+  .step { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13.5px; color: var(--dim); background: #1c2029; border: 1px solid var(--line); } .step.on { color: #eef0f5; border-color: rgba(255,201,60,.6); } .step.ok { color: #eef0f5; }
+  .stepnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 4px 0; color: var(--dim); font-size: 13px; } .stepnav b { color: #eef0f5; font-weight: 500; }
+  .sendmany { display: block; width: 100%; margin-top: 12px; min-height: 48px; border-radius: 24px; background: var(--yel); color: var(--ink); font-weight: 600; } .sendmany:disabled { opacity: .4; }
+  .sayhint { flex: none; text-align: center; font-size: 13px; color: var(--dim); padding-top: 8px; } .sayhint b { color: var(--yel); font-weight: 500; }
+  .sheetbar { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 8px 0 calc(16px + env(safe-area-inset-bottom)); background: #14171e; }
+  .sheetbar input { flex: 1; min-width: 0; height: 44px; border-radius: 22px; border: 1px solid var(--line); background: var(--card); color: #eef0f5; font: 16px -apple-system, system-ui; padding: 0 16px; outline: 0; -webkit-user-select: text; user-select: text; } .sheetbar input:focus { border-color: rgba(255,255,255,.26); }
+  .sheetbar .go { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--yel); color: var(--ink); display: grid; place-items: center; } .sheetbar .go svg { width: 19px; height: 19px; }
 
   #peek { position: fixed; inset: 0; z-index: 3; background: var(--bg); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transform: translateY(24px); transition: opacity .2s, visibility .2s, transform .25s cubic-bezier(.2,.9,.3,1); } #peek.on { opacity: 1; visibility: visible; transform: none; }
   .from { margin: 0 4px 14px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; } h1 + .from { margin-top: -10px; } button.from { display: block; min-height: 44px; padding: 0; text-align: left; } .rows + .from { margin: 16px 0 0; text-align: center; }
@@ -126,7 +171,9 @@
   <button id="who" aria-label="Switch agent">…</button>
   <button class="ib" id="back" role="switch" aria-checked="true" aria-label="Talk back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
 </header>
+<div id="pill" role="status" hidden></div>
 <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
+<div id="needs" role="status"></div>
 <div id="line" role="status"><button id="hint" disabled></button></div>
 <footer>
   <button id="add" aria-label="Add photos or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input id="file" type="file" multiple accept="*/*" hidden>
@@ -134,6 +181,7 @@
   <button id="drop">Never mind</button>
   <button id="orb" aria-label="Talk"><svg class="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
 </footer>
+<div id="dropzone"><div><span class="plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>Drop to add to your message</span></div></div>
 <div id="sheet"><div id="panel" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="viewer" role="dialog" aria-modal="true" aria-labelledby="vwho"><div id="vhead"><button class="ib" id="vx" aria-label="Close"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button><div id="vwho"></div><button class="ib" id="vshare" aria-label="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button></div><div id="vbody"></div><div id="vdots"></div><p id="vcap"></p></div>
 <div id="peek" role="dialog" aria-modal="true" aria-labelledby="peekwho"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="stream"></div><button id="latest" class="side">Jump to latest</button></div>
@@ -189,7 +237,7 @@ __SYNC__
     body.dataset.s = mode ? 'listen' : waiting ? 'talk' : busy ? 'work' : 'idle'; if (was !== body.dataset.s) awake(body.dataset.s !== 'idle');
     body.classList.toggle('live', talking); body.classList.toggle('taken', !!mode); body.classList.toggle('offline', reach === false); body.classList.toggle('arrow', mode === 'edit' || (!mode && typed));
     // Red as long as you talk, whatever else is going on. The arrow, for words you typed or fix, is always on yellow.
-    lasso($('orb'), talking ? 'listen' : mode === 'edit' || (!mode && typed) ? 'idle' : mode || (busy && !busy.out) ? 'sent' : waiting ? 'talk' : busy ? 'work' : 'idle'); $('orb').setAttribute('aria-label', mode || typed ? 'Send' : 'Talk');
+    lasso($('orb'), talking ? 'listen' : mode === 'edit' || (!mode && typed) ? 'idle' : mode || (busy && !busy.out) ? 'sent' : waiting ? 'talk' : busy ? 'work' : 'idle'); $('orb').setAttribute('aria-label', mode || typed ? 'Send' : 'Talk'); mouth();
     const [text, act] = mode ? [{ hold: deaf || 'Let go to send', listen: deaf || 'Tap again to send, or tap your words to fix them', end: 'Sending…', edit: noted || 'Fix your words, then send' }[mode]] : noted ? [noted] : trouble ? [trouble]
       : waiting ? ['Reading out loud. Tap to stop', 'stop'] : skipped ? ['A reply couldn’t play. Tap to hear it', 'replay'] : n ? [`${n} helper${n > 1 ? 's' : ''} still working ›`, 'helpers'] : tray.length && !$('t').value.trim() ? ['Tap to send, or hold to talk'] : [$('feed').children.length < 5 && !typed ? 'Tap to talk, or hold' : ''];
     if ($('hint').textContent !== text) $('hint').textContent = text; $('hint').dataset.act = act ?? ''; $('hint').disabled = !act; $('hint').hidden = !text;
@@ -200,21 +248,97 @@ __SYNC__
   $('hint').onclick = () => { const a = $('hint').dataset.act; if (a === 'stop') { hush(); paint(); } else if (a === 'replay') replay(); else if (a === 'helpers') openSheet('settings'); };
 
   const bottom = (how = 'instant') => $('feed').scrollTo({ top: 1e9, behavior: how });
+  // A new one keeps its rope (`roped`) a while, and as long as it's active (`lit`); then it fades into the filled bubble.
+  // Yours: the moment its rope is drawn (`DRAW`), whatever the agent does. The answer: when it starts being read out, but
+  // never before its rope is drawn (with talk back off: the moment it's drawn). `born`: when it came, kept by one that
+  // takes its place. The rope and the fill cross-fade: the same .3s, the same easing, at the same moment.
+  let lit = new Set();
+  const light = (...ds) => { lit = new Set(ds.filter(Boolean)); };
+  // The filled bubble: the same rope path, closed by a gentle curve from the tail's tip back to the bubble's bottom edge,
+  // 19.5 px in from where the rope's tail leaves it, so the inside of the tail's curl fills too (web/look.js has the same).
+  // `g`: 0, that curve lies on the tail; 1, the full tail. It goes from 0 to 1 as the rope fades into the fill.
+  const fillPath = (w, h, g) => {
+    const P = (x, y) => `${+x.toFixed(2)} ${+y.toFixed(2)}`, mix = (a, b, x) => a + (b - a) * x;
+    const bez = (a, b, c, e, u) => { const l = (p, q) => [mix(p[0], q[0], u), mix(p[1], q[1], u)], ab = l(a, b), bc = l(b, c), ce = l(c, e), abc = l(ab, bc), bce = l(bc, ce); return { pt: l(abc, bce), right: [bce, ce, e] }; };
+    const r = Math.min(23, h / 2), k = r * .45, t = Math.min(r + 6, w / 2 - 4), long = (n) => (n > 2 * r + 12 ? 1.5 : 0);
+    const o = Math.min(t + 12, w - r), tip = [t - 13, h + 12];
+    const C = [[t - 1, h - 1], [t - 12, h - 2], [0, h - k], [0, h - r]], want = o - 13 * 1.5;
+    let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; (bez(...C, m).pt[0] > want ? (lo = m) : (hi = m)); }
+    const { pt: E, right } = want >= t - 1 ? { pt: [want, mix(h - 1, h, (want - t + 1) / 13)], right: null } : bez(...C, lo);
+    const body = right ? `M${P(...E)}C${P(...right[0])} ${P(...right[1])} ${P(...right[2])}` : `M${P(...E)}L${t - 1} ${h - 1}C${t - 12} ${h - 2} 0 ${h - k} 0 ${h - r}`;
+    const dx = E[0] - tip[0], dy = E[1] - tip[1], at = (a, q) => [tip[0] + a * dx - q * dy, tip[1] + a * dy + q * dx], f1 = at(.3, .16), f2 = at(.7, .16);
+    const c1 = [mix(t + 4, f1[0], g), mix(h + 12, f1[1], g)], c2 = [mix(t + 2, f2[0], g), mix(h, f2[1], g)], e = [mix(o, E[0], g), mix(h, E[1], g)];
+    return `${body}Q${-long(h)} ${h / 2} 0 ${r}C0 ${k} ${k} 0 ${r} 0Q${w / 2} ${-long(w)} ${w - r} 0C${w - k} 0 ${w} ${k} ${w} ${r}Q${w + long(h)} ${h / 2} ${w} ${h - r}`
+      + `C${w} ${h - k} ${w - k} ${h} ${w - r} ${h}L${o} ${h}C${t + 2} ${h} ${t + 4} ${h + 12} ${P(...tip)}C${P(...c1)} ${P(...c2)} ${P(...e)}L${P(...E)}Z`;
+  };
+  // sync.js's rope, and the fill behind it: last of all, after the rope (the words stay first, and the speaker still
+  // finds their end just before the rope)
+  const ropes = (d) => { rope(d); filled(d); };
+  const filled = (d) => {
+    const w = d.offsetWidth, h = d.offsetHeight; let b = d.querySelector(':scope > .back');
+    if (!b) { d.insertAdjacentHTML('beforeend', '<svg class="back" aria-hidden="true"><path/></svg>'); b = d.lastChild; } else if (b !== d.lastChild) d.append(b);
+    b.setAttribute('viewBox', `0 0 ${w} ${h}`); b.firstChild.setAttribute('d', fillPath(w, h, d.g ?? 1));
+  };
+  const ease = (x) => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const roped = (d, born = Date.now(), thrown = true) => { d.born = born; d.g = 0; d.classList.add('roped'); if (thrown) d.classList.add('thrown'); settle(d); return d; };
+  const DRAW = 500, GROW = 450;      // ms: the rope's draw-in (`throw` in the CSS above); an answer growing out of the dots
+  // The answer grows out of the "working" dots it takes the place of: their rope grows from their size (w0 × h0) to the
+  // answer's, still a rope, from the same corner, with the words coming in as it grows (the bubble shows only what's inside
+  // the rope so far). Then it's like a rope just drawn: it fades into the fill, or (to be read out) once it's being read.
+  const ropeD = (w, h) => {      // sync.js's `rope` path, for a bubble w × h
+    const r = Math.min(23, h / 2), k = r * .45, t = Math.min(r + 6, w / 2 - 4), long = (n) => (n > 2 * r + 12 ? 1.5 : 0);
+    return `M${t - 1} ${h - 1}C${t - 12} ${h - 2} 0 ${h - k} 0 ${h - r}Q${-long(h)} ${h / 2} 0 ${r}C0 ${k} ${k} 0 ${r} 0Q${w / 2} ${-long(w)} ${w - r} 0C${w - k} 0 ${w} ${k} ${w} ${r}Q${w + long(h)} ${h / 2} ${w} ${h - r}`
+      + `C${w} ${h - k} ${w - k} ${h} ${w - r} ${h}L${Math.min(t + 12, w - r)} ${h}C${t + 2} ${h} ${t + 4} ${h + 12} ${t - 13} ${h + 12}`;
+  };
+  const growOut = (d, w0, h0) => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return roped(d);
+    const t0 = performance.now(); d.growing = true; d.classList.remove('thrown'); roped(d, Date.now() + GROW - DRAW, false);
+    const step = (n) => {
+      const W = d.offsetWidth, H = d.offsetHeight, x = ease(Math.min(1, (n - t0) / GROW)), w = w0 + (W - w0) * x, h = h0 + (H - h0) * x, s = d.querySelector(':scope > .rope');
+      if (s && W) { s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.firstChild.setAttribute('d', ropeD(Math.min(w, W), Math.min(h, H))); }
+      d.style.clipPath = x < 1 ? `inset(-4px ${Math.max(0, W - w - 3).toFixed(1)}px ${Math.max(0, H - h - 16).toFixed(1)}px -4px)` : '';
+      if (x < 1 && d.isConnected) requestAnimationFrame(step); else { d.growing = false; d.style.clipPath = ''; ropes(d); }
+    };
+    step(t0); requestAnimationFrame(step);
+  };
+  const settle = (d) => {
+    clearTimeout(d.settling); if (!d.isConnected && d.born + 300 < Date.now()) return;
+    const drawing = d.born + DRAW - Date.now();
+    if (drawing > 0 || lit.has(d)) d.settling = setTimeout(() => settle(d), drawing > 0 ? drawing : 250);
+    else if (!d.matches('.wait')) {      // the "working" dots keep their rope
+      d.classList.remove('roped', 'thrown');
+      const t0 = performance.now(), step = (n) => {      // the tail fills in: the closing curve swings up from lying on the tail
+        const x = Math.min(1, (n - t0) / 300); d.g = x >= 1 ? 1 : ease(Math.max(0, (x - .15) / .85)); filled(d);
+        if (x < 1 && d.isConnected) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+  };
   // The rope goes round again when the words get more room, or less. Not when it's only being thrown.
-  const round = new ResizeObserver((all) => { for (const { target: d } of all) { const z = `${d.offsetWidth} ${d.offsetHeight}`; if (d.isConnected && d.offsetWidth && d.z !== z) { d.z = z; d.classList.remove('thrown'); rope(d); } } });
+  const round = new ResizeObserver((all) => { for (const { target: d } of all) { const z = `${d.offsetWidth} ${d.offsetHeight}`; if (d.growing) continue; if (d.isConnected && d.offsetWidth && d.z !== z) { d.z = z; d.classList.remove('thrown'); ropes(d); } } });
   const add = (cls, html, still) => {
     const d = document.createElement('div'); d.className = cls; d.innerHTML = html; $('feed').insertBefore(d, live);
     if (/^(you|reply|reply left)$/.test(cls)) { d.setAttribute('role', 'article'); d.setAttribute('aria-label', cls === 'you' ? 'You' : dest?.name ?? 'Agent'); }      // who said it, for VoiceOver
-    if (/^(you|reply)/.test(cls)) { rope(d); d.z = `${d.offsetWidth} ${d.offsetHeight}`; if (!still) d.classList.add('thrown'); round.observe(d); }
-    dim(); bottom(still ? 'instant' : 'smooth'); return d;
+    if (/^(you|reply)/.test(cls)) { if (!still && cls !== 'you mine') roped(d); ropes(d); d.z = `${d.offsetWidth} ${d.offsetHeight}`; round.observe(d); }
+    dim(still); bottom(still ? 'instant' : 'smooth'); return d;
   };
-  const dim = () => { const all = $('feed').querySelectorAll(':scope > .you, :scope > .reply, :scope > .sent'); all.forEach((e, i) => e.classList.toggle('old', i < all.length - 3)); };
+  // `now`: for what was already there (the conversation shown, its history): dimmed at once, not faded
+  const dim = (now) => {
+    const f = $('feed'), all = f.querySelectorAll(':scope > .you, :scope > .reply, :scope > .sent'); if (now) f.classList.add('instant');
+    all.forEach((e, i) => e.classList.toggle('old', i < all.length - 3));
+    if (now) { clearTimeout(dim.t); dim.t = setTimeout(() => f.classList.remove('instant'), 100); }
+  };
   // Three dots while it works on an answer.
   let dots = null;
   const wait = (on) => { if (on && !dots) dots = add('reply wait', '<span class="dots" role="img" aria-label="Working on it"><i></i><i></i><i></i></span>'); else if (!on) { dots?.remove(); dots = null; } };
   // The keyboard takes its part of the screen: the page gets what's left, so the top stays in sight.
   const fit = () => { const v = window.visualViewport; if (!v || v.scale > 1.01) return; const keys = innerHeight - v.height > 120, low = $('feed').scrollHeight - $('feed').scrollTop - $('feed').clientHeight < 60; document.body.classList.toggle('keys', keys); document.body.style.height = keys ? `${v.height}px` : ''; if (keys) scrollTo(0, 0); if (low && !selecting()) bottom(); };
   window.visualViewport?.addEventListener('resize', fit);
+  // The box growing or shrinking, or the keyboard: if you were at the bottom just before, you stay there (the newest message
+  // never goes behind the bar). `feedLow`: at the bottom when last seen still; a scroll the change itself causes doesn't count.
+  let feedLow = true, shifted = 0;
+  $('feed').addEventListener('scroll', () => { if (Date.now() - shifted > 600) { const f = $('feed'); feedLow = f.scrollHeight - f.scrollTop - f.clientHeight < 60; } }, { passive: true });
+  new ResizeObserver(() => { shifted = Date.now(); if (feedLow && !selecting()) bottom(); }).observe($('feed'));
   // While you have words of a message selected, or say or fix yours, the conversation stands still. Then it catches up.
   let later = [];
   const inText = (n) => $('feed').contains(n) || $('stream').contains(n);
@@ -231,7 +355,7 @@ __SYNC__
     const b = document.createElement('button'); b.type = 'button'; b.className = 'copy'; b.setAttribute('aria-label', 'Copy'); b.innerHTML = COPY;
     b.onclick = async () => {
       try { await navigator.clipboard.writeText(plain(text)); } catch { return getSelection().selectAllChildren(d); }      // not allowed here: it's selected, so you can
-      b.classList.add('ok'); b.innerHTML = DONE; b.setAttribute('aria-label', 'Copied'); setTimeout(() => { b.classList.remove('ok'); b.innerHTML = COPY; b.setAttribute('aria-label', 'Copy'); }, 1400);
+      b.classList.add('ok'); b.innerHTML = DONE; b.setAttribute('aria-label', 'Copied'); setTimeout(() => { b.classList.remove('ok'); b.innerHTML = COPY; b.setAttribute('aria-label', 'Copy'); }, 1500);
     };
     beside(d, b); return d;
   };
@@ -244,6 +368,9 @@ __SYNC__
   const ago = (ms, now = Date.now()) => { const m = Math.floor((now - ms) / 60000); return !ms || m < 1 ? '' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
   const isDest = (x) => x.terminal === dest?.terminal;
   const placeOf = (x) => (x.space ? `in ${x.space}` + (x.machine ? ` on ${x.machine}` : '') : `on ${x.machine || computer || 'your computer'}`);
+  // Open agents, by computer: each one's own under its name ("This Mac" for the one serving this page), the most recently
+  // active first, and the computer whose agent was active last first.
+  const byMachine = (list) => by([...list].sort((a, b) => (b.active ?? b.since ?? 0) - (a.active ?? a.since ?? 0)), (x) => x.machine || 'This Mac');
   const by = (list, f) => { const m = new Map(); for (const x of list) m.set(f(x), [...(m.get(f(x)) ?? []), x]); return [...m]; };
   const statusNow = () => (busy ? 'working' : doing || agents.find(isDest)?.status || '');
   // Who, and how it's doing, and where.
@@ -276,28 +403,30 @@ __SYNC__
   const toggle = (what, b, s, on) => `<button class="row" role="switch" aria-checked="${on}" data-set="${what}"><div><b>${b}</b><small class="w">${s}</small></div><i class="sw"></i></button>`;
   const PAGES = {
     herd: () => '<h1>Open agents</h1>' + served(true) + (agents.length ? '' : `<p class="none">${reach === null ? 'Connecting…' : reach ? 'No agents running. Start one in Rex or Herdr on your computer.' : esc(trouble || 'Offline')}</p>`)
-      + by(agents, placeOf).map(([place, all], i, places) => (places.length > 1 || all.length > 6 ? `<h2>${esc(place)}</h2>` : '') + `<div class="rows">${all.map((x) => row(`data-t="${esc(x.terminal)}"${isDest(x) ? ' aria-current="true"' : ''}`, x.name, small(x.last || x.app), [WORD[isDest(x) ? statusNow() : x.status], ago(x.since)].filter(Boolean).join(' · '), isDest(x) ? 'sel' : '', `<i class="dot ${esc(x.status ?? '')}"></i>`)).join('')}</div>`).join(''),
+      + byMachine(agents).map(([place, all]) => `<h2>${esc(place)}</h2>` + `<div class="rows">${all.map((x) => row(`data-t="${esc(x.terminal)}"${isDest(x) ? ' aria-current="true"' : ''}`, x.name, small(x.last || x.app), [WORD[isDest(x) ? statusNow() : x.status], ago(x.since)].filter(Boolean).join(' · '), isDest(x) ? 'sel' : '', `<i class="dot ${esc(x.status ?? '')}"></i>`)).join('')}</div>`).join(''),
     settings: () => `<h1>Settings</h1><div class="rows">${toggle('back', 'Talk back', 'Read replies out loud.', back)}${toggle('fill', 'Say “still working on it”', 'A few words during long waits.', fillOn)}${toggle('sounds', 'Sounds', 'Play a short sound when it starts listening, sends and answers.', cuesOn)}</div>`
       + (dest ? `<h2>${esc(dest.name)}</h2><div class="rows">${row('data-go="voice"', 'Voice', '', `${own() || 'Default'} ›`)}${row('data-go="session"', 'Open the session', small('Everything it’s doing, live.', true), '›')}</div>` : '')
       + (running.length ? `<h2>Working in the background</h2><div class="rows">${running.map((x, i) => row(`data-helper="${i}"`, x.text, small(x.kind === 'agent' ? 'Helper' : 'Command'), x.done ? 'Done ›' : 'Working ›')).join('')}</div>` : '') + fromList(),
+    ask: () => askPage(),
     voice: () => `<h1><button data-go="settings" aria-label="Back to settings">‹</button>Voice</h1><div class="rows">${voices.map((v) => row(`data-try="${esc(v.name)}"`, v.name, small(v.about), v.name === trying ? '' : v.name === own() ? 'This agent' : v.name === general ? 'Default' : '', v.name === (trying || own() || general) ? 'sel' : '')).join('')}</div>`
       + (own() ? `<div class="rows" style="margin-top:14px">${row('data-use="general"', 'Back to the default voice', small(general))}</div>` : '')
       + `<div class="pick">${dest ? `<button class="side" data-use="one">Use for ${esc(dest.name)}</button>` : ''}<button class="side" data-use="all">Use for everyone</button></div>`,
   };
   function drawPanel() {
     if (!sheet) return; const html = PAGES[sheet]();
+    $('panel').classList.toggle('asking', sheet === 'ask');
     if (html !== panelHtml) $('panel').innerHTML = panelHtml = html;   // untouched when nothing changed, so a tap isn't lost
   }
   // While it's open it keeps itself up to date.
   let watching;
   const openSheet = (which) => {
     if (!sheet) from = document.activeElement; if (sheet === 'voice') hush(); sheet = which; behind(true); trying = ''; panelHtml = ''; drawPanel(); paint();
-    $('panel').scrollTop = 0; $('panel').setAttribute('aria-label', { herd: 'Open agents', settings: 'Settings', voice: 'Voice' }[which]); $('sheet').classList.add('on'); $('panel').focus({ preventScroll: true });
+    $('panel').scrollTop = 0; $('panel').setAttribute('aria-label', { herd: 'Open agents', settings: 'Settings', voice: 'Voice', ask: 'Answer' }[which]); $('sheet').classList.add('on'); $('panel').focus({ preventScroll: true });
     clearInterval(watching); loadAgents(); loadComputers(); watching = setInterval(() => { loadAgents(); loadComputers(); }, 5000);
   };
   // While a sheet or the session is open, the page behind it can't be reached, also not by VoiceOver.
-  const behind = (off) => { for (const e of document.querySelectorAll('header, #feed, #line, footer')) e.inert = off; $('sheet').inert = $('peek').classList.contains('on'); };
-  const closeSheet = () => { if (!sheet) return; clearInterval(watching); if (sheet === 'voice') hush(); sheet = ''; $('sheet').classList.remove('on'); behind(false); paint(); if (from !== $('t')) from?.focus?.({ preventScroll: true }); from = null; };
+  const behind = (off) => { for (const e of document.querySelectorAll('header, #pill, #feed, #needs, #line, footer')) e.inert = off; $('sheet').inert = $('peek').classList.contains('on'); };
+  const closeSheet = () => { if (!sheet) return; clearInterval(watching); if (sheet === 'ask') { askAt = null; drawNeeds(); } if (sheet === 'voice') hush(); sheet = ''; $('sheet').classList.remove('on'); behind(false); paint(); if (from !== $('t')) from?.focus?.({ preventScroll: true }); from = null; };
   function setBack(on) {
     back = on; localStorage.setItem('speak', on ? '1' : '0'); $('back').setAttribute('aria-checked', on); if (on) loadFillers(); else hush();
     note(on ? 'Replies are read out loud' : 'Quiet. Replies are just text', 3000);
@@ -310,6 +439,7 @@ __SYNC__
   $('sheet').onclick = (e) => {
     if (e.target === $('sheet')) return closeSheet();
     const b = e.target.closest('button'), d = b?.dataset; if (!d) return;
+    if (sheet === 'ask') return askTap(d);
     if (d.set) {
       const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); if (on && (d.set !== 'sounds' || mixes())) unlock(); if (d.set === 'back') setBack(on); else if (d.set === 'sounds') setCues(on); else setFill(on);
       panelHtml = PAGES[sheet]();      // it's already drawn, and slides
@@ -391,7 +521,7 @@ __SYNC__
       const away = dest?.machine && !agents.some((a) => a.machine === dest.machine);
       setDest(agents.find(isDest) ?? (away ? dest : best(agents))); nowVoice = own() || general;
     } catch (e) { if (e === 403) { localStorage.removeItem('key'); return locked(true); } reach = false; agents = []; trouble = OFF; }
-    drawWho(); drawPanel(); paint();
+    drawWho(); drawPanel(); paint(); needsCheck();
   }
   // No key for this computer yet, or it was reset: only your Mac's page (or the code on the computer) can give one. And a way back.
   function locked(reset = false) {
@@ -408,7 +538,7 @@ __SYNC__
       if (dest?.terminal === t) {
         if (w) { seen = { id: w.id, at: w.at }; doing = w.status ?? ''; running = w.running ?? []; } else { doing = ''; running = []; }
         if (!busy && !mode && feedOf === t) wait(doing === 'working');      // it's working on something, also after the page was opened again
-        drawWho(); paint(); if (sheet === 'settings') drawPanel();
+        drawWho(); paint(); if (sheet === 'settings') drawPanel(); needsCheck();
       }
     } catch { offline(); }
     asking = false;
@@ -417,6 +547,115 @@ __SYNC__
   const offline = () => { if (reach === false) return; reach = false; trouble = OFF; drawWho(); paint(); };
   const ping = async () => { if (document.hidden || !KEY) return; try { if (!(await fetch('/ping', { cache: 'no-store', signal: AbortSignal.timeout(4000) })).ok) throw 0; if (trouble && reach === false) loadAgents(); } catch { offline(); } };
   setInterval(() => { if (!dest?.machine || ++turns % 3 === 0) lookIn(); else ping(); }, 4000);
+
+  // ---- An agent that needs you ------------------------------------------------------------------------------------
+  // When it's stopped to ask (its status is blocked), what it asks comes from /prompt: a card under the conversation for the one
+  // you're talking to, a pill under the header for another. Answer opens the sheet: tap an answer, or type your own, and it goes
+  // as key presses (POST /answer), only if it's still asking the same thing. If it can't be read, its terminal is a tap away.
+  // prompts: terminal -> what it asks; askAt: the sheet's question {t, step, answers, ticks, why, sending}; answered: the card folded.
+  let prompts = {}, promptAt = {}, askAt = null, answered = null;
+  const CHECK = '<svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5"/></svg>', CHK = '<svg class="chk" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+  const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+  const asks = (p) => p && typeof p.kind === 'string' && p.kind !== 'none';
+  const waitsOn = (t) => (dest?.terminal === t ? statusNow() : agents.find((a) => a.terminal === t)?.status) === 'blocked' && !(answered?.t === t && prompts[t]?.kind === 'none');
+  // Its one line, with the command as code.
+  const summaryHtml = (p) => { const s = esc(p.summary || 'It’s waiting for you'), c = p.command && esc(p.command); return c && s.includes(c) ? s.replace(c, `<code>${c}</code>`) : s; };
+  const labelOf = (q, a) => (!a ? '' : a.text ?? (a.picks ? a.picks.map((n) => q.options[n - 1]?.label).join(', ') : q.options[a.pick - 1]?.label ?? ''));
+  const whatOf = (p) => (p.kind === 'permission' && p.command ? p.command.split(/\s+/).slice(0, 2).join(' ') : p.kind === 'trust' ? p.command : p.questions[0]?.header || p.summary).slice(0, 60);
+  async function loadPrompt(t) {
+    promptAt[t] = Date.now();
+    try {
+      const r = await call(api(`/prompt?t=${encodeURIComponent(t)}`), { signal: AbortSignal.timeout(9000) }), p = r.ok ? await r.json() : null;
+      if (p && typeof p.kind === 'string') {
+        const was = prompts[t]; prompts[t] = p;
+        if (askAt?.t === t && !askAt.sending && was?.id && p.id !== was.id) askAt = { ...fresh(t), why: asks(p) ? 'It’s asking something else now.' : '' };      // it moved on meanwhile
+      }
+    } catch {}
+    drawNeeds(); if (sheet === 'ask' && askAt?.t === t) drawPanel();
+  }
+  // Who needs you: the one you're talking to, then the others. Each one's question is looked at again now and then.
+  function needsCheck() {
+    const want = [...(dest && statusNow() === 'blocked' ? [dest.terminal] : []), ...agents.filter((a) => !isDest(a) && a.status === 'blocked').map((a) => a.terminal)];
+    for (const t of Object.keys(prompts)) if (!want.includes(t) && askAt?.t !== t && answered?.t !== t) delete prompts[t];
+    for (const t of want) if (Date.now() - (promptAt[t] ?? 0) > 8000) loadPrompt(t);
+    drawNeeds();
+  }
+  function drawNeeds() {
+    if (answered && Date.now() - answered.at > 120000) answered = null;
+    const t = dest?.terminal, p = t && prompts[t];
+    const html = t && waitsOn(t) ? `<div class="askcard"><div><div class="cap"><i class="dot blocked"></i>Needs you</div><div class="q">${asks(p) ? summaryHtml(p) : 'It’s waiting for you'}</div></div><button class="ans" data-answer="${esc(t)}">Answer</button></div>`
+      : answered?.t === t ? `<div class="doneB">${CHECK}<span>Answered “${esc(answered.label)}”${answered.what ? ` · ${esc(answered.what)}` : ''}</span></div>` : '';
+    if (html !== $('needs').was) $('needs').innerHTML = $('needs').was = html;
+    // Another one: the one that's waited longest.
+    const o = agents.filter((a) => !isDest(a) && waitsOn(a.terminal) && asks(prompts[a.terminal])).sort((a, b) => (a.since ?? 0) - (b.since ?? 0))[0];
+    const pill = o ? `<i class="dot blocked"></i><span><b>${esc(o.name)}</b> needs you · ${esc(prompts[o.terminal].summary)}</span><button class="ans" data-answer="${esc(o.terminal)}">Answer</button>` : '';
+    if (pill !== $('pill').was) { $('pill').innerHTML = $('pill').was = pill; $('pill').hidden = !pill; }
+  }
+  $('needs').onclick = $('pill').onclick = (e) => { const b = e.target.closest('[data-answer]'); if (b) openAsk(b.dataset.answer); };
+  const fresh = (t) => ({ t, step: 0, answers: [], ticks: new Set(), why: '', sending: false });
+  const openAsk = (t) => { askAt = fresh(t); openSheet('ask'); loadPrompt(t); };
+  function askPage() {
+    const t = askAt.t, a = agents.find((x) => x.terminal === t) ?? (dest?.terminal === t ? dest : { name: 'It' }), p = prompts[t];
+    const top = `<div class="ask-top"><i class="dot blocked"></i><span><b>${esc(a.name)}</b> needs you${a.machine ? ` · ${esc(a.machine)}` : ''}</span><button class="side" data-ask="later">Later</button></div>`;
+    const lookRow = `<div class="rows" style="margin-top:14px">${row('data-ask="look"', 'Look at its terminal', small('Answer it there, as it shows it.', true), '›')}</div>`;
+    if (!p) return top + '<div class="ask-scroll"><p class="note">Reading its question…</p></div>';
+    if (p.kind === 'none') return top + `<div class="ask-scroll"><div class="ask-h">It isn’t asking anything now.</div>${askAt.why ? `<p class="note">${esc(askAt.why)}</p>` : ''}</div>`;
+    if (p.kind === 'unknown' || !p.questions?.length) return top + `<div class="ask-scroll"><div class="ask-h">${esc(askAt.why || 'This one can only be answered in its terminal.')}</div><p class="note">It’s waiting on something that doesn’t read as a question here.</p>${lookRow}</div>`;
+    const qs = p.questions, i = Math.min(askAt.step, qs.length - 1), q = qs[i], multi = qs.length > 1, mine = askAt.answers[i];
+    const steps = multi ? `<div class="steps">${qs.map((x, k) => `<button class="step ${k === i ? 'on' : askAt.answers[k] ? 'ok' : ''}" data-step="${k}">${askAt.answers[k] && k !== i ? CHECK : ''}${esc(x.header || `Question ${k + 1}`)}</button>`).join('')}</div>` : '';
+    const kind = multi ? `Question ${i + 1} of ${qs.length}` : p.title;
+    const cmd = i === 0 && p.command ? `<div class="cmd">${esc(p.command)}${p.detail ? `<small>${esc(p.detail)}</small>` : ''}</div>` : '';
+    const rows = q.options.map((o, k) => {
+      const sel = q.many ? askAt.ticks.has(k + 1) : mine?.pick === k + 1, sub = o.other ? 'Type it below' : o.description || (o.no && p.kind === 'permission' ? 'Or type what to do instead' : '');
+      return `<button class="row${o.other ? ' other' : ''}${o.no ? ' no' : ''}${sel ? ' sel' : ''}" data-opt="${k}"><span class="n">${k + 1}</span><div><b>${esc(o.other ? 'Other' : o.label)}</b>${small(sub, true)}</div>${sel ? CHK : ''}</button>`;
+    }).join('');
+    const many = q.many ? `<button class="sendmany" data-ask="many"${askAt.ticks.size ? '' : ' disabled'}>${askAt.ticks.size ? `Send ${askAt.ticks.size} picked` : 'Tick one or more'}</button>` : '';
+    const nav = multi ? `<div class="stepnav"><span>${i + 1 < qs.length ? `Then: ${esc(qs[i + 1].header || qs[i + 1].question)}` : qs.slice(0, i).map((x, k) => `${esc(x.header || `Question ${k + 1}`)}: <b>${esc(labelOf(x, askAt.answers[k]))}</b>`).join(' · ')}</span><span>${i + 1} / ${qs.length}</span></div>` : '';
+    const typeable = p.kind === 'permission' || q.options.some((o) => o.other), stay = dest && dest.terminal !== t ? `Answers go to <b>${esc(a.name)}</b> · you stay in ${esc(dest.name)}` : '';
+    const hint = askAt.sending ? 'Sending…' : stay || (typeable ? 'Tap an answer, or type your own' : 'Tap an answer');
+    return top + `<div class="ask-scroll">${steps}${kind ? `<span class="kind">${esc(kind)}</span>` : ''}<div class="ask-h">${esc(q.question)}</div>${cmd}${askAt.why ? `<p class="note bad">${esc(askAt.why)}</p>` : ''}<div class="rows">${rows}</div>${many}${nav}${askAt.why ? lookRow : ''}</div><div class="sayhint">${hint}</div>`
+      + (typeable ? `<form class="sheetbar" data-ask-form><input name="a" placeholder="Or type an answer" autocomplete="off" enterkeyhint="send" aria-label="Your own answer"><button class="go" aria-label="Send your answer">${UP}</button></form>` : '<div class="sheetbar"></div>');
+  }
+  function askTap(d) {
+    if (!askAt || askAt.sending) return d.ask === 'later' && closeSheet();
+    if (d.ask === 'later') return closeSheet();
+    if (d.ask === 'look') { const a = agents.find((x) => x.terminal === askAt.t) ?? dest; closeSheet(); return look(null, a); }
+    const p = prompts[askAt.t]; if (!asks(p) || !p.questions?.length) return;
+    if (d.step !== undefined) { askAt.step = Math.min(+d.step, p.questions.length - 1); askAt.ticks = new Set(askAt.answers[askAt.step]?.picks ?? []); askAt.why = ''; return drawPanel(); }
+    const q = p.questions[Math.min(askAt.step, p.questions.length - 1)];
+    if (d.ask === 'many') return askAt.ticks.size && answerWith({ picks: [...askAt.ticks].sort((x, y) => x - y) });
+    if (d.opt === undefined) return; const k = +d.opt, o = q.options[k]; if (!o) return;
+    if (o.other) return $('panel').querySelector('[data-ask-form] input')?.focus();
+    if (q.many) { if (askAt.ticks.has(k + 1)) askAt.ticks.delete(k + 1); else askAt.ticks.add(k + 1); return drawPanel(); }
+    answerWith({ pick: k + 1 });
+  }
+  $('panel').addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-ask-form]')) return; e.preventDefault(); const v = e.target.a.value.trim(), p = askAt && prompts[askAt.t];
+    if (!v || !asks(p) || askAt.sending) return; e.target.a.blur(); answerWith({ text: v });
+  });
+  // One question's answer: on to the next, or all of them go.
+  function answerWith(a) {
+    const n = prompts[askAt.t].questions.length; askAt.answers[Math.min(askAt.step, n - 1)] = a; askAt.why = '';
+    const next = [...Array(n).keys()].find((k) => !askAt.answers[k]);
+    if (next === undefined) return sendAnswers();
+    askAt.step = next; askAt.ticks = new Set(askAt.answers[next]?.picks ?? []); drawPanel();
+  }
+  async function sendAnswers() {
+    const me = askAt, t = me.t, p = prompts[t]; me.sending = true; drawPanel();
+    let r = null, body = null;
+    try { r = await call(api('/answer'), { method: 'POST', body: JSON.stringify({ terminal: t, id: p.id, answers: me.answers }), signal: AbortSignal.timeout(30000) }); body = await r.json().catch(() => null); } catch {}
+    if (body?.prompt && typeof body.prompt.kind === 'string') { prompts[t] = body.prompt; promptAt[t] = Date.now(); }
+    if (askAt !== me) return drawNeeds(); me.sending = false;
+    if (r?.ok && body?.ok) {
+      const q = p.questions[0]; answered = { t, label: labelOf(q, me.answers[0]) + (me.answers.length > 1 ? ` +${me.answers.length - 1}` : ''), what: whatOf(p), at: Date.now() };
+      if (asks(body.prompt)) { askAt = fresh(t); return drawPanel(); }      // it asks something else straight away
+      closeSheet(); drawNeeds(); return;
+    }
+    me.why = body?.why || (r ? 'That didn’t go. Look at its terminal.' : OFF);
+    if (body?.prompt && body.prompt.id !== p.id) Object.assign(me, { step: 0, answers: [], ticks: new Set() });      // something else is asked now: start on that
+    drawPanel();
+  }
+  setInterval(() => { if (!document.hidden && KEY && !sheet && reach && quiet()) loadAgents(); }, 10000);      // the others' news, for the pill
 
   // ---- A closer look, over the page -------------------------------------------------------------------------------
   // The agent's terminal exactly as it looks, or the chat of an agent it started (sub).
@@ -437,8 +676,8 @@ __SYNC__
       await new Promise((r) => setTimeout(r, 1000));
     }
   })();
-  function look(sub = null) {
-    endLive?.(); const g = ++watchGen, a = dest, alive = () => g === watchGen, note = (s) => { $('peekst').textContent = s; }; if (!a) return;
+  function look(sub = null, who = dest) {
+    endLive?.(); const g = ++watchGen, a = who, alive = () => g === watchGen, note = (s) => { $('peekst').textContent = s; }; if (!a) return;
     $('peekwho').textContent = sub ? sub.text : a.name; $('peekst').textContent = 'Connecting…';
     $('stream').innerHTML = ''; $('stream').className = sub ? '' : 'term'; $('peek').classList.add('on'); behind(true); $('peekx').focus({ preventScroll: true });
     // Without xterm.js (an older computer's page server), its text once a second.
@@ -605,6 +844,28 @@ __SYNC__
   }
   // Replies are spoken in order as they arrive. hush() drops everything: bumping `voiceGen` makes older clips do nothing.
   let saying = null, voiceGen = 0, queue = Promise.resolve(), src = null;      // saying: the reply you hear
+  // The talk button talks: while a reply is read out, every frame its bars take the voice's level (1 − e^(−4 × RMS): soft, so loud words still jump), so they jump on
+  // each syllable and drop in the gaps. Quick up, slower down, like a mouth; the middle bar is now, the left one a few
+  // frames behind and the right one a few more, so the words ripple across. Between clips they rest low. As the iPhone
+  // app's own button (TalkButton.swift's Glyph).
+  var meter = null, mouthOn = false;      // var: paint() can come before this line has run
+  const metered = () => { try { if (meter?.context !== ctx) { const m = ctx.createAnalyser(); m.fftSize = 512; m.connect(ctx.destination); meter = m; } return meter; } catch { return ctx.destination; } };
+  function mouth() {
+    const orb = $('orb'), on = orb.classList.contains('talk') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (on === mouthOn) return; mouthOn = on; orb.toggleAttribute('data-voiced', on);
+    const bars = [...orb.querySelectorAll('.b')]; let voice = 0; const heard = [], d = new Uint8Array(512);
+    if (!on) return bars.forEach((b) => (b.style.transform = ''));
+    const frame = () => {
+      if (!mouthOn) return;
+      let now = 0;
+      if (src && meter?.context === ctx) { meter.getByteTimeDomainData(d); now = 1 - Math.exp(-4 * Math.sqrt(d.reduce((a, v) => a + ((v - 128) / 128) ** 2, 0) / d.length)); }
+      voice += (now - voice) * (now > voice ? .6 : .2); heard.push(voice); if (heard.length > 8) heard.shift();
+      const ago = (n) => heard[Math.max(0, heard.length - 1 - n)];
+      bars.forEach((b, i) => (b.style.transform = `scaleY(${(.6 + ago([3, 0, 6][i]) * 1.1).toFixed(3)})`));
+      requestAnimationFrame(frame);
+    };
+    frame();
+  }
   function hush() { if (saying) speaking(saying, false); saying = null; skipped = null; voiceGen++; waiting = 0; queue = Promise.resolve(); try { src && src.stop(); } catch {} src = null; rest(); }
   // Always over by the end of the sound and a second and a half, even when iOS never says it ended.
   async function sound(buf, g) {
@@ -613,7 +874,7 @@ __SYNC__
     if (g !== voiceGen) return; session('playback');
     return new Promise((ok) => {
       let guard = 0; const s = src = ctx.createBufferSource(), over = () => { clearTimeout(guard); if (src === s) src = null; ok(); rest(); };
-      s.buffer = buf; s.connect(ctx.destination); s.onended = over;
+      s.buffer = buf; s.connect(metered()); s.onended = over;
       guard = setTimeout(() => { try { s.stop(); } catch {} over(); }, ((buf?.duration ?? 0) + 1.5) * 1000);
       try { s.start(0); } catch { over(); }
     });
@@ -623,7 +884,7 @@ __SYNC__
     const g = voiceGen, made = clip(text, t, v); made.catch(() => {});   // start making it now, play it in turn
     waiting++; paint();
     queue = queue.then(async () => {
-      try { const b = await made; if (g !== voiceGen) return; saying = of(); if (saying) speaking(saying, true); await sound(b, g); }
+      try { const b = await made; if (g !== voiceGen) return; saying = of(); if (saying) speaking(saying, true); light(); if (saying?.classList.contains('roped')) settle(saying); await sound(b, g); }      // it speaks: its rope fades now (or once it's drawn)
       catch { if (g === voiceGen) note("Couldn't read that out loud."); }
       finally { if (g === voiceGen) { if (saying) speaking(saying, false); saying = null; waiting--; paint(); } }
     });
@@ -655,12 +916,16 @@ __SYNC__
       if (w.id) ({ id, at } = w);
       if (w.items && !(drawn && !w.id)) {
         const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, first = !drawn, top = box.scrollTop; drawn = true;
-        if (feedId && w.id && feedId !== w.id) box.innerHTML = ''; feedId = w.id ?? '';
+        const cleared = !!(feedId && w.id && feedId !== w.id); if (cleared) box.innerHTML = ''; feedId = w.id ?? '';
         if (!w.items.length && w.said && !box.children.length) addReply(w.said, true, 'reply left');       // nothing yet: where that agent left off
         else if (!w.items.length && !box.children.length) add('quiet', esc(agents.find(isDest)?.last ? `Last: ${agents.find(isDest).last}` : 'Nothing yet. Say hi.'), true);
         if (w.items.length) { box.querySelector('.left')?.remove(); box.querySelector('.quiet')?.remove(); }
         if (w.items.at(-1)?.kind === 'say') box.querySelectorAll('.err.lost').forEach((e) => e.remove());      // the answer came after all
-        if (sync(box, w.items, (i) => put(i, first))) { dim(); if (first || low) bottom(); else box.scrollTo({ top, behavior: 'instant' }); }
+        // Only one message that comes while you look is thrown; the conversation shown, its history, or several at once are not
+        const made = [], fresh = !first && !cleared;
+        if (sync(box, w.items, (i) => { const d = put(i, true); made.push(d); return d; })) { dim(true); if (first || low) bottom(); else box.scrollTo({ top, behavior: 'instant' }); }
+        const b = made.length === 1 && fresh && !made[0].nextElementSibling?.matches('.you, .reply, .sent') ? (made[0].matches('.you, .reply') ? made[0] : made[0].querySelector('.you')) : null;
+        if (b) roped(b);
         late = w.items.filter((i) => i.late); if (!w.none && (!mine || hello !== null)) heard = { of, ids: new Set(late.map((i) => i.id)) };       // the first look: none of it is news
         paint();
       }
@@ -687,9 +952,9 @@ __SYNC__
     if (!files && tray.length) { files = await gather(words); if (!files) return; if (!dest || reach !== true) return away(); }
     files ??= [];
     unselect(); note(''); $('feed').querySelector('.quiet')?.remove();
-    busy?.abort(); wait(false); hush(); if (feedOf && feedOf !== dest.terminal) show();
+    busy?.abort(); if (feedOf && feedOf !== dest.terminal) wait(false); hush(); if (feedOf && feedOf !== dest.terminal) show();      // still working on an earlier one: its dots stay, and your words go below them
     const me = busy = new AbortController(), to = dest.terminal;
-    cue('send'); const mine = files.length ? addSent(words, files, false, dest.name, Date.now()) : add('you', linked(words, esc)); mark(mine, 'you', words, true, files); answer = null; let out = false, elsewhere = false, moved = false;
+    cue('send'); const mine = files.length ? addSent(words, files, false, dest.name, Date.now()) : add('you', linked(words, esc)); mark(mine, 'you', words, true, files); light(); answer = null; let out = false, elsewhere = false, moved = false;
     let lastSound = Date.now(), nFill = 0, talkBack = null;
     const fill = (kind, after) => {
       const list = fillers[nowVoice]?.[kind];
@@ -703,10 +968,17 @@ __SYNC__
       thinking: () => { wait(true); fill('still', 12000); },
       tool: () => { wait(true); fill('still', 12000); },
       text: (e) => {
-        if (!e.text) return; lastSound = Date.now(); wait(false);
+        if (!e.text) return; const aloud = back && ctx && !mode && !elsewhere; lastSound = Date.now();
+        const from = dots?.isConnected ? { next: dots.nextElementSibling, w: dots.offsetWidth, h: dots.offsetHeight } : null; wait(false);      // its dots: the answer takes their place
+        if (from && from.next === live) from.next = null;
         $('feed').querySelectorAll('.err.lost').forEach((x) => x.remove()); if (still()) note('New reply', 60000);      // held back while you select
-        calm(() => { if (feedOf !== to) return; answer?.remove(); answer = mark(addReply(e.text), 'say', e.text, true); });
-        if (back && ctx && !mode && !elsewhere) speak(e.text, to, '', () => (answer?.raw === e.text ? answer : null));
+        calm(() => {
+          if (feedOf !== to) return; const was = answer?.isConnected && answer.classList.contains('roped') ? answer.born : 0; answer?.remove();
+          answer = mark(addReply(e.text, !!was), 'say', e.text, true); if (was) roped(answer, was, false);      // a later one in its place keeps the rope, not thrown again
+          else if (from) { if (from.next?.parentNode === $('feed')) $('feed').insertBefore(answer, from.next); growOut(answer, from.w, from.h); bottom('smooth'); }      // out of its dots, where they were (above what you sent meanwhile)
+          light(aloud && !saying ? answer : null);      // to be read out: active until it starts
+        });
+        if (aloud) speak(e.text, to, '', () => (answer?.raw === e.text ? answer : null));
       },
       // The agent moved you to another one: you're there at once, and only then it speaks. The reply itself stays with the one you left.
       switch: (e) => { moved = true; busy = null; wait(false); if (!mode) hush(); choose(e.to); show(back && ctx && !mode && !elsewhere ? e.to.hello : null); paint(); },
@@ -738,6 +1010,7 @@ __SYNC__
     if (busy !== me) return;   // you started talking again
     busy = null; wait(false); doing = ''; paint(); drawWho(); lookIn();
     const g = voiceGen; await queue;
+    if (!busy) light(null);      // answered, and read out if it was: the rope fades
     if (talkBack !== null && talkBack !== back) { setBack(talkBack); drawPanel(); }
     if (busy || mode || g !== voiceGen) return;
     if (feedOf !== dest?.terminal) show();
@@ -898,6 +1171,19 @@ __SYNC__
   }
   $('add').onclick = () => $('file').click();
   $('file').onchange = () => { pick([...$('file').files]); $('file').value = ''; };
+  // Dropped and pasted files go the same way: a screenshot's thumbnail dragged in, a photo from another app, a picture
+  // copied and pasted into the box. Only a drag that carries files: words dragged into the box still go in as words.
+  const carries = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  const dropping = (on) => $('dropzone').classList.toggle('on', on);
+  // Refused on enter as well as over: when the drop state appears under a still finger, the drop goes where the last enter
+  // was refused (an enter let through hands the drop to the page's body, and it's lost).
+  for (const t of ['dragenter', 'dragover']) document.addEventListener(t, (e) => { if (carries(e)) { e.preventDefault(); dropping(true); } });
+  // The drop state lies over everything, so leaving it is leaving the page: on the page itself dragleave fires at every
+  // element a drag passes. A tap puts it away should the drag end somewhere it can't tell.
+  $('dropzone').addEventListener('dragleave', () => dropping(false)); $('dropzone').onclick = () => dropping(false);
+  // taken even when no files came, or the browser would open the file in place of the page
+  document.addEventListener('drop', (e) => { if (!carries(e)) return; e.preventDefault(); dropping(false); pick([...e.dataTransfer.files]); });
+  $('t').addEventListener('paste', (e) => { const files = [...(e.clipboardData?.files ?? [])]; if (!files.length) return; e.preventDefault(); pick(files); });
   // Up it goes, with the key, and how far along it is (fetch can't say that).
   function upload(it) {
     it.err = ''; it.p = 0; it.up = null;
@@ -976,8 +1262,8 @@ __SYNC__
     });
     d.onclick = (e) => { const t = e.target.closest('[data-v]'), c = e.target.closest('[data-f]'); if (t) view(d, +t.dataset.v); else if (c && !c.disabled) openFile(docs[+c.dataset.f]); };
     $('feed').insertBefore(d, live);
-    const b = d.querySelector('.you'); if (b) { rope(b); b.z = `${b.offsetWidth} ${b.offsetHeight}`; if (!still) b.classList.add('thrown'); round.observe(b); }
-    dim(); bottom(still ? 'instant' : 'smooth'); return d;
+    const b = d.querySelector('.you'); if (b) { if (!still) roped(b); ropes(b); b.z = `${b.offsetWidth} ${b.offsetHeight}`; round.observe(b); }
+    dim(still); bottom(still ? 'instant' : 'smooth'); return d;
   }
   // A file that isn't a photo or video opens on its own, the way the phone shows it.
   const openFile = (f) => window.open(f.src ? api(f.src) : f.open, '_blank', 'noopener');
@@ -1007,7 +1293,7 @@ __SYNC__
   };
 
   // ---- Typing -------------------------------------------------------------------------------------------------
-  const grow = () => { const t = $('t'); t.style.height = '58px'; t.style.height = Math.min(148, Math.max(58, t.scrollHeight)) + 'px'; paint(); };
+  const grow = () => { const t = $('t'), low = $('tray').hidden ? 42 : 40; t.style.height = low + 'px'; if (t.value) t.style.height = Math.min(148, Math.max(low, t.scrollHeight)) + 'px'; paint(); };
   $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; grow(); if (!v.trim() && !tray.length) return; if (wantsSound()) unlock(); send(v); };      // only spaces: just cleared
   $('t').oninput = grow; $('t').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('type').requestSubmit(); } };
 

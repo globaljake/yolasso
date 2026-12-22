@@ -17,6 +17,8 @@ Found a problem or have an idea? [Open an issue](https://github.com/globaljake/y
   (`Sounds.swift`), `helpers/sounds` for the phone page. Turn them off in **Settings… → Talking**, or in the phone's Settings.
 - `helpers/files.mjs` keeps the photos and files you send from the phone (30 days, in the app's data folder), and writes and reads the
   "(Attached: …)" line the agent gets them in.
+- `helpers/prompts.mjs` reads what an agent that needs you is asking from its terminal (a question, a permission, trusting a folder),
+  and turns your answer from the phone into key presses.
 - `helpers/voices.mjs` knows who speaks in which voice (and `catalog.json` the voices there are), `history.mjs` who you talked to.
 - `helpers/voice.mjs` reads replies aloud with [Phonon](https://huggingface.co/gradium/phonon-31m-en), and `helpers/skill` is the
   small skill for talking with you. Claude Code is sent `/yolasso-converse` with your words; other agents can use the skill too, and get a short

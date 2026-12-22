@@ -1,0 +1,40 @@
+
+❯ Use the AskUserQuestion tool now with exactly two questions: 1) header "Time zone", question
+  "Which time zone should all-day events use?", options "The phone time zone" (An all-day event
+  follows you when you travel), "The event own time zone" (Saved with the event; it stays put),
+  "UTC" (Same everywhere). 2) header "Reminders", question "When should reminders go out by
+  default?", options "10 minutes before", "1 hour before", "No reminder". Do nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which time zone should all-day events use? → The event own time zone
+     · When should reminders go out by default? → Two hours before
+
+⏺ Your answers:
+
+  - Time zone for all-day events: The event's own time zone. It's saved with the event and stays
+    put.
+  - Default reminders: Two hours before. This wasn't one of the listed options, so I'm treating it
+    as a custom answer.
+
+  I haven't changed anything else.
+
+✻ Baked for 3s · done 6:22 AM
+
+❯ Use AskUserQuestion now with one question, header "Repeat rule", question "How should repeating
+  events be stored?", options "One rule per event" (Store the rule), "One row per date" (Write
+  every date), "Both" (Keep both). multiSelect false. Then just say ok.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Repeat rule
+
+  How should repeating events be stored?
+  ❯ 1. One rule per event
+       Store the rule
+    2. One row per date
+       Write every date
+    3. Both
+       Keep both
+    4. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel
+

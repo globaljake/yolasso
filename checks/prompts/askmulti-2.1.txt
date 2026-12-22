@@ -1,0 +1,16 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Platforms
+
+  Which platforms should get it?
+  ❯ 1. [ ] iPhone
+           Ship to iPhone
+    2. [ ] Mac
+           Ship to Mac
+    3. [ ] Web
+           Ship to the web
+    4. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel
+
