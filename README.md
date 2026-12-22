@@ -38,7 +38,7 @@ keep it to what you said and a short answer.
 3. Hold your talk key, talk, and let go.
 
 You need an Apple silicon Mac with macOS 15 or later, and Rex or Herdr with an agent running. For your phone, you also need
-[Tailscale](https://tailscale.com), which is free for personal use. Agents only on a server? [Host it on Linux](docs/guide.md#on-a-linux-server).
+[Tailscale](https://tailscale.com), which is free for personal use, and [the iPhone app](https://apps.apple.com/app/id6849991523) or your phone's browser. Agents only on a server? [Host it on Linux](docs/guide.md#on-a-linux-server).
 
 ## Which agents
 

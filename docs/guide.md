@@ -85,7 +85,8 @@ In the lasso menu, **Open on your phone** shows this Mac's code, and with others
 
 *Demo: answer from your phone, and your Mac keeps up.*
 
-1. Install Tailscale and sign in to the same account as your computer.
+1. Install Tailscale and sign in to the same account as your computer. For the app, get [Yo Lasso for iPhone](https://apps.apple.com/app/id6849991523) too; or use your
+   phone's browser.
 2. Scan the code with the Camera app and tap the link. With the iPhone app it opens there, and without it, in your browser. On a Mac
    the code is in the lasso menu, under **Open on your phone**.
 3. Allow the microphone, and tap the agent's name to pick one. Tap the lasso to talk and again to send, or hold it and let go.
@@ -95,7 +96,7 @@ In the lasso menu, **Open on your phone** shows this Mac's code, and with others
    the agent does, tap the sliders at the top, then **Open the session**: its real terminal, live, in its colours and with its
    scrollback. It's only to look at and copy from. Pinch to make it bigger.
 
-To keep it handy, use **Share → Add to Home Screen**.
+In the browser, keep it handy with **Share → Add to Home Screen**.
 
 **Several computers.** Each one hosting the phone companion app has its own code. Once you've opened your Mac's, the sliders at
 the top end with **Served from**: every computer that hosts it, with a check on the one you're on. Tap another to go there. If it's

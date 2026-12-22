@@ -59,7 +59,7 @@
 <footer><button id="back" data-act="back">Back</button><span id="hint"></span><button id="next" class="go"></button></footer>
 <script src="look.js"></script>
 <script>
-  const APP_STORE_URL = '';      // the iPhone app's page. Empty: it isn't out yet, and its line isn't shown
+  const APP_STORE_URL = 'https://apps.apple.com/app/id6849991523';      // the iPhone app's page. Empty: its line isn't shown
   // Setup.swift owns the state and sends all of it with every change; this page only draws it and reports clicks.
   const modelBar = (m) => m.state === 'ready' ? '' : `<div id="bar"><div><i style="width:${m.percent}%"></i></div>${esc(m.text)}${m.state === 'failed' ? ' <button class="link" data-act="download">Try again</button>' : ''}</div>`;
 
