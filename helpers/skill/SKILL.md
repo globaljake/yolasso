@@ -12,6 +12,8 @@ The user is talking with you instead of reading: walking around, or away from th
 
 This is for this message, and for news about work it started. Answer a message without `/yolasso-converse` the way you normally would.
 
+When a message ends with "(Attached: …)", those are files they sent you from their phone or Mac: look at images and a video's stills directly, read documents, and mention what you saw.
+
 ## Answer right away
 
 They hear nothing until your turn ends. So before your first tool call, decide:

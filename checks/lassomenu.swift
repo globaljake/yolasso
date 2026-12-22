@@ -2,19 +2,28 @@
 //   swiftc -swift-version 5 -parse-as-library checks/lassomenu.swift Sources/YoLasso/{Menu,Computers}.swift -o .build/check-lassomenu && .build/check-lassomenu
 import AppKit
 
-final class NSStatusItem { static let variableLength = CGFloat(-1); var button: NSButton?, menu: NSMenu? }
+final class NSStatusItem { static let variableLength = CGFloat(-1); var button: NSButton? = { let w = NSWindow(), b = NSButton(); w.contentView = b; return b }(), menu: NSMenu? }
 final class NSStatusBar { static let system = NSStatusBar(), one = NSStatusItem(); func statusItem(withLength _: CGFloat) -> NSStatusItem { Self.one }; func removeStatusItem(_ i: NSStatusItem) { i.menu = nil } }
 var did: [String] = []
 enum Settings { static var phone = false, ready = true, talkBack = true }
 enum Permission { case mic, keys; static var missing: [Permission] = []; var ok: Bool { !Self.missing.contains(self) }; func ask() { did.append("ask") } }
 struct Agent { var terminal = "t1", name = "calendar", place = "work"; var app: String?, machine: String?, space: String?, status: String? }
 @MainActor final class Agents { let list = [Agent()]; var target: Agent? { list[0] }; func refresh() {} }
-@MainActor final class Talk { let agents = Agents(); var isSpeaking = false, isUp = false, agentsMenu: () -> NSMenu? = { nil }; func hush() {}; func talkBack(_ on: Bool) { Settings.talkBack = on; did.append("talk back \(on)") }; func close() {}; func openToType() {}; func choose(_ a: Agent) { did.append(a.name) } }
+@MainActor final class Talk { let agents = Agents(); var isSpeaking = false, isUp = false, agentsMenu: () -> NSMenu? = { nil }; func hush() {}; func attach(_ urls: [URL]) { did.append("attach " + urls.map(\.lastPathComponent).joined(separator: " ")) }; func talkBack(_ on: Bool) { Settings.talkBack = on; did.append("talk back \(on)") }; func close() {}; func openToType() {}; func choose(_ a: Agent) { did.append(a.name) } }
 @MainActor final class Phone { enum State: Equatable { case off, working, on(String) }; var state = State.off; var link: String? { if case .on(let l) = state { l } else { nil } }; func check() { did.append("check") }; static func picture(_: String) -> NSImage? { NSImage(size: .init(width: 220, height: 220)) } }
 @MainActor final class Setup { func open() { did.append("setup") } }
 @MainActor final class SettingsWindow { enum Page: String { case phone, about }; var pc = "mac"; func open(_ p: Page? = nil) { did.append("settings \(p?.rawValue ?? "") \(pc)") }; func copyLink() { did.append("copy") }; func copyLink(of id: String) { did.append("copy \(id)") }; func setUpPhone() { did.append("set up phone") } }
 @MainActor final class Update { struct New { var version: String }; var new: New? }
 func log(_: String) {}
+// What's dragged: here only whether there are files (Bar.swift reads them).
+enum Drop { static let types: [NSPasteboard.PasteboardType] = [.fileURL]; static func has(_ s: NSDraggingInfo) -> Bool { (s as? Dragged)?.urls.isEmpty == false }; static func files(_ s: NSDraggingInfo, got: ([URL]) -> Void) { got((s as! Dragged).urls) } }
+final class Dragged: NSObject, NSDraggingInfo {
+  let urls: [URL]; init(_ u: [URL]) { urls = u }
+  var draggingPasteboard: NSPasteboard { .general }; var draggingDestinationWindow: NSWindow? { nil }; var draggingSourceOperationMask: NSDragOperation { .copy }; var draggingLocation: NSPoint { .zero }; var draggedImageLocation: NSPoint { .zero }; var draggedImage: NSImage? { nil }
+  var draggingSource: Any? { nil }; var draggingSequenceNumber: Int { 1 }; func slideDraggedImage(to _: NSPoint) {}; var draggingFormation: NSDraggingFormation { get { .default } set {} }; var animatesToDestination: Bool { get { false } set {} }
+  var numberOfValidItemsForDrop: Int { get { 1 } set {} }; func enumerateDraggingItems(options _: NSDraggingItemEnumerationOptions = [], for _: NSView?, classes _: [AnyClass], searchOptions _: [NSPasteboard.ReadingOptionKey: Any] = [:], using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+  var springLoadingHighlight: NSSpringLoadingHighlight { .none }; func resetSpringLoading() {}
+}
 enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-menu-\(getpid())"; static func helper(_ p: String) -> String { p } }
 // What's run is only written down, and answered by the check.
 @MainActor final class Run {
@@ -67,6 +76,12 @@ enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-menu
     p = phoneMenu(); expect(names(p), ["This Mac", "home server", "studio", "-", "Phone settings…"]); expect([p.items[1].isEnabled ? "enabled" : "grey", p.items[1].submenu == nil ? "none" : "sub"], ["grey", "none"])
     if #available(macOS 14.4, *) { expect([p.items[1].subtitle ?? ""], ["Can’t reach it"]) }
     let studio = open(p.items[2]); Run.of("link", "s1")!.end(1); expect(names(studio), ["Can’t reach it right now", "-", "Phone settings…"])
+    // Files dropped on the icon: its window takes them and hands them to the conversation. Anything else isn't taken.
+    let w = NSStatusBar.one.button!.window!, files = Dragged([URL(fileURLWithPath: "/Users/me/a.png"), URL(fileURLWithPath: "/Users/me/b.pdf")])
+    func send(_ name: String, _ d: Dragged) -> UInt { let sel = NSSelectorFromString(name); return unsafeBitCast(w.method(for: sel), to: (@convention(c) (AnyObject, Selector, AnyObject) -> UInt).self)(w, sel, d) }      // as AppKit does
+    expect([w.delegate === menu ? "ours" : "not"], ["ours"])
+    did = []; expect([send("draggingEntered:", files) == NSDragOperation.copy.rawValue ? "copy" : "no", send("performDragOperation:", files) & 0xff != 0 ? "taken" : "no"] + did, ["copy", "taken", "attach a.png b.pdf"])
+    did = []; expect([send("draggingEntered:", Dragged([])) == NSDragOperation.copy.rawValue ? "copy" : "no", send("performDragOperation:", Dragged([])) & 0xff != 0 ? "taken" : "no"] + did, ["no", "no"])
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

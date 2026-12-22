@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { placeFor } from './places.mjs';
 import { machineOf, terminals } from './terminals.mjs';
+import { attachedIn } from './files.mjs';
 
 const HOME = os.homedir();
 export const NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', pi: 'Pi', omp: 'omp', 'qwen-code': 'Qwen Code' };
@@ -55,11 +56,13 @@ export const wordsOf = (s) => {
   return m ? m[1].trim() : null;
 };
 export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s) || wordsOf(s) !== null;
-// Something you said. `aloud`: through Yo Lasso.
+// Something you said. `aloud`: through Yo Lasso. `files`: what you sent with it, from the "(Attached: …)" line, which isn't shown.
 const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
 const you = (c) => {
-  const r = raw(c), words = wordsOf(r); if (isFromApp(r)) return [{ kind: 'app', text: '' }];
-  return words !== null ? [{ kind: 'you', text: words || 'Catch me up', aloud: true }] : item('you', texts(c)).map((i) => (isAloud(r) ? { ...i, aloud: true } : i));
+  const r = raw(c); if (isFromApp(r)) return [{ kind: 'app', text: '' }];
+  const { text: s, files } = attachedIn(r), words = wordsOf(s), sent = files.length ? { files } : {};
+  if (words !== null) return [{ kind: 'you', text: words || (files.length ? '' : 'Catch me up'), aloud: true, ...sent }];
+  const text = s.replace(NOTE, '').trim(); return text || files.length ? [{ kind: 'you', text, ...(isAloud(r) && { aloud: true }), ...sent }] : [];
 };
 const parse = (s) => { try { return JSON.parse(s); } catch { return {}; } };
 // A tool and what it was asked: "shell: List the files", then the command.
@@ -123,7 +126,7 @@ export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alo
 export const conversation = (items, whole) => {
   const out = []; let open = false, last = null, answered = false;
   for (const i of items) {
-    if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text }); }
+    if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }) }); }
     else if (i.kind === 'app') { answered = false; last = out.at(-1)?.kind === 'say' ? out.at(-1) : null; }      // it looked something up: the answer is still to come
     else if (i.kind === 'end' && last) { if (answered) out.push(last); answered = true; last = null; }
     else if (i.kind === 'say' && open) {
@@ -133,7 +136,7 @@ export const conversation = (items, whole) => {
       else out.push(last = { kind: 'say', text });
     }
   }
-  return out.filter((i) => i.text && !(whole && i === last && !answered));
+  return out.filter((i) => (i.text || i.files?.length) && !(whole && i === last && !answered));
 };
 
 // ---- effects ---------------------------------------------------------------------------------------------------

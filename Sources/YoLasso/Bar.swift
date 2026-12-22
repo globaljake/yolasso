@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import WebKit
 
 // The bar moves with the mouse from wherever you press on it, also in another app: here and not in the page, so it's never
@@ -64,12 +65,66 @@ private final class Spot: NSView {
   override func mouseUp(with e: NSEvent) { if e.clickCount < 2, has(e.locationInWindow) { click() } }      // a double click is one click
   override func accessibilityPerformPress() -> Bool { click(); return true }
 }
-private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true } }
+// Files dragged onto it are the bar's (Drop), not the web page's: that would open them in itself. Other drags, words, go on to it.
+private final class Page: WKWebView {
+  var over: (Bool) -> Void = { _ in }, take: (NSDraggingInfo) -> Void = { _ in }
+  override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { guard Drop.has(s) else { return super.draggingEntered(s) }; over(true); return .copy }
+  override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { Drop.has(s) ? .copy : super.draggingUpdated(s) }
+  override func draggingExited(_ s: NSDraggingInfo?) { over(false); super.draggingExited(s) }
+  override func performDragOperation(_ s: NSDraggingInfo) -> Bool { guard Drop.has(s) else { return super.performDragOperation(s) }; over(false); take(s); return true }
+}
+
+// Files dragged onto the bar or the menu-bar icon: from Finder they're files already; Photos, Mail, Safari and the like make them
+// for us (promises); a picture with no file becomes a PNG. Those two go in a folder of our own; files.mjs then copies them all.
+enum Drop {
+  static let types: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff] + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) }
+  static func has(_ s: NSDraggingInfo) -> Bool { s.draggingPasteboard.canReadObject(forClasses: [NSURL.self, NSFilePromiseReceiver.self, NSImage.self], options: [.urlReadingFileURLsOnly: true]) }
+  @MainActor static func files(_ s: NSDraggingInfo, got: @escaping @MainActor ([URL]) -> Void) {
+    let pb = s.draggingPasteboard, dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dropped-\(UUID().uuidString)")
+    if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty { return got(urls) }
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    if let promises = pb.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver], !promises.isEmpty {
+      var urls: [URL] = [], left = promises.reduce(0) { $0 + max(1, $1.fileTypes.count) }
+      for p in promises { p.receivePromisedFiles(atDestination: dir, operationQueue: .main) { url, error in MainActor.assumeIsolated { if error == nil { urls.append(url) }; left -= 1; if left == 0 { got(urls) } } } }
+    } else if let image = (pb.readObjects(forClasses: [NSImage.self]) as? [NSImage])?.first, let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+      let to = dir.appendingPathComponent("Picture.png"); if (try? png.write(to: to)) != nil { got([to]) }
+    }
+  }
+}
+
+// Pictures of your files for the page, at yolasso://thumb/<id>: a photo (HEIC too), or a video's poster, made small. Only the
+// files in the attachments folder, found by id, as files.mjs keeps them. A video's poster takes a moment: the page tries again.
+@MainActor final class Thumbs: NSObject, WKURLSchemeHandler {
+  func webView(_: WKWebView, start task: WKURLSchemeTask) {
+    guard let url = task.request.url, let data = Thumbs.picture(url.lastPathComponent) else { return task.didFailWithError(URLError(.fileDoesNotExist)) }
+    task.didReceive(URLResponse(url: url, mimeType: "image/jpeg", expectedContentLength: data.count, textEncodingName: nil)); task.didReceive(data); task.didFinish()
+  }
+  func webView(_: WKWebView, stop _: WKURLSchemeTask) {}
+  static func picture(_ id: String) -> Data? {
+    guard id.range(of: "^[A-Za-z0-9_-]{12}$", options: .regularExpression) != nil else { return nil }
+    let root = Paths.data + "/attachments", days = ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).sorted().reversed()
+    for d in days {
+      guard let j = FileManager.default.contents(atPath: "\(root)/\(d)/\(id).json"), let m = try? JSONSerialization.jsonObject(with: j) as? [String: Any] else { continue }
+      return (m["kind"] as? String == "video" ? m["poster"] : m["kind"] as? String == "image" ? m["file"] : nil).flatMap { $0 as? String }.flatMap(small)
+    }
+    return nil
+  }
+  private static func small(_ path: String) -> Data? {
+    let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 240] as CFDictionary
+    guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil), let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opts) else { return nil }
+    let out = NSMutableData(); guard let dst = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(dst, img, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+    return CGImageDestinationFinalize(dst) ? out as Data : nil
+  }
+}
 
 // The floating bar: one window, made once and kept hidden, showing Resources/bar.html. It never takes the keyboard from
 // your app, except when opened for typing.
 @MainActor final class Bar: NSObject, WKScriptMessageHandler {
   var message: ([String: Any]) -> Void = { _ in }, swipedAway: () -> Void = {}
+  var dropped: ([URL]) -> Void = { _ in }      // files you dropped on it
+  private(set) var dragging = false            // files are being dragged over it: it stays, and says what a drop does
   private(set) var visible = false
   var hasKeyboard: Bool { panel.isKeyWindow }
   // The words you selected in the open conversation. For ⌘C the bar needs the keyboard: it takes it when you've selected them, your app
@@ -83,7 +138,7 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
   }
   private func copySelected() -> Bool { guard !selected.isEmpty else { return false }; message(["copy": selected]); select(""); ui("forget"); return true }
   func unselect() { ui("unselect") }
-  private let panel: Panel, page: WKWebView
+  private let panel: Panel, page: Page
   private var height = 46.0, swipe: Swipe?
 
   private let width = 460.0, margin = 12.0
@@ -95,11 +150,15 @@ private final class Page: WKWebView { override func acceptsFirstMouse(for _: NSE
   override init() {
     panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let conf = WKWebViewConfiguration()
+    conf.setURLSchemeHandler(Thumbs(), forURLScheme: "yolasso")      // before the page is made: it takes a copy
     page = Page(frame: .zero, configuration: conf)
     super.init()
     conf.userContentController.add(self, name: "voice")
     page.setValue(false, forKey: "drawsBackground")
     panel.contentView = page
+    page.registerForDraggedTypes(Drop.types)
+    page.over = { [weak self] on in guard let self, dragging != on else { return }; dragging = on; ui("dropping", on) }
+    page.take = { [weak self] s in Drop.files(s) { self?.dropped($0) } }
     panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
     panel.hidesOnDeactivate = false; panel.becomesKeyOnlyIfNeeded = true; panel.isReleasedWhenClosed = false
     panel.level = .popUpMenu

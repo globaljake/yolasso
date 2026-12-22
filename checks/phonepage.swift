@@ -1,5 +1,5 @@
 // Checks the phone page (helpers/phone.html) in WebKit, the engine of the iPhone's browser: talking, fixing your words, sending,
-// talk back, what you can select and copy, the links, and that the conversation stands still while you select. The server is pretend, the window is far off the screen, and it never
+// files and photos, talk back, what you can select and copy, the links, and that the conversation stands still while you select. The server is pretend, the window is far off the screen, and it never
 // touches the clipboard, the microphone or the sound.
 //   mkdir -p .build/w && swiftc -swift-version 5 -parse-as-library checks/phonepage.swift -o .build/w/phonepage && .build/w/phonepage [folder]
 // With a folder, it also puts pictures of going to your other computers there.
@@ -27,6 +27,17 @@ window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16)
 window.webkitSpeechRecognition = window.SpeechRecognition = class { constructor() { S.recs.push(this); } start() {} stop() { this.stopped = true; } abort() { this.aborted = true; } audio() { this.onaudiostart?.(); } hear(...parts) { this.onresult?.({ results: parts.map((t) => [{ transcript: t }]) }); } };
 const press = (type) => $('orb').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true })), tap = () => { press('pointerdown'); press('pointerup'); }, hear = (...w) => S.recs.at(-1).hear(...w), ends = (...all) => S.events.push({ ev: 'sent' }, ...all, { ev: 'done' }, null);
 Object.defineProperty(document, 'hidden', { get: () => !!S.hidden });      // the window can't be seen: S.hidden says if the page is
+// Uploads: they go up when S.holdUploads lets them (x.finish()), with S.uploadStatus, and say what the computer would.
+window.XMLHttpRequest = class {
+  constructor() { (S.xhrs ??= []).push(this); this.upload = {}; this.headers = {}; }
+  open(m, u) { this.url = new URL(u, 'http://x'); } setRequestHeader(k, v) { this.headers[k] = v; } abort() { this.aborted = true; this.onabort?.(); }
+  send(body) { this.body = body; this.upload.onprogress?.({ lengthComputable: true, loaded: 3, total: 10 }); if (!S.holdUploads) setTimeout(() => this.finish(), 20); }
+  finish() {
+    if (this.aborted || this.status) return; const q = (k) => this.url.searchParams.get(k), type = q('type'), n = S.ups = (S.ups ?? 0) + 1, src = URL.createObjectURL(this.body);
+    const kind = type.startsWith('image/') ? 'image' : type.startsWith('video/') ? 'video' : type === 'application/pdf' ? 'pdf' : 'file';
+    this.status = S.uploadStatus ?? 200; this.responseText = JSON.stringify({ id: 'file' + String(n).padStart(8, '0'), name: q('name'), type, size: this.body.size, kind, src, ...(kind === 'image' && { thumb: src }) }); this.onload();
+  }
+};
 Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { if (S.locked) throw 1; S.copied.push(t); } } });
 const A = { terminal: 't1', name: 'calendar', app: 'Claude Code', machine: '', space: 'main', status: 'idle', hello: 'Calendar.' }, B = { ...A, terminal: 't2', name: 'web shop', status: 'blocked', last: 'Which colour?', hello: 'Web shop, and it needs you.' }; let P = A; const ok = (o) => ({ ok: true, status: 200, json: async () => o });
 window.fetch = async (u, o) => {
@@ -182,7 +193,7 @@ window.fetch = async (u, o) => {
     // An older page's setting: conversation mode off is talk back off.
     expect(yes("!document.querySelector('#mode, #kb, #end')"), "no mode switch, and no Type button"); _ = js("localStorage.setItem('speak', '0'); localStorage.setItem('dest', '{broken')")
     page.loadHTMLString(read("phone.html").replacingOccurrences(of: "__SYNC__", with: read("sync.js")), baseURL: URL(string: "https://phone.example/?k=x")!); wait(0.5); soon("typeof back !== 'undefined' && !back && document.querySelectorAll('#feed .reply').length > 0", "an older setting is kept")
-    qa(); switching()
+    qa(); attachments(); switching()
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 
@@ -203,7 +214,7 @@ window.fetch = async (u, o) => {
     func soon(_ c: String, _ what: String) { expect(until(c), what + ": " + text("JSON.stringify([mode, $('hint').textContent, $('t').value, reach, S.sent.slice(-2)])")) }
     load(); soon("document.querySelectorAll('#feed .reply').length > 0", "the page"); shot("9a-phone-chat")
     // The text box is as tall as the button, and grows with longer words, up to about five lines.
-    expect(text("$('t').offsetHeight + ' ' + $('orb').offsetHeight") == "60 60", "box and button match: \(text("$('t').offsetHeight + ' ' + $('orb').offsetHeight"))")
+    expect(text("$('box').offsetHeight + ' ' + $('orb').offsetHeight") == "60 60", "box and button match: \(text("$('box').offsetHeight + ' ' + $('orb').offsetHeight"))")
     _ = js("$('t').value = 'I am confused on why we did not think of this before. Just skipped our mind? And can it show all of it while I type more lines?'; $('t').dispatchEvent(new Event('input', { bubbles: true }))"); wait(0.2)
     expect(text("String($('t').offsetHeight > 90 && $('t').offsetHeight <= 150)") == "true", "it grows: \(text("$('t').offsetHeight"))"); shot("9a2-phone-long-typing")
     _ = js("$('t').value = ''; $('t').dispatchEvent(new Event('input', { bubbles: true }))"); wait(0.2)
@@ -306,6 +317,81 @@ window.fetch = async (u, o) => {
     // On its side.
     page.setFrameSize(.init(width: 844, height: 390)); page.window?.setContentSize(.init(width: 844, height: 390)); wait(0.4); shot("9e-phone-landscape"); page.window?.setContentSize(.init(width: 390, height: 780)); page.setFrameSize(.init(width: 390, height: 780)); wait(0.3)
     load()
+  }
+  // Files: + opens the phone's picker; what you pick waits in the box as squares while it goes up; the arrow sends them, with
+  // words or without; they show in the conversation like a text; a tap opens them full screen. Pictures of it, too.
+  static func attachments() {
+    let read = { (f: String) in try! String(contentsOfFile: "helpers/" + f, encoding: .utf8) }
+    page.loadHTMLString(read("phone.html").replacingOccurrences(of: "__SYNC__", with: read("sync.js")), baseURL: URL(string: "https://phone.example/?k=x")!); wait(0.5)
+    _ = js("document.head.insertAdjacentHTML('beforeend', '<style>* { transition: none !important; } .rope, .rope path { animation: none !important; }</style>')")
+    func soon(_ c: String, _ what: String) { expect(until(c), what + ": " + text("JSON.stringify([mode, $('hint').textContent, $('t').value, tray.map((it) => [it.name, it.p, it.err, !!it.up]), S.sends.slice(-1)])")) }
+    soon("document.querySelectorAll('#feed .reply').length > 0 && reach === true", "the page")
+    // Made-up files: two pictures drawn here, a video that isn't one, a PDF and a sheet. Picked the way the phone's picker gives them.
+    _ = js("""
+      const draw = window.tdraw = (w, h, paint) => { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d')); return c; };
+      const line = window.tline = (g, pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
+      window.chart = draw(600, 450, (g) => { g.fillStyle = '#131722'; g.fillRect(0, 0, 600, 450); g.strokeStyle = '#232838'; g.lineWidth = 3; for (const y of [110, 225, 340]) line(g, [[0, y], [600, y]]);
+        g.strokeStyle = '#3ecf8e'; g.lineWidth = 12; line(g, [[0, 350], [60, 310], [110, 330], [170, 240], [220, 260], [280, 180], [330, 210], [390, 140], [440, 170], [500, 90], [560, 120], [600, 70]]); g.strokeStyle = '#ffc93c'; g.lineWidth = 6; g.setLineDash([20, 15]); line(g, [[0, 180], [600, 180]]); });
+      window.sketch = draw(600, 450, (g) => { g.fillStyle = '#f2efe7'; g.fillRect(0, 0, 600, 450); g.lineWidth = 10; g.strokeStyle = '#2b2f3a'; g.strokeRect(50, 70, 170, 110); g.strokeRect(380, 70, 170, 110); line(g, [[220, 125], [380, 125]]); line(g, [[135, 180], [260, 280]]); line(g, [[465, 180], [340, 280]]); g.strokeStyle = '#e0632f'; g.strokeRect(215, 280, 170, 110); });
+      window.fileOf = (c, name) => new Promise((ok) => c.toBlob((b) => ok(new File([b], name, { type: 'image/png' })), 'image/png'));
+      window.pickFiles = (files) => { const d = new DataTransfer(); files.forEach((f) => d.items.add(f)); $('file').files = d.files; $('file').dispatchEvent(new Event('change')); };
+      window.pdf = new File(['%PDF-1.4 '.repeat(280000)], 'Chart spec.pdf', { type: 'application/pdf' }); window.csv = new File(['a,b\\n'.repeat(21500)], 'trades.csv', { type: 'text/csv' }); window.clipFile = new File(['not really'], 'clip.mp4', { type: 'video/mp4' });
+      window.opened = []; window.open = (u) => { opened.push(u); };
+    """)
+    // The + is left of the box, and nothing's in it yet.
+    expect(yes("$('add').offsetWidth === 44 && $('add').getBoundingClientRect().right <= $('box').getBoundingClientRect().left && $('tray').hidden && !document.querySelector('[type=file]').checkVisibility()"), "the + button, and a hidden picker")
+    expect(yes("$('file').multiple && $('file').accept === '*/*'"), "any files, more than one"); _ = js("$('file').click = () => { window.picker = true; }; $('add').click()"); expect(yes("window.picker"), "the + opens the picker")
+    // Picked: squares in the box, above your words, each with a bar while it goes up. The arrow is there with no words.
+    _ = js("S.holdUploads = true; S.sends = []; pickFiles([await fileOf(chart, 'chart.png'), await fileOf(sketch, 'sketch.png')])")
+    soon("document.querySelectorAll('#tray .sq').length === 2", "two squares")
+    expect(yes("$('tray').parentElement === $('box') && $('tray').getBoundingClientRect().bottom <= $('t').getBoundingClientRect().top && [...document.querySelectorAll('.sq')].every((e) => e.offsetWidth === 84 && e.offsetHeight === 84)"), "84px squares inside the box, above the words")
+    expect(yes("document.querySelectorAll('.sq.up').length === 2 && document.querySelector('.sq').style.getPropertyValue('--p').trim() === '0.3' && S.xhrs.length === 2 && S.xhrs.every((x) => x.headers['x-yolasso-key'] === KEY && KEY && x.url.pathname === '/upload')"), "going up, with the key: \(text("JSON.stringify(S.xhrs.map((x) => [x.headers, x.url.href]))"))")
+    expect(yes("document.body.classList.contains('arrow') && $('orb').getAttribute('aria-label') === 'Send' && $('hint').textContent.startsWith('Tap to send')"), "the send arrow, with no words: \(text("$('hint').textContent"))")
+    _ = js("$('t').value = 'Here is the chart and my sketch'; grow()"); shot("10a-picked")
+    // Sent before they're up: it waits for them, then goes with their ids.
+    _ = js("$('type').requestSubmit()"); soon("$('hint').textContent.startsWith('Sending once your files are up') && !S.sends.length", "it waits for the files")
+    _ = js("S.xhrs.forEach((x) => x.finish())"); soon("S.sends.length === 1", "then it's sent")
+    expect(yes("S.sends[0].words === 'Here is the chart and my sketch' && S.sends[0].files.join() === 'file00000001,file00000002' && $('tray').hidden && !tray.length"), "with the files: \(text("JSON.stringify(S.sends[0])"))")
+    let last = "[...document.querySelectorAll('#feed > .sent')].at(-1)"
+    expect(yes("\(last).querySelectorAll('.media.n2 .tile img').length === 2 && \(last).querySelector('.media + .you').textContent === 'Here is the chart and my sketch' && \(last).querySelector('.meta').textContent === '2 photos · sent to calendar'"), "photos side by side, the words under them: \(text("\(last)?.outerHTML.slice(0, 300)"))")
+    expect(text("[...\(last).querySelectorAll('.tile')].map((t) => getComputedStyle(t).borderRadius).join() + ' ' + getComputedStyle(\(last).querySelector('.media')).borderRadius") == "6px,6px 20px", "rounded: 20px outside, 6px between")
+    _ = js("ends({ ev: 'text', text: 'The dashed line is the old target. It stops updating after the box on the right. Want me to fix it?' })"); soon("!busy", "answered")
+    // The log has it now, with the computer's copies: still shown once.
+    _ = js("window.sentItem = (text, files) => ({ kind: 'you', text, files }); window.fileItem = (id, name, kind, extra = {}) => ({ id, name, kind, type: '', size: 0, ...extra }); S.items = [...S.items, sentItem('Here is the chart and my sketch', [fileItem('file00000001', 'chart.png', 'image', { thumb: chart.toDataURL() }), fileItem('file00000002', 'sketch.png', 'image', { thumb: sketch.toDataURL() })]), bot('The dashed line is the old target. It stops updating after the box on the right. Want me to fix it?')]")
+    wait(3.5); expect(yes("document.querySelectorAll('#feed .sent').length === 1 && document.querySelectorAll('#feed .reply').length === S.items.filter((i) => i.kind === 'say').length"), "shown once: \(text("document.querySelectorAll('#feed .sent').length"))"); shot("10b-sent")
+    // A tap: full screen, the others a swipe or a dot away, and back.
+    _ = js("\(last).querySelector('.tile').click()"); soon("$('viewer').classList.contains('on') && $('vbody').querySelector('img')", "the viewer")
+    expect(yes("$('vwho').querySelector('b').textContent === 'You, to calendar' && /^Today .* · 1 of 2$/.test($('vwho').querySelector('small').textContent) && $('vdots').children.length === 2 && $('vcap').textContent === 'Here is the chart and my sketch' && document.querySelector('header').inert && document.activeElement === $('vx')"), "who, when, which and the words: \(text("$('vwho').textContent"))")
+    shot("10c-viewer")
+    _ = js("$('vdots').children[1].click()"); expect(text("$('vwho').querySelector('small').textContent").hasSuffix("2 of 2"), "a dot goes to the other")
+    _ = js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))"); expect(text("$('vwho').querySelector('small').textContent").hasSuffix("1 of 2"), "and back")
+    _ = js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))"); expect(yes("!$('viewer').classList.contains('on') && !document.querySelector('header').inert && !$('vbody').innerHTML"), "Escape closes it")
+    _ = js("\(last).querySelectorAll('.tile')[1].click()"); soon("$('viewer').classList.contains('on')", "open again"); _ = js("$('vx').click()"); expect(yes("!$('viewer').classList.contains('on')"), "the ✕ closes it")
+    // One that doesn't go up: red, Tap to retry. Then it does. ✕ takes one out.
+    _ = js("S.holdUploads = false; S.uploadStatus = 500; pickFiles([csv])"); soon("document.querySelector('.sq.bad')?.textContent.includes('Tap to retry')", "failed: tap to retry"); shot("10d-failed")
+    _ = js("S.uploadStatus = 200; document.querySelector('.sq.bad .redo').click()"); soon("tray[0]?.up && !document.querySelector('.sq.bad')", "tried again, and it went")
+    _ = js("document.querySelector('.sq .x').click()"); expect(yes("!tray.length && $('tray').hidden && !document.body.classList.contains('arrow')"), "taken out")
+    // Files alone: a tap on the arrow sends them, with no words. Cards for them, in their colours, that open the file.
+    _ = js("S.sends = []; pickFiles([pdf, csv])"); soon("tray.length === 2 && tray.every((it) => it.up)", "two files up"); _ = js("press('pointerdown'); press('pointerup')")
+    soon("S.sends.length === 1 && S.sends[0].words === '' && S.sends[0].files.length === 2 && !mode", "a tap sends them, and doesn't listen"); _ = js("ends()"); soon("!busy", "done")
+    expect(yes("\(last).querySelectorAll('.card').length === 2 && !\(last).querySelector('.you') && \(last).querySelector('.card b').textContent === 'Chart spec.pdf' && \(last).querySelector('.card small').textContent === '2.4 MB'"), "two cards, no words: \(text("\(last).textContent"))")
+    expect(text("[...\(last).querySelectorAll('.badge')].map((b) => b.textContent + ' ' + getComputedStyle(b).backgroundColor).join()") == "PDF rgb(232, 69, 60),CSV rgb(47, 158, 91)", "their badges: \(text("[...\(last).querySelectorAll('.badge')].map((b) => b.textContent + ' ' + getComputedStyle(b).backgroundColor).join()"))")
+    _ = js("\(last).querySelector('.card').click()"); expect(yes("opened.length === 1 && opened[0].startsWith('blob:')"), "a card opens the file: \(text("opened"))")
+    // Holding with files in the box: say something with them.
+    _ = js("S.sends = []; pickFiles([await fileOf(chart, 'again.png')])"); soon("tray[0]?.up", "one more"); _ = js("press('pointerdown')"); wait(0.45)
+    expect(yes("mode === 'hold'"), "holding listens"); _ = js("hear('what about this one'); press('pointerup')"); soon("S.sends.length === 1 && S.sends[0].words === 'what about this one' && S.sends[0].files.length === 1 && !tray.length", "your words, with it"); _ = js("ends()"); soon("!busy", "done")
+    // A video: its square has ▶; in the conversation, its poster, ▶ and how long it is. Three photos make a grid.
+    _ = js("pickFiles([clipFile])"); soon("document.querySelector('.sq .play') && tray[0]?.up", "a video's square"); _ = js("document.querySelector('.sq .x').click()")
+    _ = js("""
+      const vposter = tdraw(400, 466, (g) => { const l = g.createLinearGradient(0, 0, 0, 466); l.addColorStop(0, '#2a3350'); l.addColorStop(1, '#12151d'); g.fillStyle = l; g.fillRect(0, 0, 400, 466); g.fillStyle = '#191c24'; g.fillRect(60, 110, 280, 180); g.strokeStyle = '#3ecf8e'; g.lineWidth = 6; tline(g, [[84, 260], [140, 200], [184, 236], [244, 160], [316, 260]]); });
+      S.items = [sentItem('It freezes right here', [fileItem('vid000000001', 'clip.mov', 'video', { thumb: vposter.toDataURL(), src: 'blob:x', duration: 14 })]), bot('Got it. Is there a spec for how it should work?'),
+        sentItem('', [fileItem('pdf000000001', 'Chart spec.pdf', 'pdf', { size: 2516582, src: '/file?id=pdf000000001&s=x' }), fileItem('csv000000001', 'trades.csv', 'file', { size: 86016, src: '/file?id=csv000000001&s=x' })]), bot('Thanks, reading it now.')]; S.sid = 'c9';
+    """)
+    soon("document.querySelector('#feed .tile .play') && document.querySelectorAll('#feed .card').length === 2", "a video and two files, from the log")
+    expect(text("document.querySelector('#feed .tile .dur').textContent + ' ' + document.querySelector('#feed .tile').getAttribute('aria-label')") == "0:14 Play video, 0:14", "how long it is"); wait(0.3); shot("10e-video-and-files")
+    _ = js("document.querySelector('#feed .tile').click()"); soon("$('vbody').querySelector('video[controls][playsinline]')", "it plays full screen"); _ = js("$('vx').click()")
+    _ = js("S.items = [...S.items, sentItem('Three', ['a', 'b', 'c'].map((n, i) => fileItem('img00000000' + i, n + '.png', 'image', { thumb: (i % 2 ? sketch : chart).toDataURL() })))]")
+    soon("document.querySelector('#feed .media.n3')", "three"); expect(text("getComputedStyle(document.querySelector('#feed .media.n3')).gridTemplateColumns.split(' ').length") == "2", "in two columns"); wait(0.3); shot("10f-three")
   }
   static func switching() {
     let stop = Stop(), read = { (f: String) in try! String(contentsOfFile: "helpers/" + f, encoding: .utf8) }; page.navigationDelegate = stop

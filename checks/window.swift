@@ -7,7 +7,16 @@ import WebKit
 
 struct Key { let title = "Right Option" }
 enum Settings { static let key = Key(); static var talkBack = true, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
-enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
+enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; static let data = NSTemporaryDirectory() + "yolasso-window-\(getpid())" }
+// Files being dragged: only what the bar asks of a drag is real, the pasteboard with them.
+final class Dragged: NSObject, NSDraggingInfo {
+  let draggingPasteboard: NSPasteboard
+  init(_ urls: [URL]) { draggingPasteboard = NSPasteboard(name: .init("yolasso-check-\(UUID().uuidString)")); draggingPasteboard.clearContents(); draggingPasteboard.writeObjects(urls as [NSURL]) }
+  var draggingDestinationWindow: NSWindow? { nil }; var draggingSourceOperationMask: NSDragOperation { .copy }; var draggingLocation: NSPoint { .zero }; var draggedImageLocation: NSPoint { .zero }; var draggedImage: NSImage? { nil }
+  var draggingSource: Any? { nil }; var draggingSequenceNumber: Int { 1 }; func slideDraggedImage(to _: NSPoint) {}; var draggingFormation: NSDraggingFormation { get { .default } set {} }; var animatesToDestination: Bool { get { false } set {} }
+  var numberOfValidItemsForDrop: Int { get { 1 } set {} }; func enumerateDraggingItems(options _: NSDraggingItemEnumerationOptions = [], for _: NSView?, classes _: [AnyClass], searchOptions _: [NSPasteboard.ReadingOptionKey: Any] = [:], using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+  var springLoadingHighlight: NSSpringLoadingHighlight { .none }; func resetSpringLoading() {}
+}
 
 @main @MainActor struct Check {
   static var failed = false
@@ -142,6 +151,33 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p } }
     if !bar.opened { _ = drag(60, 100, 0, 0) }; wait(0.5); f = panel.frame; bar.shrink(); var heights: [Double] = [], still = true
     for _ in 0..<50 { wait(0.01); if heights.last != panel.frame.height { heights.append(panel.frame.height) }; still = still && abs(panel.frame.maxY - f.maxY) < 0.01 && panel.frame.minX == f.minX }
     expect(still, "it stays where it is"); expect(heights.last! < f.height - 100 && heights == heights.sorted(by: >), "it only gets smaller: \(heights)"); print("shrinks in \(heights.count) steps"); expect(!bar.opened && !panel.isKeyWindow, "a glance again")
+    // Files dragged onto it: it says what a drop does, and a drop hands them over. Then they wait as pictures and badges, each with
+    // an x, for your words or the arrow; sent, your message shows them. The pictures come from the attachments folder by id.
+    let day = Paths.data + "/attachments/2026-12-21", pid = "PicPicPic012", fid = "DocDocDoc012"; try? FileManager.default.createDirectory(atPath: day, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(atPath: Paths.data) }
+    let img = NSImage(size: .init(width: 300, height: 200), flipped: false) { r in NSColor.systemTeal.setFill(); r.fill(); NSColor.systemYellow.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 90, dy: 40)).fill(); return true }
+    try? NSBitmapImageRep(data: img.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(day)/\(pid)-chart.png"))
+    try? JSONSerialization.data(withJSONObject: ["id": pid, "name": "chart.png", "kind": "image", "type": "image/png", "file": "\(day)/\(pid)-chart.png"]).write(to: URL(fileURLWithPath: "\(day)/\(pid).json"))
+    let page = panel.contentView as! WKWebView, drop = Dragged([URL(fileURLWithPath: "\(day)/\(pid)-chart.png")]); var dropped: [URL] = []; bar.dropped = { dropped += $0 }
+    _ = js("ui.reset(); ui.glance(); ui.idle({ stopped: true })"); bar.ui("chat", ["of": "t5 a", "items": []]); wait(0.4)
+    expect(page.draggingEntered(drop) == .copy && bar.dragging && js("document.body.classList.contains('dropping')") as? Bool == true, "files over it: it says what a drop does"); shot("dropping")
+    page.draggingExited(drop); _ = page.draggingEntered(Dragged([])); expect(!bar.dragging, "words or nothing: not ours")
+    page.draggingExited(drop); expect(!bar.dragging && js("document.body.classList.contains('dropping')") as? Bool == false, "gone again when they leave")
+    _ = page.draggingEntered(drop); expect(page.performDragOperation(drop) && dropped.map(\.lastPathComponent) == ["\(pid)-chart.png"] && !bar.dragging, "dropped: they're handed over: \(dropped)")
+    let files: [[String: Any]] = [["id": pid, "name": "chart.png", "kind": "image"], ["id": fid, "name": "Q4 trades.pdf", "kind": "pdf"]]
+    bar.ui("files", ["files": files, "hint": "Hold Right Option and say what to do with them", "note": ""]); wait(0.8)
+    expect(js("[...document.querySelectorAll('#tray .file')].map((e) => e.className + ' ' + (e.querySelector('img')?.naturalWidth ?? e.innerText.trim())).join('|')") as? String == "file pic image 240|file PDF\nQ4 trades.pdf", "a picture, made small, and a badge: \(js("[...document.querySelectorAll('#tray .file')].map((e) => e.className + ' ' + (e.querySelector('img')?.naturalWidth ?? e.innerText.trim())).join('|')") ?? "")")
+    expect(js("document.querySelector('#tray .hint').textContent") as? String == "Hold Right Option and say what to do with them", "with what to do"); shot("files")
+    var ids: [String] = []; let had = bar.message; bar.message = { if let id = $0["unattach"] as? String { ids.append(id) }; had($0) }
+    let (rx, ry) = middle("#tray .file .rm"); mouse(rx, ry); expect(click(rx, ry, 1).contains("unattach") && ids == [fid], "the x takes one away: \(ids)")
+    let (gx, gy) = middle("#go"); mouse(gx, gy); expect(click(gx, gy, 1).contains("sendFiles"), "the arrow sends them as they are"); bar.message = had
+    let (cx, cy) = middle("#tray .file img"), home2 = panel.frame; expect(drag(cx, cy, 40, 0).moved == 40, "the bar is still dragged by them"); _ = home2
+    expect(!panel.canBecomeKey && !panel.isKeyWindow, "none of it takes the keyboard")
+    bar.ui("files", ["files": [], "hint": "", "note": ""]); bar.ui("you", ["text": "What do you make of these?", "of": "t5 a", "files": files]); wait(0.8)
+    expect(js("document.getElementById('tray').offsetHeight") as? Int == 0, "sent: the tray is gone")
+    expect(js("[...document.querySelectorAll('.you .att .file')].length + ' ' + document.querySelector('.you .w').textContent") as? String == "2 What do you make of these?", "and your message has them"); _ = js("document.querySelectorAll('.thrown').forEach((e) => e.classList.remove('thrown'))"); shot("sent")
+    bar.ui("chat", ["of": "t6 a", "items": [["kind": "you", "text": "", "files": [files[0]]], ["kind": "say", "text": "A teal chart with a yellow dot."]]]); wait(0.8)
+    expect(js("document.querySelectorAll('.you').length + ' ' + document.querySelector('.you .att img')?.naturalWidth") as? String == "1 240", "files alone, from the agent's log"); shot("alone")
+    bar.ui("files", ["files": [], "hint": "", "note": "folder: Folders can't go yet. Drop the files in it instead."]); wait(0.4); shot("note")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

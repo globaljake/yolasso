@@ -4,6 +4,7 @@
 //   send(address, text)   types it and presses enter
 //   screen(address)       {cols, text, status}
 //   sh(address, script, ...args)  runs a script on the machine that terminal is on
+//   put(address, file, bytes)     writes a file there, and its folder
 import * as herdr from './herdr.mjs';
 import * as rex from './rex.mjs';
 
@@ -19,6 +20,15 @@ export const send = (a, text) => at(a).send(a, text);
 export const screen = (a) => at(a).screen(a);
 export const sh = (a, script, ...args) => (inRex(a) ? rex.sh(a, script, ...args) : herdr.sh(machineOf(a), script, ...args));
 export const spaces = herdr.spaces;
+// Over ssh in one go. Otherwise in pieces small enough to be a script's argument anywhere, up to 25 MB.
+const PIECE = 48 * 1024;
+export async function put(a, file, buf) {
+  if (inRex(a) && await rex.put(a, file, buf)) return;
+  if (buf.length > 25 * 1024 * 1024) throw new Error('too big to send that way');
+  await sh(a, 'mkdir -p "$(dirname "$1")" && : > "$1.part"', file);
+  for (let i = 0; i < buf.length; i += PIECE) await sh(a, 'printf %s "$2" | base64 -d >> "$1.part"', file, buf.subarray(i, i + PIECE).toString('base64'));
+  await sh(a, 'mv -f "$1.part" "$1"', file);
+}
 export async function terminals() {
   const [h, r] = await Promise.allSettled([herdr.list(), rex.list()]), found = r.value ?? [];
   if (h.status === 'rejected' && !found.length) throw h.reason;

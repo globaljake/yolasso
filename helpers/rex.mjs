@@ -141,6 +141,11 @@ export const others = () => hosts(true);
 export const runOn = async (h, script, args, ms) => ((await overSsh(h, h.net)) ? far(h, script, args, { ms }) : hidden(h, undefined, script, args, ms));
 // Runs a small script on the computer that terminal is on: its output, as bytes.
 export async function sh(address, script, ...args) { const h = await hostOf(machineOf(address)); return (await overSsh(h)) ? far(h, script, args) : hidden(h, sessions.get(idOf(address)), script, args); }
+// A file on that computer, over ssh in one go. False when there's no ssh to it.
+export async function put(address, file, buf) {
+  const h = await hostOf(machineOf(address)); if (!(await overSsh(h))) return false;
+  await far(h, 'mkdir -p "$(dirname "$1")" && cat > "$1.part" && mv -f "$1.part" "$1"', [file], { input: buf, ms: 180000 }); return true;
+}
 
 // ---- terminals -------------------------------------------------------------------------------------------------
 

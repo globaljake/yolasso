@@ -12,6 +12,10 @@
 //   in ?v=), /picked (who you're talking to; POST changes it), POST /voice?v=&t= (that agent's own voice, none to go back to the
 //   default; without t, everyone's), POST /send (server-sent events), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
+// Files you send (files.mjs): POST /upload?name=&type= with the file as the body (100 MB at most), then their ids in POST /send's
+// `files`. GET /file?id= gives one back (&thumb=1: its picture), in parts too (Range), for a video. Each file the server hands
+// out comes with `src` and `thumb`: its /file address signed for that file alone (&s=), which needs no key, so an <img> or
+// <video> can show it.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +28,7 @@ import { isTerminal, screen } from './terminals.mjs';
 import * as stream from './stream.mjs';
 import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
+import * as files from './files.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
@@ -35,6 +40,17 @@ if (!key()) { console.error(`no key in ${KEY_FILE}`); process.exit(1); }      //
 const KEY = key(), same = (a) => { const [x, y] = [a ?? '', KEY].map((s) => crypto.createHash('sha256').update(s).digest()); return crypto.timingSafeEqual(x, y); };
 
 process.env.YOLASSO_DATA = path.dirname(path.resolve(KEY_FILE));      // the voices you picked are beside the key too, shared with the app
+files.clean();      // files you sent more than 30 days ago
+
+// A file's own address: signed with the key, for that file only.
+const sign = (id) => crypto.createHmac('sha256', KEY).update('file ' + id).digest('base64url').slice(0, 22);
+const signed = (id, s) => { if (!files.isId(id)) return false; const [x, y] = [sign(id), s].map((v) => Buffer.from(v)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+// A file as the phone gets it: with its addresses, when it's on this computer.
+const linked = (f) => {
+  const m = files.meta(f.id); if (!m) return f; const at = `/file?id=${f.id}&s=${sign(f.id)}`;
+  return { ...f, src: at, ...((m.kind === 'video' || files.thumbOf(m)) && { thumb: at + '&thumb=1' }) };
+};
+const withLinks = (r) => (r?.items ? { ...r, items: r.items.map((i) => (i.files ? { ...i, files: i.files.map(linked) } : i)) } : r);
 
 // Who you're talking to, in a file beside the key: one choice for this computer and every phone. {terminal, name, machine, space}
 const PICKED = path.join(path.dirname(KEY_FILE), 'agent.json');
@@ -108,16 +124,20 @@ const routes = {
   },
   // A reply is read out up to 2,000 characters.
   'GET /tts': async (q, res) => { try { const v = q('v') || voices.voiceOf(q('t')), wav = await say(q('text').slice(0, 2000), v); res.setHeader('x-voice', encodeURIComponent(v)); send(res, 200, 'audio/wav', wav); } catch { send(res, 502, 'text/plain', 'speech failed'); } },
-  'GET /watch': chat((q) => watch(q('t'), +q('at') || 0, q('id'), q('sub'))),
-  'GET /talk': chat(async (q) => ({ ...await talk(q('t'), q('id'), +q('at') || 0), last: last() })),
+  'GET /watch': chat(async (q) => withLinks(await watch(q('t'), +q('at') || 0, q('id'), q('sub')))),
+  'GET /talk': chat(async (q) => ({ ...withLinks(await talk(q('t'), q('id'), +q('at') || 0)), last: last() })),
   'GET /screen': chat((q) => screen(q('t'))),
   'GET /screen/stream': (q, res, req) => (isTerminal(q('t')) ? stream.watch(q('t'), req, res) : send(res, 400, 'text/plain', 'which terminal?')),
+  // Words, files, or both.
   'POST /send': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
-    if (!isTerminal(m?.terminal) || typeof m.words !== 'string' || !m.words) return send(res, 400, 'text/plain', 'terminal and words needed');
+    const ids = m?.files ?? [];
+    if (!Array.isArray(ids) || ids.length > files.MOST) return send(res, 400, 'text/plain', `${files.MOST} files at most`);
+    if (!ids.every((id) => files.meta(id))) return send(res, 400, 'text/plain', "That file isn't here anymore. Pick it again.");
+    if (!isTerminal(m?.terminal) || typeof m.words !== 'string' || (!m.words && !ids.length)) return send(res, 400, 'text/plain', 'terminal and words needed');
     const from = String(m.from ?? 'phone').slice(0, 60); let left = false; write(LAST, from);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : [])]);
+    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
     let buf = '';
     child.stdout.setEncoding('utf8').on('data', (c) => {
       const lines = (buf + c).split('\n'); buf = lines.pop();
@@ -126,6 +146,27 @@ const routes = {
     });
     child.on('close', () => { res.write('data: {"ev":"end"}\n\n'); res.end(); });
     res.on('close', () => child.kill());   // the phone went away: stop following (the agent keeps working)
+  },
+  // A file from the phone: saved, and what it is. Past 100 MB it stops reading and says so.
+  'POST /upload': async (q, res, req) => {
+    const big = () => { res.writeHead(413, { 'content-type': 'text/plain', 'cache-control': 'no-store', connection: 'close' }); res.end(files.TOO_BIG, () => req.destroy()); };
+    if (+(req.headers['content-length'] ?? 0) > files.MAX) return big();
+    const name = q('name').slice(0, 300), type = files.typeFor(name, q('type'));
+    let m; try { m = await files.save(req, name, type); } catch (e) { return e.big ? big() : send(res, 400, 'text/plain', 'The file was cut off. Try again.'); }
+    json(res, linked({ id: m.id, name: m.name, type: m.type, size: m.size, kind: m.kind }));
+  },
+  'GET /file': (q, res, req) => {
+    const m = files.meta(q('id')), file = m && (q('thumb') ? files.thumbOf(m) : m.file); let st;
+    try { st = fs.statSync(file); } catch { return send(res, 404, 'text/plain', m?.kind === 'video' ? 'not ready' : 'not found'); }
+    const r = files.rangeOf(req.headers.range, st.size), type = file === m.file ? m.type : 'image/jpeg';
+    // Opened on its own, a page or a picture that someone sent can't run anything here, or see the key.
+    const head = { 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=604800', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff',
+      'content-security-policy': "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'", 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(m.name)}` };
+    if (r === false) { res.writeHead(416, { ...head, 'content-range': `bytes */${st.size}` }); return res.end(); }
+    const { start, end } = r ?? { start: 0, end: st.size - 1 };
+    res.writeHead(r ? 206 : 200, { ...head, 'content-length': end - start + 1, ...(r && { 'content-range': `bytes ${start}-${end}/${st.size}` }) });
+    if (!st.size) return res.end();
+    fs.createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
   },
 };
 function chat(get) {
@@ -139,10 +180,12 @@ http.createServer({ maxHeaderSize: 1 << 18 }, async (req, res) => {      // a lo
   let url; try { url = new URL(req.url, 'http://x'); } catch { return send(res, 400, 'text/plain', 'bad request'); }
   const q = (k) => url.searchParams.get(k) || '', at = `${req.method} ${url.pathname}`, site = req.headers['sec-fetch-site'];
   // Another web page may only go to this page, or ask if it's there: it can't use anything (ts.net addresses count as one site).
-  const open = at === 'GET /ping' || (at === 'GET /' && req.headers['sec-fetch-mode'] === 'navigate');
+  // A file's signed address is for that file only, from anywhere.
+  const mine = at === 'GET /file' && url.searchParams.has('s') && signed(q('id'), q('s'));
+  const open = at === 'GET /ping' || (at === 'GET /' && req.headers['sec-fetch-mode'] === 'navigate') || mine;
   if (site && !['same-origin', 'none'].includes(site) && !open) return send(res, 403, 'text/plain', 'not from here');
   const k = req.headers['x-yolasso-key'] ?? url.searchParams.get('k');
-  if (!OPEN.includes(at) || url.searchParams.has('k') ? !same(k) : false) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code on your computer again.');
+  if (!mine && (!OPEN.includes(at) || url.searchParams.has('k') ? !same(k) : false)) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code on your computer again.');
   const route = routes[at];
   if (!route) return send(res, 404, 'text/plain', 'not found');
   try { await route(q, res, req); } catch { if (!res.headersSent) send(res, 500, 'text/plain', 'something went wrong'); else res.end(); }

@@ -63,6 +63,26 @@
      mouse is (a page only knows that in the app you're using), and takes the clicks on the x and the lasso. */
   #x { position: absolute; left: 16px; top: 16px; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; background: #2a2e39; border: 1px solid rgba(255,255,255,.16); box-shadow: 0 1px 4px rgba(0,0,0,.4); color: #aab2c2; opacity: 0; transition: opacity .16s; pointer-events: none; }
   #x svg { display: block; width: 8px; height: 8px; margin: 5px; } .over #x, .open #x { opacity: 1; } .onx #x { background: #3a3f4d; color: #fff; } .away ~ #x { opacity: 0 !important; }
+
+  /* Files you dropped on it: small pictures, or a badge with the name, each with an x. They go with your next words, or alone
+     with the arrow. In the conversation your message shows them the same way, smaller. */
+  #tray { display: none; padding: 0 14px 10px; } #tray.on { display: block; }
+  #tray .files { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 2px; } #tray .files::-webkit-scrollbar { height: 0; }
+  #tray .line { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--dim); font-size: 12.5px; }
+  #tray .hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #tray .hint.bad { color: #ff8b94; }
+  .file { position: relative; flex: none; display: flex; align-items: center; gap: 7px; height: 48px; box-sizing: border-box; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid var(--line); }
+  .file.pic { width: 48px; } .file:not(.pic) { max-width: 170px; padding: 0 10px 0 6px; }
+  .file img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; } .file.video::after { content: '▶'; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 20px; height: 20px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 8.5px; line-height: 20px; text-align: center; }
+  .badge { flex: none; width: 30px; height: 34px; border-radius: 6px; display: grid; place-items: center; color: #fff; font: 700 9px -apple-system, system-ui; letter-spacing: .02em; }
+  .file .name { min-width: 0; font-size: 12px; line-height: 1.25; color: #cfd5e2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .rm { position: absolute; right: -5px; top: -5px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,.16); background: #2a2e39; color: #aab2c2; cursor: pointer; display: grid; place-items: center; }
+  .file .rm:hover { color: #fff; background: #3a3f4d; } .file .rm svg { width: 7px; height: 7px; }
+  #tray .files { padding-top: 7px; padding-right: 6px; }      /* room for the x's */
+  #go { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: #ffc93c; color: #15171e; cursor: pointer; display: grid; place-items: center; } #go:hover { background: #ffd666; } #go[hidden], #tray .files:empty { display: none; } #go svg { width: 14px; height: 14px; }
+  .att { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; } .att .file { height: 40px; } .att .file.pic { width: 56px; height: 56px; } .att + .w:not(:empty) { display: block; margin-top: 5px; } .w:empty { display: none; }
+  /* While files are dragged over it: what a drop does, over all of it. */
+  #drop { display: none; position: absolute; inset: 0; z-index: 2; align-items: center; justify-content: center; gap: 9px; border-radius: 22px; border: 1.5px dashed #ffc93c; background: rgba(28,30,38,.97); color: #ffe6a3; font-size: 14px; pointer-events: none; }
+  #drop svg { width: 17px; height: 17px; } .dropping #drop { display: flex; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style></head>
 <body>
@@ -73,7 +93,9 @@
     <button id="tb" role="switch" aria-checked="true" aria-label="Talk back on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" stroke-width="1.2"/><g class="waves"><path d="M10.5 5.8a3 3 0 0 1 0 4.4"/><path d="M12.3 4a5.5 5.5 0 0 1 0 8"/></g><path class="slash" d="M10.5 5.5l4 5M14.5 5.5l-4 5"/></svg></button>
     <div id="who" role="button" aria-haspopup="menu" aria-label="Switch agent"></div>
   </div>
+  <div id="tray"><div class="files"></div><div class="line"><span class="hint"></span><button id="go" aria-label="Send them now"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12V2M2.5 6.5 7 2l4.5 4.5"/></svg></button></div></div>
   <div id="feed"></div>
+  <div id="drop"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v9M5 7.5 9 11.5l4-4M3 13v2h12v-2"/></svg>Drop to send with your next words</div>
 </div>
 <div id="x" aria-hidden="true"><svg viewBox="0 0 8 8"><path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
 <script>
@@ -109,12 +131,26 @@ __SYNC__
   // The top line when you're not talking: the lasso's state, and what is happening.
   const say = (s, txt) => { lasso($('dot'), s); $('t').placeholder = txt; };
   // Add to the conversation. `still`: it was there already, so its rope isn't thrown.
-  const add = (cls, txt, still) => {
+  const add = (cls, txt, still, files) => {
     const d = document.createElement('div'); d.className = cls + (still ? '' : ' thrown');
+    if (files?.length) { const a = d.appendChild(document.createElement('div')); a.className = 'att'; files.forEach((f) => a.append(fileEl(f))); }
     const w = d.appendChild(document.createElement('span')); w.className = 'w'; w.innerHTML = cls === 'reply' ? md(txt) : linked(txt, esc); if (cls === 'reply') speaker(w, txt, again);
     d.raw = txt;
     $('feed').appendChild(d); return d;
   };
+  // A file: its picture (Bar.swift makes them small, at yolasso://thumb/<id>), or a badge with its type and name. A video's
+  // picture may take a moment to be made, so it's asked for again a few times; then it's a badge too.
+  const BADGES = { pdf: '#e8453c', csv: '#2f9e5b', xls: '#2f9e5b', xlsx: '#2f9e5b', numbers: '#2f9e5b', doc: '#3d6fe0', docx: '#3d6fe0', pages: '#3d6fe0' };
+  const fileEl = (f, rm) => {
+    const e = document.createElement('div'), ext = (f.name.match(/\.(\w{1,8})$/)?.[1] ?? '').toLowerCase(); e.title = f.name;
+    const card = () => { e.className = 'file'; e.innerHTML = `<span class="badge" style="background:${BADGES[ext] ?? '#4a5060'}">${esc(ext.slice(0, 4).toUpperCase() || 'FILE')}</span><span class="name">${esc(f.name)}</span>`; if (rm) e.append(rm); };
+    if (!['image', 'video'].includes(f.kind)) card(); else {
+      e.className = `file pic ${f.kind}`; const img = e.appendChild(document.createElement('img')); let n = 0; img.alt = f.name; img.draggable = false;
+      img.onerror = () => (++n < 6 ? setTimeout(() => { img.src = `yolasso://thumb/${f.id}?${n}`; }, 700) : card()); img.src = `yolasso://thumb/${f.id}`; if (rm) e.append(rm);
+    }
+    return e;
+  };
+  let hasFiles = false;
   // Hear a reply again: the app says it, and calls ui.again(false) when it's over.
   let saying = null;
   const again = (reply, text) => { const stop = saying === reply; ui.again(false); if (!stop) { saying = reply; speaking(reply, true); } clearTimeout(restTimer); post({ again: stop ? '' : text }); };
@@ -136,7 +172,7 @@ __SYNC__
   // What's there: clickable, words, or something to drag the bar by.
   const what = (x, y) => {
     const e = document.elementFromPoint(x, y), at = (s) => e?.closest(s);
-    return at('#dot, #who, #tb, .again, a') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
+    return at('#dot, #who, #tb, .again, a, #tray button') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
   };
 
   // Going quiet: after `ms` ask the app to put the bar away. It may say "not yet" (mouse on it, still talking),
@@ -173,19 +209,30 @@ __SYNC__
     type() { say('idle', 'Type a message, then Enter'); },
     live() { $('t').placeholder = 'Listening…'; },
     idle(m) { closed(); say('idle', m?.stopped ? HINT : m?.tap ?? "Didn't catch that"); rest(m?.tap ? 4000 : 2500); },
-    you(m) { unselect(); wake(); lastReply = ''; closed(); of ??= m.of; answer = null; mine = mark(add('you', m.text), 'you', m.text, true); say('sent', 'Sending…'); resize(); },
+    you(m) { unselect(); wake(); lastReply = ''; closed(); of ??= m.of; answer = null; mine = mark(add('you', m.text, false, m.files), 'you', m.text, true, m.files); say('sent', 'Sending…'); resize(); },
     news(m) { wake(); closed(); lastReply = m.text; resize(); },   // said by the agent on its own; `chat` has shown it
     // The conversation in the agent's log, with what you said on your phone. `of`: its terminal and which chat.
     chat(m) {
       if (of && !m.of.startsWith(of)) unselect(); else if (still()) return calm(() => ui.chat(m), 'chat');
       if (of && !m.of.startsWith(of)) { $('feed').innerHTML = ''; low = true; resize(); } of = m.of; answer = null; const first = !$('feed').childElementCount;
-      if (!sync($('feed'), m.items, (i) => add(i.kind === 'say' ? 'reply' : 'you', i.text, first))) return;
+      if (!sync($('feed'), m.items, (i) => add(i.kind === 'say' ? 'reply' : 'you', i.text, first, i.files))) return;
       const t = $('feed').lastElementChild.textContent; if ($('t').readOnly && restTimer) rest(READ_MS(t)); resize();
     },
     again() { if (saying) speaking(saying, false); saying = null; },
     speaking() { wake(); say('talk', 'Speaking…'); },
     spoken() { say('idle', HINT); rest(8000); },
     value() { return $('t').value; },
+    // The files you dropped, waiting for your words: {files, hint, note}. A note is what went wrong with one.
+    files(m) {
+      hasFiles = m.files.length > 0; $('tray').classList.toggle('on', hasFiles || !!m.note); $('go').hidden = !hasFiles;
+      const h = $('tray').querySelector('.hint'); h.textContent = m.note || m.hint; h.classList.toggle('bad', !!m.note);
+      $('tray').querySelector('.files').replaceChildren(...m.files.map((f) => {
+        const x = document.createElement('button'); x.className = 'rm'; x.setAttribute('aria-label', `Remove ${f.name}`); x.innerHTML = '<svg viewBox="0 0 8 8"><path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+        x.onclick = (e) => { e.stopPropagation(); post({ unattach: f.id }); }; return fileEl(f, x);
+      }));
+      if (hasFiles || m.note) wake(); resize();
+    },
+    dropping(on) { if (on) wake(); document.body.classList.toggle('dropping', on); },
     event(e) {
       wake();
       // While you're already talking again, the top line is yours: only the conversation below updates.
@@ -208,7 +255,7 @@ __SYNC__
   // Pressing and moving drags the bar from anywhere (Bar.swift), but not from a speaker, from your words while you type, or from
   // the words of an open conversation: those you select. There the bar waits to hear which of the two it is.
   window.addEventListener('mousedown', (e) => {
-    if (e.target.closest?.('.again, #tb') || (e.target === $('t') && !$('t').readOnly && document.hasFocus())) return post({ still: true });
+    if (e.target.closest?.('.again, #tb, #tray button') || (e.target === $('t') && !$('t').readOnly && document.hasFocus())) return post({ still: true });
     had = picked(); onWords = e.button === 0 && isOpen && !!e.target.closest?.('.w');
     if (onWords) { link = e.target.closest('a') && document.caretRangeFromPoint(e.clientX, e.clientY); if (link) { link.x = e.clientX; link.y = e.clientY; e.preventDefault(); getSelection().removeAllRanges(); } return post({ still: true }); }
     post({ drag: true }); e.preventDefault();
@@ -220,7 +267,8 @@ __SYNC__
   });
   window.addEventListener('mouseup', () => { if (onWords) { onWords = false; setTimeout(tellPicked); } });
   window.addEventListener('click', (e) => { if (had && e.clientX > 0 && !e.target.closest?.('.w')) unselect(); });      // beside the words: nothing selected any more (after a drag it's far off, see Bar.swift)
-  $('tb').addEventListener('click', (e) => { e.stopPropagation(); post({ talkBack: true }); });      // the app turns it over, and says how it is now (ui.speaker)
+  $('tb').addEventListener('click', (e) => { e.stopPropagation(); post({ talkBack: true }); });
+  $('go').addEventListener('click', (e) => { e.stopPropagation(); post({ sendFiles: true }); });      // the files alone, or with what you typed      // the app turns it over, and says how it is now (ui.speaker)
   $('who').addEventListener('click', () => { const r = $('who').getBoundingClientRect(); post({ agents: true, right: r.right, bottom: r.bottom - 8 }); });
   // A click on the conversation opens it. Not one that stops a replay, or one on a link: the app opens that in your browser.
   $('feed').addEventListener('click', (e) => {
@@ -260,7 +308,7 @@ __SYNC__
     else post({ swipe: 'move', x: sw.x, y: sw.y });
   }, { passive: false });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !$('t').readOnly && $('t').value.trim()) { e.preventDefault(); post({ submit: $('t').value.trim() }); }
+    if (e.key === 'Enter' && !$('t').readOnly && ($('t').value.trim() || hasFiles)) { e.preventDefault(); post({ submit: $('t').value.trim() }); }
     if (e.key === 'Escape') { e.preventDefault(); post({ escape: true }); }
   });
   say('idle', 'One moment…'); resize();

@@ -33,7 +33,8 @@ enum Voice {
 }
 @MainActor final class Bar {
   var message: ([String: Any]) -> Void = { _ in }, swipedAway = {}, hasKeyboard = false, menuOpen = false, mouseOver = false, opened = false, up = false, did: [String] = []
-  func ui(_ fn: String, _ a: Any? = nil) { let d = a as? [String: Any]; did.append(fn + (d?["of"].map { " \($0)" } ?? "")) }
+  var dropped: ([URL]) -> Void = { _ in }, dragging = false, last: [String: [String: Any]] = [:]      // last: what each ui call was given last
+  func ui(_ fn: String, _ a: Any? = nil) { let d = a as? [String: Any]; did.append(fn + (d?["of"].map { " \($0)" } ?? "")); if let d { last[fn] = d } }
   var typed = ""; func value(_ got: @escaping (String) -> Void) { got(typed) }
   var selected = ""; func unselect() { selected = ""; did.append("unselect") }; func show() { up = true }; func hide() { up = false; opened = false }; func shrink() { opened = false; did.append("shrink") }; func listening(_: Bool) {}; func takeKeyboard() {}; func giveKeyboardBack() {}; func open(_: NSMenu, right _: Double, bottom _: Double) {}
 }
@@ -153,6 +154,26 @@ enum Voice {
     // Turned off in Settings: none of them, and the microphone leaves nothing out.
     Settings.sounds = false; t = start(); played = []; t.listenForKeys(); talked("hello"); answer(t); Run.running("voice")?.end(); t.bar.typed = ""; Run.running("follow")!.say(chat("a", news: ["Later."])); t.keys.down(); expect(t.ears.quiet == 0, "with sounds off it hears from the start"); t.ears.failed("No microphone"); t.keys.down(); t.keys.escape(); Run.running("bridge.mjs")?.say(["ev": "error"])
     expect(played.isEmpty, "with sounds off, none: \(played)"); Settings.sounds = true
+    // Files dropped on the bar or the icon: copied in by files.mjs, shown, sent with your next words by id (as the server does
+    // for the phone's, bridge.mjs makes the "(Attached: …)" line), then cleared. Or sent alone with the arrow.
+    let shownFiles = { (t: Talk) in (t.bar.last["files"]?["files"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+    let dropped = { (t: Talk, ids: [String]) in t.bar.dropped(ids.map { URL(fileURLWithPath: "/Users/me/Desktop/\($0).png") }); let r = Run.running("files.mjs")!; ids.forEach { r.say(["id": $0, "name": "\($0).png", "kind": "image", "type": "image/png", "size": 9]) }; r.end() }
+    t = start(); answer(t); Run.running("voice")!.end(); dropped(t, ["a1", "b2"])
+    expect(Run.all.last { $0.args.contains("files.mjs") }?.args == ["files.mjs", "add", "/Users/me/Desktop/a1.png", "/Users/me/Desktop/b2.png"], "dropped files are copied in by files.mjs")
+    expect(shownFiles(t) == ["a1", "b2"] && (t.bar.last["files"]?["hint"] as? String)?.hasPrefix("Hold key and say") == true, "and shown, with what to do: \(shownFiles(t))")
+    t.bar.message(["unattach": "a1"]); expect(shownFiles(t) == ["b2"], "the x takes one away")
+    t.bar.message(["rest": true]); wait(0.5); expect(t.bar.up, "waiting files keep the bar there")
+    t.bar.message(["submit": "look at this"]); expect(Run.running("bridge.mjs")?.args == ["bridge.mjs", "t1", "look at this", "--files=b2"], "your next words take them: \(Run.running("bridge.mjs")?.args ?? [])")
+    expect((t.bar.last["you"]?["files"] as? [[String: Any]])?.compactMap { $0["id"] as? String } == ["b2"] && shownFiles(t).isEmpty, "your message shows them, and they're cleared")
+    answer(t); Run.running("voice")?.end(); t.bar.message(["submit": "and now?"]); expect(Run.running("bridge.mjs")?.args == ["bridge.mjs", "t1", "and now?"], "only once")
+    t = start(); answer(t); t.listenForKeys(); dropped(t, ["c3"]); t.keys.down(); t.keys.up(); t.bar.typed = "what is it"; t.ears.done("what is it"); expect(Run.running("bridge.mjs")?.args == ["bridge.mjs", "t1", "what is it", "--files=c3"], "said with the talk key too")
+    t = start(); answer(t); dropped(t, ["d4"]); t.bar.typed = ""; t.bar.message(["sendFiles": true]); expect(Run.running("bridge.mjs")?.args == ["bridge.mjs", "t1", "", "--files=d4"], "the arrow sends them alone")
+    t = start(); answer(t); dropped(t, ["e5"]); t.bar.typed = "typed first"; t.bar.message(["sendFiles": true]); expect(Run.running("bridge.mjs")?.args.dropFirst(2) == ["typed first", "--files=e5"], "with what you typed, if anything")
+    t = start(); answer(t); t.bar.message(["sendFiles": true]); t.bar.message(["submit": ""]); expect(Run.running("bridge.mjs") == nil, "no files, no words: nothing goes")
+    t = start(); answer(t); t.listenForKeys(); dropped(t, ["f6"]); t.keys.down(); t.keys.up(); t.bar.typed = ""; t.ears.done(""); expect(Run.running("bridge.mjs") == nil && shownFiles(t) == ["f6"], "nothing heard: they wait, not sent by a slip of the key")
+    t.bar.message(["close": true]); expect(shownFiles(t).isEmpty && !t.bar.up, "the x drops them with the conversation")
+    t = start(); answer(t); t.close(); t.bar.did = []; t.bar.dropped([URL(fileURLWithPath: "/x/Folder")]); Run.running("files.mjs")!.say(["error": "Folders can't go yet.", "name": "Folder"])
+    expect(t.bar.up && t.bar.did.contains("reset") && t.bar.last["files"]?["note"] as? String == "Folder: Folders can't go yet." && shownFiles(t).isEmpty, "dropped on the icon with the bar away: it comes, and says what went wrong")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

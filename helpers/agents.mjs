@@ -9,6 +9,7 @@ import { NOTE, FROM_APP, isFromApp, unmark, isAloud, conversation, appOf, appNam
 import { placeFor } from './places.mjs';
 import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 import { seen } from './voices.mjs';
+import { attachedIn } from './files.mjs';
 const short = (s, n = 32) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 // Pure: the end of a transcript -> the last thing the agent said, or the question it's waiting on. Plain text, shortened.
@@ -43,11 +44,12 @@ async function lastOf(t, all) {
 }
 
 // Pure: one transcript entry -> what to show when watching: [{kind: you | say | do | out, text}].
+// The files you sent with it come from the "(Attached: …)" line, which isn't shown.
 const yours = (c) => {
   if (isFromApp(c)) return [{ kind: 'app', text: '' }];
-  const aloud = isAloud(c), said = c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(NOTE, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' ');
-  const text = aloud ? said.trim().replace(/^\/(yo)?lasso-converse\b\s*/, '') || 'Catch me up' : said.trim();
-  return text ? [{ kind: 'you', text: short(text, 600), ...(aloud && { aloud }) }] : [];
+  const aloud = isAloud(c), { text: said, files } = attachedIn(c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(NOTE, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' '));
+  const text = aloud ? said.trim().replace(/^\/(yo)?lasso-converse\b\s*/, '') || (files.length ? '' : 'Catch me up') : said.trim();
+  return text || files.length ? [{ kind: 'you', text: short(text, 600), ...(aloud && { aloud }), ...(files.length && { files }) }] : [];
 };
 const textOf = (c) => (typeof c === 'string' ? c : (c || []).map((b) => b.text ?? '').join('\n'));
 export const watchItems = (e) => {
@@ -113,7 +115,7 @@ const LONG = { say: 4000, you: 600 };
 async function watchOther(t, from, id) {
   const chat = await chatOf(t); if (!chat) return { id: '', at: 0, fresh: id !== '', status: statusOf(t), items: [], running: [] };
   const { at, items } = await readChat(chat, id === chat.id ? from : 0);
-  return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => !['end', 'app'].includes(i.kind)).slice(-80).map((i) => ({ kind: i.kind, text: short(i.kind === 'say' ? unmark(i.text) : i.text, LONG[i.kind] ?? 400) })), running: [] };
+  return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => !['end', 'app'].includes(i.kind)).slice(-80).map((i) => ({ kind: i.kind, text: short(i.kind === 'say' ? unmark(i.text) : i.text, LONG[i.kind] ?? 400), ...(i.files && { files: i.files }) })), running: [] };
 }
 // The conversation you've had with an agent through Yo Lasso, wherever you said it, in the chat it's in now (its last 8 MB).
 // Asking again with the `id` and `at` you got is cheap: there are only items if you said something, or a turn ended, since.
@@ -149,14 +151,14 @@ export async function talk(terminal, id = '', at = 0) {
   return { id: c.id, at: c.at, items: items.slice(-60), said: c.ask || unmark((items.findLast(answer) ?? c.items.findLast(answer))?.text ?? '').trim() };
 }
 // For the Mac app, a line of JSON each time it changes, until the app is gone: {id, said, chat: the end of that conversation,
-// news: what the agent said since the last line in turns of its own}.
+// news: what the agent said since the last line in turns of its own}. Your files are in `files`: the bar shows them by id.
 async function follow(terminal) {
   let id, at, heard;
   for (; process.ppid !== 1; await new Promise((r) => setTimeout(r, machineOf(terminal) ? 2000 : 1500))) {
     const r = await talk(terminal, id, at).catch(() => null); if (!r) continue;
     if (r.items && (r.id || id !== '')) {
       const late = r.items.filter((i) => i.late), news = id === r.id || id === '' ? late.filter((i) => !heard.has(i.id)) : [];
-      console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text }) => ({ kind, text })), news: news.map((i) => i.text) }));
+      console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files }) => ({ kind, text, ...(files && { files }) })), news: news.map((i) => i.text) }));
       heard = new Set(late.map((i) => i.id));
     }
     ({ id, at } = r);

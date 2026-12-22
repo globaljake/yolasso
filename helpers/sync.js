@@ -4,8 +4,9 @@
 // What you said here, and the answer, are on screen before the log has them. They're marked as this page's `own`, and
 // recognised in the log later, so nothing shows twice. An answer of our own can differ from the log ("I can't find that
 // agent"), so any answer in its place counts. Anything without a mark (a step, an error) stays with the message above it.
-const keyOf = (kind, text) => kind[0] + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 200);
-const mark = (el, kind, text, own) => Object.assign(el, { k: keyOf(kind, text), own });
+// Files sent with it count too, by id: they can be all there is.
+const keyOf = (kind, text, files) => kind[0] + ((files ?? []).map((f) => f.id).join('') + text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 200);
+const mark = (el, kind, text, own, files) => Object.assign(el, { k: keyOf(kind, text, files), own });
 
 // Pure: the run of messages that is both on screen and in the log: {at: where on screen, from: where in the log, n}. The same
 // words can be there more than once, so the run where most is the same counts, then the one the log has had before: what you
@@ -21,15 +22,15 @@ const overlap = (was, now) => {
   }
   return best;
 };
-// items: the log's messages, [{kind: you | say, text}]. make(item) puts a new one at the end of `box`. Says whether anything changed.
+// items: the log's messages, [{kind: you | say, text, files?}]. make(item) puts a new one at the end of `box`. Says whether anything changed.
 function sync(box, items, make) {
-  const was = [...box.children].filter((e) => e.k), now = items.map((i) => keyOf(i.kind, i.text)), { at, from, n } = overlap(was, now);
+  const was = [...box.children].filter((e) => e.k), now = items.map((i) => keyOf(i.kind, i.text, i.files)), { at, from, n } = overlap(was, now);
   if (!now.length) return false;
   const late = from + n === now.length;      // the log, as it was read, ends here: what we have of our own after it is newer
   const gone = new Set(was.filter((e, i) => (i < at || i >= at + n) && !(e.own && (n ? late && i >= at + n : was.every((x) => x.own))))), first = was.find((e) => !gone.has(e));
   let drop = false; for (const e of [...box.children]) { if (e.k) drop = gone.has(e); if (drop) e.remove(); }
   was.slice(at, at + n).forEach((e, i) => { e.k = now[from + i]; e.own = false; });
-  const put = (i) => mark(make(i), i.kind, i.text, false);
+  const put = (i) => mark(make(i), i.kind, i.text, false, i.files);
   const before = n || first ? items.slice(0, n ? from : undefined) : [], after = n ? items.slice(from + n) : first ? [] : items;
   for (const i of before) box.insertBefore(put(i), first);
   after.forEach(put);

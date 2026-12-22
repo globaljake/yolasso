@@ -1,7 +1,7 @@
 import AppKit
 
 // The menu-bar icon: what you need all the time. The rest is in Settings. Built fresh each time it opens.
-@MainActor final class Menu: NSObject, NSMenuDelegate {
+@MainActor final class Menu: NSObject, NSMenuDelegate, NSWindowDelegate {
   private var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   private let talk: Talk, phone: Phone, setup: Setup, settings: SettingsWindow, computers: Computers, update: Update
 
@@ -18,6 +18,16 @@ import AppKit
     item.button?.image = icon; item.button?.toolTip = "Yo Lasso"
     if icon == nil { item.button?.title = "Yo Lasso" }
     let m = NSMenu(); m.delegate = self; item.menu = m
+    item.button?.window?.registerForDraggedTypes(Drop.types); item.button?.window?.delegate = self      // its window hands drops to us
+  }
+
+  // Files dropped on the icon go with what you say next, as on the bar, which shows them. The icon lights up while they're over it.
+  @objc func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { let ok = Drop.has(s); item.button?.highlight(ok); return ok ? .copy : [] }
+  @objc func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { Drop.has(s) ? .copy : [] }
+  @objc func draggingExited(_: NSDraggingInfo?) { item.button?.highlight(false) }
+  @objc func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+    item.button?.highlight(false); guard Drop.has(s) else { return false }
+    Drop.files(s) { [talk] in talk.attach($0) }; return true
   }
 
   func menuNeedsUpdate(_ m: NSMenu) {

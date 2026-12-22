@@ -2,7 +2,7 @@
 // home folder of its own. Says nothing out loud.
 //   node checks/server.mjs
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -18,6 +18,7 @@ const SAYS = { 'move me': 'Moving you. [lasso: agent notes]', 'about tags': '[la
 if (cmd === 'ls') { if (fs.existsSync(${JSON.stringify(at('broken'))})) process.exit(1); console.log(JSON.stringify({ terminals: ['t1', 't2'].map((address) => ({ address, state: 'live' })) })); }
 if (cmd === 'get' && t === 't9') { const f = ${JSON.stringify(at('t9'))}, n = fs.existsSync(f) ? +fs.readFileSync(f, 'utf8') : 0; fs.writeFileSync(f, String(n + 1)); console.log(JSON.stringify({ address: t, state: 'live', name: 'crush', cwd: '/x', status: { app: 'crush', state: n < 4 || (n > 6 && n < 12) ? 'working' : 'idle' }, status_ms: 1, foreground: { pid: 9 } })); process.exit(0); }
 if (cmd === 'send' && t === 't9') process.exit(0);
+if (cmd === 'exec') { const { spawnSync } = await import('node:child_process'), i = process.argv.indexOf('sh', 3); process.exit(spawnSync('/bin/sh', process.argv.slice(i + 1), { stdio: 'inherit' }).status); }      // another machine: here
 if (cmd === 'get') console.log(JSON.stringify({ address: t, state: 'live', name: { t1: 'trading', t2: 'notes' }[t], cwd: '/x', status: { app: 'claude-code', state: 'idle' }, status_ms: 1, foreground: { pid: +t.slice(1) } }));
 if (cmd === 'send') { add({ type: 'user', message: { content: said } }); spawn(process.execPath, [process.argv[1], 'answer', t, said], { detached: true, stdio: 'ignore' }).unref(); }
 if (cmd === 'answer') { const [k] = Object.keys(SAYS).filter((k) => said.startsWith(k)); await new Promise((r) => setTimeout(r, k === 'slow' ? 1200 : 200)); add({ type: 'assistant', message: { content: [{ type: 'text', text: SAYS[k] ?? 'Hello.' }] } }, { type: 'system', subtype: 'turn_duration' }); }`;
@@ -30,6 +31,9 @@ let n = 0; setInterval(() => say({ t: 'up', d: 1, set: [[3, 'c' + n], [4, 'n' + 
 for (const d of ['bin', 'data', '.claude/sessions', '.claude/projects/p']) fs.mkdirSync(at(d), { recursive: true });
 fs.writeFileSync(at('hc.mjs'), HC); fs.writeFileSync(at('bin/hc'), `#!/bin/sh\nexec "${process.execPath}" "${at('hc.mjs')}" "$@"\n`, { mode: 0o755 }); fs.writeFileSync(at('bin/herdr-app'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 fs.writeFileSync(at('rex.mjs'), REX); fs.writeFileSync(at('bin/rex'), `#!/bin/sh\nexec "${process.execPath}" "${at('rex.mjs')}" "$@"\n`, { mode: 0o755 });
+// Files sent long ago, and lately: only the old ones go when the server starts.
+const ago = (days) => { const d = new Date(Date.now() - days * 86400e3); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); };
+for (const d of [ago(40), ago(29)]) { fs.mkdirSync(at('data/attachments', d), { recursive: true }); fs.writeFileSync(at('data/attachments', d, 'x'), ''); }
 for (const n of [1, 2]) { fs.writeFileSync(at(`.claude/sessions/${n}.json`), JSON.stringify({ sessionId: `chat-t${n}`, startedAt: 1, status: 'idle' })); fs.writeFileSync(at(`.claude/projects/p/chat-t${n}.jsonl`), ''); }
 const server = spawn(process.execPath, [helper('server.mjs'), PORT, at('data/phone.key')], { env: { HOME, TMPDIR: os.tmpdir(), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: 'ignore' });
 
@@ -46,7 +50,7 @@ try {
   const key = fs.readFileSync(at('data/phone.key'), 'utf8'), k = `k=${key}`, send = async (words, from = '1') => (await ask('POST', `/send?${k}`, JSON.stringify({ terminal: 't1', words, speak: true, from }))).body.split('\n\n').filter(Boolean).map((l) => JSON.parse(l.slice(6)));
   const said = (l) => l.filter((e) => e.ev === 'text').map((e) => e.text);
   // Nothing without the key, and nothing it's asked stops it. The page, its icon and /ping need none; a wrong key in the address is turned away.
-  for (const r of ['GET /herd', 'GET /picked', 'POST /picked', 'POST /voice', 'GET /tts', 'GET /watch', 'GET /talk', 'GET /screen', 'GET /screen/stream', 'POST /send', 'GET /computers', 'POST /visit', 'GET /nope']) { const [m, p] = r.split(' '); assert.equal((await ask(m, p)).code, 403, r); assert.equal((await ask(m, `${p}?k=x`)).code, 403, r); assert.equal((await ask(m, p, '', { 'x-yolasso-key': 'x' })).code, 403, r); }
+  for (const r of ['GET /herd', 'GET /picked', 'POST /picked', 'POST /voice', 'GET /tts', 'GET /watch', 'GET /talk', 'GET /screen', 'GET /screen/stream', 'POST /send', 'GET /computers', 'POST /visit', 'POST /upload', 'GET /file', 'GET /nope']) { const [m, p] = r.split(' '); assert.equal((await ask(m, p)).code, 403, r); assert.equal((await ask(m, `${p}?k=x`)).code, 403, r); assert.equal((await ask(m, p, '', { 'x-yolasso-key': 'x' })).code, 403, r); }
   for (const p of ['/', '/icon.png', '/ping', '/xterm/xterm.js', '/xterm/xterm.css', '/xterm/LICENSE']) { assert.equal((await ask('GET', p)).code, 200, p); assert.equal((await ask('GET', `${p}?k=x`)).code, 403, p); }
   // The five short sounds need no key either: real wav files. Nothing else in that folder, and nothing outside it.
   for (const c of ['start', 'send', 'back', 'reply', 'error']) {
@@ -113,5 +117,87 @@ try {
   { const t0 = Date.now(), p = spawn(process.execPath, [helper('bridge.mjs'), 't9', 'hello there'], { env: { HOME, TMPDIR: os.tmpdir(), YOLASSO_DATA: at('data'), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; p.stdout.on('data', (c) => (out += c));
     const kill = setTimeout(() => p.kill(), 20000); await new Promise((r) => p.on('exit', r)); clearTimeout(kill); const got = out.trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(got.map((e) => e.ev), ['sent', 'queued', 'text', 'done'], out); assert.match(got[2].text, /is done\. Its answer is in its terminal/); assert.ok(+fs.readFileSync(at('t9'), 'utf8') > 12, 'not in the gap before its turn'); assert.ok(Date.now() - t0 < 15000); }
+  await files(key, k);
   console.log('ok');
 } finally { server.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }
+
+// Files from the phone: up to 100 MB, of any kind, kept by day, given back whole or in parts, and sent along with your words.
+async function files(key, k) {
+  const K = { 'x-yolasso-key': key }, up = (name, type, body, headers = {}) => ask('POST', `/upload?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, body, { ...K, ...headers }).then((r) => ({ ...r, f: r.code === 200 ? JSON.parse(r.body) : null }));
+  const get = (p, headers = {}) => new Promise((ok) => http.get({ host: '127.0.0.1', port: PORT, path: p, headers }, (res) => { const b = []; res.on('data', (d) => b.push(d)); res.on('end', () => ok({ code: res.statusCode, h: res.headers, body: Buffer.concat(b) })); }));
+  const today = ago(0), day = at('data/attachments', today);
+  // Only the old day went when the server started.
+  assert.ok(!fs.existsSync(at('data/attachments', ago(40))) && fs.existsSync(at('data/attachments', ago(29), 'x')), 'the 30-day clean-up');
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  // A photo: saved under its id and a safe name, and what it is.
+  const png = await up('../../My chart <1>.png', 'image/png', PNG); assert.equal(png.code, 200);
+  const { f } = png; assert.match(f.id, /^[\w-]{12}$/); assert.deepEqual([f.name, f.type, f.size, f.kind], ['My chart 1.png', 'image/png', PNG.length, 'image']);
+  assert.deepEqual(fs.readFileSync(path.join(day, `${f.id}-My chart 1.png`)), PNG); assert.equal(f.src, `/file?id=${f.id}&s=${f.src.split('&s=')[1]}`); assert.equal(f.thumb, f.src + '&thumb=1');
+  // Kinds: from the type, then the name. A missing extension comes from the type.
+  for (const [name, type, kind, saved] of [['notes', 'text/plain', 'file', 'notes.txt'], ['Spec.PDF', '', 'pdf', 'Spec.PDF'], ['clip.mov', 'application/octet-stream', 'video', 'clip.mov'], ['scan', 'image/heic', 'image', 'scan.heic'], ['a/b\\c.csv', 'text/csv', 'file', 'a b c.csv'], ['', '', 'file', 'file']]) {
+    const r = await up(name, type, 'x'); assert.equal(r.code, 200, name); assert.deepEqual([r.f.kind, r.f.name], [kind, saved], name);
+  }
+  // Too big: said at once from its length, or when it gets there; nothing is kept either way.
+  const big = await ask('POST', '/upload?name=big.mp4&type=video/mp4', 'x'.repeat(10), { ...K, 'content-length': String(100 * 1024 * 1024 + 1) }).catch((e) => ({ code: e.code }));
+  assert.deepEqual([big.code, big.body], [413, 'That file is over 100 MB']);
+  const flood = await new Promise((ok) => {
+    const r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/upload?name=flood.bin', headers: K }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => ok({ code: res.statusCode, body: b })); });
+    r.on('error', (e) => ok({ code: e.code })); const mb = Buffer.alloc(1024 * 1024); let n = 0; const more = () => { while (n++ < 110) if (!r.write(mb)) return void r.once('drain', more); r.end(); }; more();
+  });
+  assert.ok(flood.code === 413 || flood.code === 'ECONNRESET' || flood.code === 'EPIPE', String(flood.code)); await sleep(200);
+  assert.ok(!fs.readdirSync(day).some((n) => n.includes('flood') || n.endsWith('.part') || n.includes('big')), 'nothing kept'); assert.equal((await ask('GET', '/ping')).body, 'yolasso', 'still there');
+  // Given back: with the key, or at its own signed address (from anywhere), in parts too. Not at a made-up one.
+  let r = await get(`/file?id=${f.id}`, K); assert.deepEqual([r.code, r.h['content-type'], r.h['accept-ranges']], [200, 'image/png', 'bytes']); assert.deepEqual(r.body, PNG);
+  assert.match(r.h['content-security-policy'], /^sandbox/); assert.equal(r.h['x-content-type-options'], 'nosniff');
+  r = await get(f.src, { 'sec-fetch-site': 'cross-site' }); assert.equal(r.code, 200); assert.deepEqual(r.body, PNG);
+  for (const p of [`/file?id=${f.id}&s=${'A'.repeat(22)}`, `/file?id=${f.id}&s=x`, `/file?id=${f.id}`, f.src.replace(f.id, f.id.slice(0, 11) + (f.id[11] === 'A' ? 'B' : 'A'))]) assert.equal((await get(p)).code, 403, p);
+  r = await get(f.src, { range: 'bytes=2-5' }); assert.deepEqual([r.code, r.h['content-range'], r.h['content-length']], [206, `bytes 2-5/${PNG.length}`, '4']); assert.deepEqual(r.body, PNG.subarray(2, 6));
+  r = await get(f.src, { range: 'bytes=-3' }); assert.deepEqual(r.body, PNG.subarray(-3)); r = await get(f.src, { range: `bytes=${PNG.length}-` }); assert.equal(r.code, 416);
+  assert.deepEqual((await get(f.thumb)).body, PNG, "a photo's picture is itself"); assert.equal((await get('/file?id=nope&thumb=1', K)).code, 404);
+  const txt = (await up('notes.txt', 'text/plain', 'hello')).f; assert.equal(txt.thumb, undefined); assert.equal((await get(`/file?id=${txt.id}&thumb=1`, K)).code, 404);
+  // A page someone sent opens as itself, but can't do anything here.
+  const page = (await up('x.html', 'text/html', '<script>alert(1)</script>')).f; r = await get(page.src); assert.equal(r.h['content-type'], 'text/html'); assert.match(r.h['content-security-policy'], /sandbox; default-src 'none'/);
+  // A HEIC photo gets a JPEG for agents and pages (on a Mac).
+  let photo, video;
+  if (process.platform === 'darwin') {
+    fs.writeFileSync(at('p.png'), PNG); execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', '-z', '40', '40', at('p.png'), '--out', at('p.heic')], { stdio: 'ignore' });
+    photo = (await up('IMG_0001.HEIC', 'image/heic', fs.readFileSync(at('p.heic')))).f; r = await get(photo.thumb);
+    assert.deepEqual([r.code, r.h['content-type'], r.body.subarray(0, 2).toString('hex')], [200, 'image/jpeg', 'ffd8']); assert.ok(fs.existsSync(path.join(day, `${photo.id}-IMG_0001.HEIC.jpg`)));
+  }
+  // A video: its poster and four stills come a moment later, with ffmpeg; its length even without.
+  const ffmpeg = (() => { try { execFileSync('/bin/sh', ['-c', 'PATH=$PATH:/opt/homebrew/bin:/usr/local/bin command -v ffmpeg'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+  if (ffmpeg) {
+    execFileSync('/bin/sh', ['-c', `PATH=$PATH:/opt/homebrew/bin:/usr/local/bin ffmpeg -v error -f lavfi -i testsrc=duration=3:size=160x120:rate=10 -pix_fmt yuv420p -y "${at('v.mp4')}"`]);
+    const { mp4Seconds } = await import('../helpers/files.mjs'); assert.equal(Math.round(mp4Seconds(at('v.mp4'))), 3);
+    video = (await up('clip.mp4', 'video/mp4', fs.readFileSync(at('v.mp4')))).f; assert.equal(video.kind, 'video'); assert.ok(video.thumb);
+    for (let i = 0; i < 100 && (await get(video.thumb)).code !== 200; i++) await sleep(100);
+    r = await get(video.thumb); assert.deepEqual([r.code, r.h['content-type']], [200, 'image/jpeg']);
+    const note = () => JSON.parse(fs.readFileSync(path.join(day, `${video.id}.json`), 'utf8')); for (let i = 0; i < 100 && !note().ready; i++) await sleep(100); const m = note(); assert.equal(m.stills.length, 4); assert.equal(Math.round(m.duration), 3); assert.ok(m.stills.every((s) => fs.existsSync(s)));
+    r = await get(video.src, { range: 'bytes=0-1' }); assert.deepEqual([r.code, r.h['content-type'], r.body.length], [206, 'video/mp4', 2]);
+  }
+  // Sent with your words: the agent gets their paths in one line, and the conversation has them as files, without that line.
+  const sendWith = async (words, ids) => (await ask('POST', `/send?${k}`, JSON.stringify({ terminal: 't1', words, files: ids, from: '1' }))).body;
+  const ids = [f.id, ...(photo ? [photo.id] : []), ...(video ? [video.id] : []), txt.id];
+  assert.match(await sendWith('Look at these', ids), /"ev":"done"/);
+  const lastSaid = () => fs.readFileSync(at('.claude/projects/p/chat-t1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((e) => e.type === 'user').message.content;
+  const said = lastSaid(), line = said.split('\n\n')[1]; assert.ok(said.startsWith('Look at these\n\n(Attached: '), said);
+  assert.ok(line.includes(path.join(day, `${f.id}-My chart 1.png`)) && line.includes(path.join(day, `${txt.id}-notes.txt`)), line);
+  if (photo) assert.ok(line.includes(`${photo.id}-IMG_0001.HEIC.jpg`) && !line.includes('IMG_0001.HEIC,'), 'the JPEG, not the HEIC');
+  if (video) assert.match(line, new RegExp(`${video.id}-clip\\.mp4 \\(stills: [^)]*${video.id}-frame-1\\.jpg, [^)]*frame-4\\.jpg\\)`));
+  let talked = JSON.parse((await ask('GET', `/talk?${k}&t=t1`)).body).items, mine = talked.at(-2);
+  assert.equal(mine.text, 'Look at these'); assert.deepEqual(mine.files.map((x) => x.id), ids); assert.deepEqual(Object.keys(mine.files[0]).sort(), ['id', 'kind', 'name', 'size', 'src', 'thumb', 'type']); assert.equal(mine.files[0].name, 'My chart 1.png'); assert.equal(talked.at(-1).text, 'Hello.');
+  if (photo) assert.equal(mine.files[1].name, 'IMG_0001.HEIC', 'its own name');
+  // Files alone, no words. Ten at most, and only ones it has.
+  assert.match(await sendWith('', [f.id]), /"ev":"done"/); assert.ok(lastSaid().startsWith('(Attached: '));
+  talked = JSON.parse((await ask('GET', `/talk?${k}&t=t1`)).body).items; assert.deepEqual([talked.at(-2).text, talked.at(-2).files[0].id], ['', f.id]);
+  for (const [files, words] of [[['nope'], 'x'], [Array(11).fill(f.id), 'x'], ['x', 'x'], [[], '']]) assert.equal((await ask('POST', `/send?${k}`, JSON.stringify({ terminal: 't1', words, files }))).code, 400, JSON.stringify(files));
+  // To an agent on another computer: copies go there first, in pieces when there's no ssh, with the same names.
+  const { copyOver } = await import('../helpers/bridge.mjs'), was = process.env.PATH; process.env.PATH = `${at('bin')}:${was}`;
+  try {
+    const blob = path.join(day, 'blob.bin'); fs.writeFileSync(blob, crypto.randomBytes(120 * 1024));
+    const there = await copyOver('box/t1', [{ path: blob, stills: [path.join(day, `${f.id}-My chart 1.png`)] }], { home: async () => at('far') });
+    assert.deepEqual(there, [{ path: at('far/.yolasso/attachments', today, 'blob.bin'), stills: [at('far/.yolasso/attachments', today, `${f.id}-My chart 1.png`)] }]);
+    assert.deepEqual(fs.readFileSync(there[0].path), fs.readFileSync(blob)); assert.deepEqual(fs.readFileSync(there[0].stills[0]), PNG);
+  } finally { process.env.PATH = was; }
+}
+

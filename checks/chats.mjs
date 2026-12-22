@@ -11,6 +11,7 @@ import { buildMessage } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
 import { computers, placeOf, shape } from '../helpers/rex.mjs';
 import { isTerminal, machineOf } from '../helpers/terminals.mjs';
+import { attachedIn, attachedLine, pathsIn, safeName, kindOf, typeFor } from '../helpers/files.mjs';
 
 const ANSWER = 'All done. The folder has three files.', kinds = (app, lines) => lines.flatMap(READ[app]).map((i) => `${i.kind} ${i.text}`.trim());
 const expected = (tool) => ['you What is here?', 'say Let me look.', `do ${tool}`, 'out a\nb'];
@@ -143,6 +144,28 @@ for (const [s, is] of [['$yolasso-converse Hi there', 'Hi there'], ['/skill:yola
   [`${MARK}\nrules\n\nWhat they said: Hi\nthere`, 'Hi\nthere'], [`${MARK}\nrules\n\nARGUMENTS: Hi`, 'Hi'], [`<skill name="yolasso-converse">\n${MARK}\nrules\n</skill>\n\nHi`, 'Hi'], ['Hi', null], ['/yolasso-conversely', null], [`${MARK} only`, null]]) assert.equal(wordsOf(s), is, s);
 assert.deepEqual(READ['qwen-code']({ type: 'user', message: { parts: [{ text: `${MARK}\n<skill-args>What is here?</skill-args>` }] } }), [{ kind: 'you', text: 'What is here?', aloud: true }]);
 assert.deepEqual(READ.codex(msg('user', '$yolasso-converse')), [{ kind: 'you', text: 'Catch me up', aloud: true }]); assert.deepEqual(READ.gemini({ type: 'user', content: 'Hi' }).map((i) => i.aloud), [undefined]);
+// Files you sent: one line after your words, read back into the conversation's files and never shown. A path in our attachments
+// folders counts, with its id; what this computer knows of it fills in the rest, and one it doesn't know is a card with its name.
+const D = '/u/Library/Yo Lasso/attachments/2026-12-21', P = `${D}/AbCdEf012_-x-My chart.png`, V = `${D}/Zz9Zz9Zz9Zz9-clip.mov`, F = '/far/.yolasso/attachments/2026-12-20/QqQqQqQqQqQq-trades.csv';
+const LINE = attachedLine([{ path: P }, { path: V, stills: [`${D}/Zz9Zz9Zz9Zz9-frame-1.jpg`, `${D}/Zz9Zz9Zz9Zz9-frame-2.jpg`] }, { path: F }]);
+assert.equal(LINE, `(Attached: ${P}, ${V} (stills: ${D}/Zz9Zz9Zz9Zz9-frame-1.jpg, ${D}/Zz9Zz9Zz9Zz9-frame-2.jpg), ${F})`);
+const knownHere = (id) => (id === 'AbCdEf012_-x' ? { name: 'My chart.png', kind: 'image', type: 'image/png', size: 12 } : null), seen = (s) => attachedIn(s, knownHere);
+assert.deepEqual(seen(`Here it is\n\n${LINE}`), { text: 'Here it is', files: [{ id: 'AbCdEf012_-x', name: 'My chart.png', kind: 'image', type: 'image/png', size: 12 }, { id: 'Zz9Zz9Zz9Zz9', name: 'clip.mov', kind: 'video', type: 'video/quicktime', size: 0 }, { id: 'QqQqQqQqQqQq', name: 'trades.csv', kind: 'file', type: 'text/csv', size: 0 }] });
+assert.deepEqual(pathsIn(`/yolasso-converse ${LINE}`).text, '/yolasso-converse'); assert.deepEqual(pathsIn(`Hi\n\n${LINE}\n\n${ALOUD}`).text, `Hi\n\n${ALOUD}`);
+for (const t of ['(Attached: /etc/passwd)', 'Write (Attached: x) at the end', `I said ${LINE} in the middle of it`]) assert.deepEqual(pathsIn(t), { text: t, paths: [] }, t);
+// Read back in each agent's chat: the words without the line, and the files.
+const ids = (l) => l.map((i) => [i.kind, i.text, (i.files ?? []).map((f) => f.id).join(' ')].join('|'));
+const sentWith = [cmd(`Here it is\n\n${LINE}`), says('A chart.'), end, cmd(LINE), says('Got them.'), end].flatMap((e) => (e.kind ? [e] : watchItems(e)));
+assert.deepEqual(ids(conversation(sentWith)), ['you|Here it is|AbCdEf012_-x Zz9Zz9Zz9Zz9 QqQqQqQqQqQq', 'say|A chart.|', 'you||AbCdEf012_-x Zz9Zz9Zz9Zz9 QqQqQqQqQqQq', 'say|Got them.|']);
+assert.deepEqual(ids(watchItems(user(`/yolasso-converse Look\n\n(Attached: ${P})`))), ['you|Look|AbCdEf012_-x']); assert.deepEqual(ids(watchItems(user(`Plain\n\n(Attached: ${P})\n\n${ALOUD}`))), ['you|Plain|AbCdEf012_-x']);
+assert.deepEqual(ids(READ.codex(msg('user', `$yolasso-converse Look\n\n(Attached: ${P})`))), ['you|Look|AbCdEf012_-x']); assert.deepEqual(ids(READ.codex(msg('user', `(Attached: ${P})\n\n${ALOUD}`))), ['you||AbCdEf012_-x']);
+assert.deepEqual(ids(READ['qwen-code']({ type: 'user', message: { parts: [{ text: `<!-- installed by yo-lasso; the app replaces this file when it updates -->\n<skill-args>Look\n\n(Attached: ${P})</skill-args>` }] } })), ['you|Look|AbCdEf012_-x']);
+assert.equal(buildMessage({ words: 'Look', skill: true, attached: LINE }), `/yolasso-converse Look\n\n${LINE}`); assert.equal(buildMessage({ words: '', skill: true, attached: LINE }), `/yolasso-converse ${LINE}`);
+assert.equal(buildMessage({ words: 'Look', attached: LINE, app: 'codex' }), `Look\n\n${LINE}\n\n${ALOUD}`);
+// Names that are safe in a path and in the line, and what kind each file is.
+for (const [n, t, is] of [['a,b(c).png', '', 'a b c.png'], ['../x', 'image/jpeg', 'x.jpg'], ['photo', 'image/heic', 'photo.heic'], ['  .hidden', '', 'hidden'], ['Été 2026.PDF', '', 'Été 2026.PDF'], ['x'.repeat(200) + '.txt', '', 'x'.repeat(80) + '.txt']]) assert.equal(safeName(n, t), is, n);
+for (const [n, t, is] of [['a.jpg', '', 'image'], ['a', 'video/mp4', 'video'], ['a.PDF', '', 'pdf'], ['a.bin', 'application/pdf', 'pdf'], ['a.mov', 'application/octet-stream', 'video'], ['a.zip', '', 'file']]) assert.equal(kindOf(typeFor(n, t), n), is, n);
+
 // The files go in a made-up home: only for the agents there, never over a file that isn't ours, and then each agent knows its
 // command, once it's there and ours, and for most only if it was there when the agent started. In another node, for its own home.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-chats-')), app = path.join(home, '.local/share/yolasso/helpers/skill');

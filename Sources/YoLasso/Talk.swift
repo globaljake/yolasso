@@ -32,6 +32,7 @@ import AVFoundation
     }
     agents.refresh()
     bar.swipedAway = { [self] in log("swiped away"); close() }
+    bar.dropped = { [self] in attach($0) }
     bar.message = { [self] b in
       if b["close"] != nil { close() }
       if b["opened"] != nil { watchOpen() }
@@ -44,7 +45,9 @@ import AVFoundation
       if let words = b["copy"] as? String { copy(words) }      // ⌘C
       if b["talkBack"] != nil { talkBack(!Settings.talkBack) }      // the speaker in the bar
       if let text = b["again"] as? String { again(text) }
-      if let words = b["submit"] as? String, !words.isEmpty, !talking { send(words) }
+      if let words = b["submit"] as? String, !words.isEmpty || !files.isEmpty, !talking { send(words) }
+      if let id = b["unattach"] as? String { files.removeAll { $0["id"] as? String == id }; showFiles() }
+      if b["sendFiles"] != nil, !talking, !files.isEmpty { bar.value { [self] typed in send(typed.trimmingCharacters(in: .whitespacesAndNewlines)) } }      // with anything you typed
     }
   }
 
@@ -150,12 +153,14 @@ import AVFoundation
     stopSpeech(); bridge?.stop(); bridge = nil
     if let shown, !shown.hasPrefix(to.terminal + " ") { bar.ui("reset"); self.shown = nil }      // you were moved, and cut in before the bar followed
     shown = shown ?? to.terminal + " "
-    bar.ui("you", ["text": words, "of": shown!]); bar.giveKeyboardBack()
+    let sending = files; files = []; showFiles()
+    bar.ui("you", ["text": words, "of": shown!, "files": sending]); bar.giveKeyboardBack()
     if demo != nil { return }
-    log("send to \(to.terminal), \(words.count) characters")
+    log("send to \(to.terminal), \(words.count) characters, \(sending.count) files")
     Settings.last = "mac"; follow()
     var last: String?, moved = false, ended = false, filled = Date(), n = 0
-    bridge = Run(Paths.node, [Paths.helper("bridge.mjs"), to.terminal, words], line: { [self] s in
+    let ids = sending.compactMap { $0["id"] as? String }      // as the server passes the phone's: bridge.mjs makes the "(Attached: …)" line
+    bridge = Run(Paths.node, [Paths.helper("bridge.mjs"), to.terminal, words] + (ids.isEmpty ? [] : ["--files=" + ids.joined(separator: ",")]), line: { [self] s in
       guard let e = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any], let ev = e["ev"] as? String, !moved || ev == "set" else { return }
       // The agent moved you to another one: you're there at once, and only then it speaks. The reply itself stays with the one you left.
       if ev == "switch", let to = e["to"] as? [String: Any], let t = to["terminal"] as? String, let name = to["name"] as? String {
@@ -191,6 +196,22 @@ import AVFoundation
       if !ended { if g == gen, !talking { Sounds.play(.error) }; bar.ui("event", ["ev": "error", "text": "The message was cut off (\(code))"]) }
     })
   }
+
+  // ---- files you dropped on the bar or the menu-bar icon: they go with what you say next ----
+
+  private var files: [[String: Any]] = []      // {id, name, kind, type, size}: copies in the attachments folder (files.mjs), as if from the phone
+  func attach(_ urls: [URL]) {
+    guard tryOut == nil, !urls.isEmpty else { return }
+    if !open { bar.ui("reset"); shown = nil; bar.show(); open = true; sync(); agents.changed(); bar.ui("idle", ["stopped": true]) } else if away { bar.show() }
+    away = false
+    _ = Run(Paths.node, [Paths.helper("files.mjs"), "add"] + urls.map(\.path), line: { [self] s in
+      guard let f = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
+      if let why = f["error"] as? String { return showFiles(note: "\(f["name"] as? String ?? "That"): \(why)") }
+      if files.count >= 10 { return showFiles(note: "10 files at most") }
+      files.append(f); showFiles()
+    })
+  }
+  private func showFiles(note: String = "") { bar.ui("files", ["files": files, "hint": "Hold \(Settings.key.title) and say what to do with them", "note": note]) }
 
   // ---- the conversation in the agent's log: also what you said on your phone, and what it says later (a helper finished) ----
 
@@ -299,9 +320,10 @@ import AVFoundation
     talking = false; finishing = false
     stopSpeech(); bridge?.stop(); bridge = nil
     keys.escape(on: false); bar.hide(); open = false; away = false
+    files = []; showFiles()      // the x is "never mind" for them too
   }
 
-  private var inUse: Bool { bar.menuOpen || (!bar.selected.isEmpty && bar.hasKeyboard) || bar.mouseOver || talking || bridge != nil || speech != nil || filler != nil || greeting != nil }
+  private var inUse: Bool { bar.menuOpen || bar.dragging || !files.isEmpty || (!bar.selected.isEmpty && bar.hasKeyboard) || bar.mouseOver || talking || bridge != nil || speech != nil || filler != nil || greeting != nil }
 
   // An open conversation that nothing has happened with for a while goes back to a glance, which then fades out as always.
   var openFor = 15.0

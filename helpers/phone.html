@@ -63,9 +63,36 @@
   #hint:disabled { color: inherit; } #hint b { color: var(--yel); font-weight: 500; } #hint.bad { color: #ff8b94; }
   footer { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 6px calc(16px + env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); } .keys footer { padding-bottom: 8px; }
   form { display: contents; }
-  #t { flex: 1; min-width: 0; height: 60px; max-height: 150px; margin: 0; resize: none; border-radius: 30px; border: 1px solid var(--line); background: var(--card); color: #fff; font: 17px/24px -apple-system, system-ui; padding: 17px 20px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
-  #t:focus { border-color: rgba(255,255,255,.26); } #t::placeholder { color: var(--dim); }      /* 6.5:1 on the box */
-  #drop { display: none; flex: 1; height: 60px; border-radius: 30px; border: 1px solid var(--line); color: var(--dim); } .taken #t { display: none; } .taken #drop { display: block; }
+  #box { flex: 1; min-width: 0; border-radius: 30px; border: 1px solid var(--line); background: var(--card); } #box:focus-within { border-color: rgba(255,255,255,.26); }
+  #t { display: block; width: 100%; height: 58px; max-height: 148px; margin: 0; resize: none; border: 0; border-radius: 30px; background: none; color: #fff; font: 17px/24px -apple-system, system-ui; padding: 16px 20px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  #t::placeholder { color: var(--dim); }      /* 6.5:1 on the box */
+  #drop { display: none; flex: 1; height: 60px; border-radius: 30px; border: 1px solid var(--line); color: var(--dim); } .taken #box, .taken #add { display: none; } .taken #drop { display: block; }
+  /* Files: + opens the phone's own picker. What you picked waits at the top of the box, in squares, with a bar while it goes up. */
+  #add { flex: none; width: 44px; height: 44px; margin-bottom: 8px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); color: #eef0f5; display: grid; place-items: center; } #add svg { width: 22px; height: 22px; }
+  #tray { display: flex; gap: 8px; padding: 10px 10px 0; overflow-x: auto; scrollbar-width: none; } #tray[hidden] { display: none; } #tray::-webkit-scrollbar { display: none; } #tray:not([hidden]) + #type #t { padding: 12px 18px 15px; }
+  .sq { position: relative; flex: none; width: 84px; height: 84px; border-radius: 16px; overflow: hidden; background: #232838; } .sq > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .sq .x { position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; border-radius: 50%; background: rgba(15,17,22,.8); color: #fff; display: grid; place-items: center; } .sq .x::after { content: ''; position: absolute; inset: -8px; } .sq .x svg, #vx svg { width: 12px; height: 12px; }
+  .sq .bar { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; border-radius: 2px; background: rgba(15,17,22,.7); overflow: hidden; visibility: hidden; } .sq.up .bar { visibility: visible; } .sq .bar i { display: block; height: 100%; background: var(--yel); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .2s; }
+  .sq .redo { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: rgba(15,17,22,.88); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 1.2; text-align: center; padding: 0 6px; } .sq.bad .redo { display: flex; }
+  .sq .redo b { width: 24px; height: 24px; border-radius: 50%; background: #ff5a64; display: grid; place-items: center; font-size: 15px; } .sq.bad { box-shadow: inset 0 0 0 2px #ff5a64; } .sq.bad .doc small { visibility: hidden; }
+  .sq .doc { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; padding: 0 6px; } .sq .doc small { max-width: 100%; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sq .doc .badge { width: 30px; height: 36px; font-size: 9.5px; }
+  .badge { flex: none; width: 40px; height: 48px; border-radius: 6px; background: #4a5060; color: #fff; font: 700 11px system-ui; display: grid; place-items: center; } .badge.pdf { background: #e8453c; } .badge.sheet { background: #2f9e5b; } .badge.word { background: #3d6fe0; }
+  .play { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(15,17,22,.7); display: grid; place-items: center; pointer-events: none; } .play svg { width: 20px; height: 20px; } .sq .play { width: 34px; height: 34px; margin: -17px 0 0 -17px; } .sq .play svg { width: 14px; height: 14px; }
+  /* What you sent with your words, as in a text: photos and videos bare, other files as cards, then your words close under them. */
+  #feed .sent { flex: none; align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; margin-top: 22px; transition: opacity .3s; } #feed .sent.old { opacity: .6; } #feed .sent > .you { margin-top: 6px; max-width: 100%; }
+  .media { display: grid; gap: 4px; width: 260px; max-width: 100%; border-radius: 20px; overflow: hidden; } .media.n1 { width: 220px; } .media.n2, .media.n3 { grid-template-columns: 1fr 1fr; }
+  .tile { position: relative; display: block; width: 100%; height: 150px; border-radius: 6px; overflow: hidden; background: linear-gradient(#2a3350, #12151d); } .media.n1 .tile { height: auto; aspect-ratio: var(--ar, 4 / 3); max-height: 320px; } .media.n3 .tile { height: 128px; } .media.n3 .tile:last-child:nth-child(odd) { grid-column: span 2; }
+  .tile img { display: block; width: 100%; height: 100%; object-fit: cover; } .dur { position: absolute; right: 10px; bottom: 8px; font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .card { width: 250px; max-width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); text-align: left; } .media + .card, .card + .card { margin-top: 4px; } .card:disabled { cursor: default; }
+  .card > span:last-child { min-width: 0; } .card b { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .card small { display: block; font-size: 13px; color: var(--dim); }
+  #feed .sent .meta { margin-top: 14px; font-size: 12px; color: var(--dim); }
+  /* A photo or video, full screen. */
+  #viewer { position: fixed; inset: 0; z-index: 4; background: #000; color: #eef0f5; display: none; flex-direction: column; } #viewer.on { display: flex; }
+  #vhead { flex: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left)); } #vhead .ib { color: #eef0f5; } #vx svg { width: 20px; height: 20px; }
+  #vwho { min-width: 0; text-align: center; font-size: 14px; } #vwho b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #vwho small { color: var(--dim); font-size: 12px; }
+  #vbody { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: pan-y; } #vbody img, #vbody video { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+  #vdots { flex: none; display: flex; justify-content: center; gap: 6px; padding: 14px 0 18px; } #vdots button { position: relative; width: 8px; height: 8px; border-radius: 50%; background: #4a5060; } #vdots button::after { content: ''; position: absolute; inset: -12px -6px; } #vdots button[aria-current] { background: #fff; }
+  #vcap { flex: none; margin: 0; padding: 0 24px calc(28px + env(safe-area-inset-bottom)); text-align: center; font-size: 15px; color: #c9ced9; overflow-wrap: anywhere; } #vcap:empty { display: none; }
   #orb { flex: none; width: 60px; height: 60px; touch-action: none; }      /* its look: sync.js */
   #orb svg { width: 34px; height: 34px; } #orb .ar, .arrow #orb .la { display: none; } .arrow #orb .ar { display: block; }
   .live #orb { transform: scale(1.12); }
@@ -102,11 +129,13 @@
 <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
 <div id="line" role="status"><button id="hint" disabled></button></div>
 <footer>
-  <form id="type"><textarea id="t" rows="1" enterkeyhint="send" autocomplete="off"></textarea></form>
+  <button id="add" aria-label="Add photos or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input id="file" type="file" multiple accept="*/*" hidden>
+  <div id="box"><div id="tray" hidden></div><form id="type"><textarea id="t" rows="1" enterkeyhint="send" autocomplete="off"></textarea></form></div>
   <button id="drop">Never mind</button>
   <button id="orb" aria-label="Talk"><svg class="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
 </footer>
 <div id="sheet"><div id="panel" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="viewer" role="dialog" aria-modal="true" aria-labelledby="vwho"><div id="vhead"><button class="ib" id="vx" aria-label="Close"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button><div id="vwho"></div><button class="ib" id="vshare" aria-label="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button></div><div id="vbody"></div><div id="vdots"></div><p id="vcap"></p></div>
 <div id="peek" role="dialog" aria-modal="true" aria-labelledby="peekwho"><div id="peekhead"><b id="peekwho"></b><small id="peekst"></small><button id="peekx" class="side">Close</button></div><div id="stream"></div><button id="latest" class="side">Jump to latest</button></div>
 <script>
 __SYNC__
@@ -151,18 +180,18 @@ __SYNC__
   // Everything follows from a few things: `mode` (what your words are doing), `busy` (your message being answered), and `waiting`
   // (replies still to be read out).
   // mode: '' | 'hold' and 'listen' (you're talking) | 'end' (the last words are coming in, then it's sent) | 'edit' (you fix them)
-  let mode = '', live = null, busy = null, waiting = 0, deaf = '', trouble = '', noted = '', noteTimer = 0;      // live: your words in their bubble; trouble: no connection
+  let mode = '', live = null, busy = null, waiting = 0, deaf = '', trouble = '', noted = '', noteTimer = 0, tray = [];      // live: your words in their bubble; trouble: no connection; tray: files in the box
   let lock = null;   // keeps the screen on until it's idle again
   const awake = async (on) => { try { if (on) lock ??= await navigator.wakeLock?.request('screen') ?? null; else { const l = lock; lock = null; await l?.release(); } } catch {} };
   const helpers = () => running.filter((x) => !x.done);
   function paint() {
-    const body = document.body, talking = mode === 'hold' || mode === 'listen', typed = !!$('t').value.trim(), n = helpers().length, was = body.dataset.s;
+    const body = document.body, talking = mode === 'hold' || mode === 'listen', typed = !!$('t').value.trim() || tray.length > 0, n = helpers().length, was = body.dataset.s;      // files are ready to send too
     body.dataset.s = mode ? 'listen' : waiting ? 'talk' : busy ? 'work' : 'idle'; if (was !== body.dataset.s) awake(body.dataset.s !== 'idle');
     body.classList.toggle('live', talking); body.classList.toggle('taken', !!mode); body.classList.toggle('offline', reach === false); body.classList.toggle('arrow', mode === 'edit' || (!mode && typed));
     // Red as long as you talk, whatever else is going on. The arrow, for words you typed or fix, is always on yellow.
     lasso($('orb'), talking ? 'listen' : mode === 'edit' || (!mode && typed) ? 'idle' : mode || (busy && !busy.out) ? 'sent' : waiting ? 'talk' : busy ? 'work' : 'idle'); $('orb').setAttribute('aria-label', mode || typed ? 'Send' : 'Talk');
     const [text, act] = mode ? [{ hold: deaf || 'Let go to send', listen: deaf || 'Tap again to send, or tap your words to fix them', end: 'Sending…', edit: noted || 'Fix your words, then send' }[mode]] : noted ? [noted] : trouble ? [trouble]
-      : waiting ? ['Reading out loud. Tap to stop', 'stop'] : skipped ? ['A reply couldn’t play. Tap to hear it', 'replay'] : n ? [`${n} helper${n > 1 ? 's' : ''} still working ›`, 'helpers'] : [$('feed').children.length < 5 && !typed ? 'Tap to talk, or hold' : ''];
+      : waiting ? ['Reading out loud. Tap to stop', 'stop'] : skipped ? ['A reply couldn’t play. Tap to hear it', 'replay'] : n ? [`${n} helper${n > 1 ? 's' : ''} still working ›`, 'helpers'] : tray.length && !$('t').value.trim() ? ['Tap to send, or hold to talk'] : [$('feed').children.length < 5 && !typed ? 'Tap to talk, or hold' : ''];
     if ($('hint').textContent !== text) $('hint').textContent = text; $('hint').dataset.act = act ?? ''; $('hint').disabled = !act; $('hint').hidden = !text;
     $('hint').classList.toggle('bad', !!trouble && text === trouble);      // the connection's trouble, in red
   }
@@ -179,7 +208,7 @@ __SYNC__
     if (/^(you|reply)/.test(cls)) { rope(d); d.z = `${d.offsetWidth} ${d.offsetHeight}`; if (!still) d.classList.add('thrown'); round.observe(d); }
     dim(); bottom(still ? 'instant' : 'smooth'); return d;
   };
-  const dim = () => { const all = $('feed').querySelectorAll(':scope > .you, :scope > .reply'); all.forEach((e, i) => e.classList.toggle('old', i < all.length - 3)); };
+  const dim = () => { const all = $('feed').querySelectorAll(':scope > .you, :scope > .reply, :scope > .sent'); all.forEach((e, i) => e.classList.toggle('old', i < all.length - 3)); };
   // Three dots while it works on an answer.
   let dots = null;
   const wait = (on) => { if (on && !dots) dots = add('reply wait', '<span class="dots" role="img" aria-label="Working on it"><i></i><i></i><i></i></span>'); else if (!on) { dots?.remove(); dots = null; } };
@@ -227,7 +256,7 @@ __SYNC__
   // On one line: a long name ends in "…".
   const measure = document.createElement('canvas').getContext('2d');
   const short = (s) => {
-    const room = $('t').clientWidth - 38; if (room <= 0) return s; measure.font = '17px -apple-system, system-ui';
+    const cs = getComputedStyle($('t')), room = $('t').clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2; if (room <= 0) return s; measure.font = '17px -apple-system, system-ui';
     if (measure.measureText(s).width <= room) return s; let n = s.length; while (n > 1 && measure.measureText(s.slice(0, n) + '…').width > room) n--; return s.slice(0, n).trimEnd() + '…';
   };
   addEventListener('resize', () => { $('t').placeholder = ''; drawWho(); });
@@ -296,13 +325,16 @@ __SYNC__
       hush(); busy?.abort(); busy = null; if (back) unlock(); choose(a); show(back ? a.hello : null); paint();
     }
   };
-  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if ($('peek').classList.contains('on')) $('peekx').click(); else if (sheet) closeSheet(); else if (mode) never(); });
+  document.addEventListener('keydown', (e) => {
+    if (viewing && /^Arrow(Left|Right)$/.test(e.key)) return step(e.key === 'ArrowLeft' ? -1 : 1);
+    if (e.key !== 'Escape') return; if (viewing) closeView(); else if ($('peek').classList.contains('on')) $('peekx').click(); else if (sheet) closeSheet(); else if (mode) never();
+  });
 
   // PAGE: this page's version, filled in by the server. When you come back to a page that's out of date, it reloads itself
   // (once per version, and only when nothing is going on).
   const PAGE = '__PAGE__'; let newest = PAGE;
   const update = () => {
-    if (!newest || newest === PAGE || document.body.dataset.s !== 'idle' || $('t').value || selecting() || sessionStorage.getItem('tried') === newest) return;
+    if (!newest || newest === PAGE || document.body.dataset.s !== 'idle' || $('t').value || tray.length || selecting() || sessionStorage.getItem('tried') === newest) return;
     sessionStorage.setItem('tried', newest); location.reload();
   };
   const setDest = (a) => { if (a?.terminal !== dest?.terminal) { doing = ''; running = []; seen = { id: '', at: 0 }; } dest = a && { terminal: a.terminal, name: a.name, machine: a.machine, space: a.space }; store('dest', dest ?? null); };
@@ -607,7 +639,7 @@ __SYNC__
   // The same one on every device: what you said in conversation mode, and its short answers, from the agent's own log.
   let heard = null;   // { of, ids }: what this chat's agent has told you in turns of its own, e.g. when a helper finished
   let shown = 0, feedOf = '', feedId = '', answer = null;   // answer: the reply on screen to what you just said; a later one takes its place
-  const put = (i, still) => (i.kind === 'say' ? addReply(i.text, still) : add(i.kind, linked(i.text, esc), still));
+  const put = (i, still) => (i.kind === 'say' ? addReply(i.text, still) : i.files?.length ? addSent(i.text, i.files, still, dest?.name) : add(i.kind, linked(i.text, esc), still));
   // `hello`: you were moved to it, and hear this and then what it said last, once that's on screen.
   async function show(hello = null) {
     const g = voiceGen, greet = () => hello !== null && alive() && g === voiceGen && !busy && !mode;
@@ -647,13 +679,17 @@ __SYNC__
 
   // ---- Sending ------------------------------------------------------------------------------------------------
   // busy: the AbortController of the message being answered.
-  async function send(words) {
-    words = words.trim(); if (!words) return;
-    if (!dest || reach !== true) { toBox(words); cue('error'); return note(reach === null ? 'Connecting… Your words are in the box.' : !dest && reach ? 'No agent to talk to. Your words are in the box.' : `${trouble || OFF} Your words are in the box.`); }
+  // `files`: already up (Try again). Without them, what's in the box goes along, once it's all up.
+  async function send(words, files = null) {
+    words = words.trim(); if (!words && !tray.length && !files?.length) return;
+    const away = () => { toBox(words); cue('error'); return note(reach === null ? 'Connecting… Your words are in the box.' : !dest && reach ? 'No agent to talk to. Your words are in the box.' : `${trouble || OFF} Your words are in the box.`); };
+    if (!dest || reach !== true) return away();
+    if (!files && tray.length) { files = await gather(words); if (!files) return; if (!dest || reach !== true) return away(); }
+    files ??= [];
     unselect(); note(''); $('feed').querySelector('.quiet')?.remove();
     busy?.abort(); wait(false); hush(); if (feedOf && feedOf !== dest.terminal) show();
     const me = busy = new AbortController(), to = dest.terminal;
-    cue('send'); const mine = add('you', linked(words, esc)); mark(mine, 'you', words, true); answer = null; let out = false, elsewhere = false, moved = false;
+    cue('send'); const mine = files.length ? addSent(words, files, false, dest.name, Date.now()) : add('you', linked(words, esc)); mark(mine, 'you', words, true, files); answer = null; let out = false, elsewhere = false, moved = false;
     let lastSound = Date.now(), nFill = 0, talkBack = null;
     const fill = (kind, after) => {
       const list = fillers[nowVoice]?.[kind];
@@ -680,12 +716,12 @@ __SYNC__
         if (e.what === 'conversation') { talkBack = e.to; if (moved) setBack(e.to); }
       },
       done: () => { if (!mode && !elsewhere && dest?.terminal === to) cue('reply'); },      // only in the conversation you're in, and not while you talk
-      error: (e) => { wait(false); cue('error'); if (!out) delete mine.k; calm(() => failed(add('err', linked(e.text || 'Something went wrong', esc)), out ? null : mine, words)); },      // it never left: not in the log
+      error: (e) => { wait(false); cue('error'); if (!out) delete mine.k; calm(() => failed(add('err', linked(e.text || 'Something went wrong', esc)), out ? null : mine, words, files)); },      // it never left: not in the log
     };
     paint(); drawWho();
     try {
-      const res = await call(api('/send'), { method: 'POST', signal: me.signal, body: JSON.stringify({ terminal: to, words, speak: true, from: ME }) });
-      if (!res.ok) throw res.status;
+      const res = await call(api('/send'), { method: 'POST', signal: me.signal, body: JSON.stringify({ terminal: to, words, speak: true, from: ME, ...(files.length && { files: files.map((f) => f.id) }) }) });
+      if (!res.ok) throw res.status === 400 ? await res.text() : res.status;      // 400: what was wrong, in words
       const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { value, done } = await reader.read(); if (done) break;
@@ -697,7 +733,7 @@ __SYNC__
         }
       }
     } catch (e) {
-      if (busy === me) { cue('error'); if (!out) delete mine.k; calm(() => failed(add(out ? 'err lost' : 'err', e === 403 ? GONE : out ? 'Lost the connection to your computer. The answer will be here when it’s back.' : 'Lost the connection to your computer, so that may not have been sent.'), out || e === 403 ? null : mine, words)); }
+      if (busy === me) { cue('error'); if (!out) delete mine.k; calm(() => failed(add(out ? 'err lost' : 'err', esc(e === 403 ? GONE : typeof e === 'string' ? e : out ? 'Lost the connection to your computer. The answer will be here when it’s back.' : 'Lost the connection to your computer, so that may not have been sent.')), out || e === 403 ? null : mine, words, files)); }
     }
     if (busy !== me) return;   // you started talking again
     busy = null; wait(false); doing = ''; paint(); drawWho(); lookIn();
@@ -708,9 +744,9 @@ __SYNC__
   }
 
   // What didn't go out: its words stay, and Try again sends them once more, in their place.
-  function failed(err, mine, words) {
-    if (!mine) return err; const b = document.createElement('button'); b.className = 'retry'; b.textContent = 'Try again'; b.setAttribute('aria-label', `Try sending “${words.slice(0, 60)}” again`);
-    b.onclick = () => { if (busy || mode) return; err.remove(); mine.remove(); dim(); send(words); }; err.append(b); return err;
+  function failed(err, mine, words, files = []) {
+    if (!mine) return err; const b = document.createElement('button'); b.className = 'retry'; b.textContent = 'Try again'; b.setAttribute('aria-label', `Try sending “${(words || files.map((f) => f.name).join(', ')).slice(0, 60)}” again`);
+    b.onclick = () => { if (busy || mode) return; err.remove(); mine.remove(); dim(); send(words, files); }; err.append(b); return err;
   }
   // Words that can't go anywhere now go to the box, after what's there: they're yours to send later.
   const toBox = (w = mode === 'edit' ? $mine()?.innerText : words) => {
@@ -819,16 +855,18 @@ __SYNC__
   function go() {
     if (mode === 'listen' || mode === 'hold') finish();
     else if (mode === 'edit') { const w = $mine().innerText.trim(); quit(); clear(); if (w) send(w); }
-    else if ($('t').value.trim()) $('type').requestSubmit(); else if (!mode) listen('listen');
+    else if ($('t').value.trim() || tray.length) $('type').requestSubmit(); else if (!mode) listen('listen');
   }
-  let down = 0, up = 0, pressed = false, held = false;
+  // With files in the box and no words, a tap sends them, and holding says something with them.
+  let down = 0, up = 0, pressed = false, held = false, soon = 0;
   $('orb').addEventListener('pointerdown', (e) => {
     e.preventDefault(); try { $('orb').setPointerCapture(e.pointerId); } catch {}      // the keyboard stays as it is
-    down = Date.now(); pressed = true; held = !mode && !$('t').value.trim(); if (held) listen('hold');      // sound is unlocked when the finger comes up
+    down = Date.now(); pressed = true; held = !mode && !$('t').value.trim();      // sound is unlocked when the finger comes up
+    if (held && tray.length) soon = setTimeout(() => { if (pressed) listen('hold'); }, 300); else if (held) listen('hold');
   });
   const release = (e) => {
-    e.preventDefault(); if (!pressed) return; pressed = false; up = Date.now(); if (wantsSound()) unlock();
-    if (!held) return go(); held = false; if (mode !== 'hold') return;
+    e.preventDefault(); if (!pressed) return; pressed = false; up = Date.now(); clearTimeout(soon); if (wantsSound()) unlock();
+    if (!held) return go(); held = false; if (tray.length && !mode) return go(); if (mode !== 'hold') return;
     if (up - down < 300) { mode = 'listen'; paint(); } else finish();
   };
   $('orb').addEventListener('pointerup', release); $('orb').addEventListener('pointercancel', release);
@@ -836,9 +874,141 @@ __SYNC__
   $('drop').onclick = never;
   document.addEventListener('contextmenu', (e) => { if (e.target !== $('t') && !e.target.closest('#feed, #stream')) e.preventDefault(); });
 
+  // ---- Files: photos, videos and any other file, sent with your words ------------------------------------------------
+  // + opens the phone's own picker. Each file goes up to your computer at once (POST /upload), with a bar while it does, and waits
+  // at the top of the box as a square, with ✕ to take it out. One that failed is red: tap it to try again. They go with the next
+  // thing you send, typed or said. tray: [{file, name, type, size, kind, url, p, up: what the computer said, err, done}]
+  const MAX_FILE = 100 * 1024 * 1024, PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l11-6.5z" fill="#fff"/></svg>', CROSS = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+  const kindFor = (f) => (/^image\//.test(f.type) || /\.(jpe?g|png|gif|webp|hei[cf])$/i.test(f.name) ? 'image' : /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name) ? 'video' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : 'file');
+  // Pure: a file's badge: its type in a colour. PDF red, sheets green, documents blue, the rest grey.
+  const badge = (name, kind) => {
+    const e = (String(name).match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? '').toUpperCase(), label = kind === 'pdf' ? 'PDF' : e.slice(0, 4) || 'FILE';
+    return `<span class="badge ${kind === 'pdf' ? 'pdf' : /^(CSV|TSV|XLSX?|NUMBERS)$/.test(e) ? 'sheet' : /^(DOCX?|PAGES|RTF|ODT)$/.test(e) ? 'word' : ''}" aria-hidden="true">${esc(label)}</span>`;
+  };
+  const sizeOf = (n) => (!n ? '' : n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`);
+  const clock = (s) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '');
+  function pick(list) {
+    for (const file of list) {
+      if (tray.length >= 10) { note('Ten files at a time.'); break; }
+      if (file.size > MAX_FILE) { note(`${file.name} is over 100 MB.`); continue; }
+      const it = { file, name: file.name || 'file', type: file.type, size: file.size, kind: kindFor(file), url: URL.createObjectURL(file), p: 0, up: null, err: '' };
+      tray.push(it); square(it); if (it.kind === 'video') poster(it); upload(it);
+    }
+    drawTray(); paint();
+  }
+  $('add').onclick = () => $('file').click();
+  $('file').onchange = () => { pick([...$('file').files]); $('file').value = ''; };
+  // Up it goes, with the key, and how far along it is (fetch can't say that).
+  function upload(it) {
+    it.err = ''; it.p = 0; it.up = null;
+    it.done = new Promise((ok) => {
+      const x = it.xhr = new XMLHttpRequest(), end = (err) => { if (it.xhr === x) { it.xhr = null; it.err = err; drawTray(); } ok(); };
+      x.open('POST', api(`/upload?name=${encodeURIComponent(it.name)}&type=${encodeURIComponent(it.type)}`)); x.setRequestHeader('x-yolasso-key', KEY);
+      x.upload.onprogress = (e) => { if (e.lengthComputable && it.xhr === x) { it.p = e.loaded / e.total; drawTray(); } };
+      x.onload = () => { if (x.status === 200) try { it.up = JSON.parse(x.responseText); it.p = 1; return end(''); } catch {} end(x.status === 413 ? 'Over 100 MB' : 'Tap to retry'); };
+      x.onerror = () => end('Tap to retry'); x.onabort = () => ok();
+      x.send(it.file);
+    });
+    drawTray();
+  }
+  const drop = (it) => { const x = it.xhr; it.xhr = null; x?.abort(); tray = tray.filter((y) => y !== it); URL.revokeObjectURL(it.url); drawTray(); paint(); };
+  function square(it) {
+    const e = it.el = document.createElement('div'); e.className = 'sq'; e.setAttribute('role', 'group'); e.setAttribute('aria-label', it.name);
+    e.innerHTML = (it.kind === 'image' ? `<img src="${esc(it.url)}" alt="">` : it.kind === 'video' ? `<img alt="" hidden><span class="play">${PLAY}</span>` : `<span class="doc">${badge(it.name, it.kind)}<small>${esc(it.name)}</small></span>`)
+      + `<span class="bar"><i></i></span><button class="redo" type="button"><b aria-hidden="true">!</b><span></span></button><button class="x" type="button" aria-label="Remove ${esc(it.name)}">${CROSS}</button>`;
+    e.querySelector('img:not([hidden])')?.addEventListener('error', (ev) => { ev.target.replaceWith(Object.assign(document.createElement('span'), { className: 'doc', innerHTML: badge(it.name, 'file') })); });      // a photo this browser can't show
+    e.querySelector('.x').onclick = () => drop(it); e.querySelector('.redo').onclick = () => upload(it);
+  }
+  function drawTray() {
+    const box = $('tray'); box.hidden = !tray.length;
+    for (const e of [...box.children]) if (!tray.some((it) => it.el === e)) e.remove();
+    for (const it of tray) {
+      const e = it.el; if (e.parentNode !== box) box.append(e);
+      e.classList.toggle('bad', !!it.err); e.classList.toggle('up', !it.up && !it.err); e.style.setProperty('--p', it.p); e.querySelector('.redo span').textContent = it.err;
+    }
+  }
+  // A video's first moment as a picture, and how long it is, for its square and its bubble. An iPhone that won't: dark, with ▶.
+  function poster(it) {
+    const v = document.createElement('video'), stop = () => { clearTimeout(t); v.removeAttribute('src'); v.load(); }, t = setTimeout(stop, 6000);
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.onloadedmetadata = () => { it.duration = v.duration; v.currentTime = Math.min(0.1, v.duration / 2 || 0); };
+    v.onseeked = () => {
+      try {
+        const s = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight)), c = Object.assign(document.createElement('canvas'), { width: Math.round(v.videoWidth * s), height: Math.round(v.videoHeight * s) });
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob((b) => { if (!b) return; it.poster = URL.createObjectURL(b); const img = it.el.querySelector('img'); img.src = it.poster; img.hidden = false; }, 'image/jpeg', 0.8);
+      } catch {}
+      stop();
+    };
+    v.onerror = stop; v.src = it.url;
+  }
+  // What's in the box, once it's all up: the files to send. Null when one didn't go up: your words go back in the box.
+  let gathering = false;
+  async function gather(words) {
+    if (gathering) { toBox(words); return null; }
+    let all = [...tray]; gathering = true;
+    try {
+      if (all.some((it) => !it.up && !it.err)) { note('Sending once your files are up…', 120000); await Promise.all(all.map((it) => it.done)); note(''); }
+    } finally { gathering = false; }
+    all = all.filter((it) => tray.includes(it));      // you may have taken one out meanwhile
+    if (all.some((it) => !it.up)) { toBox(words); cue('error'); note('A file didn’t go up. Tap it to try again, then send.'); return null; }
+    if (!all.length && !words) return null;
+    tray = tray.filter((it) => !all.includes(it)); drawTray(); paint();
+    return all.map((it) => ({ ...it.up, open: it.url, ...(it.kind === 'video' ? { pic: it.poster, duration: it.duration } : { pic: it.url }) }));
+  }
+
+  // In the conversation: photos and videos side by side or in a grid, other files as cards, then your words, then a short line.
+  // A file has `src` and `thumb` (the computer's), or `open` and `pic` (this phone's own copy, for what you just sent).
+  const count = (files) => { const n = (k) => files.filter((f) => (k === 'file' ? !['image', 'video'].includes(f.kind) : f.kind === k)).length; return [['image', 'photo'], ['video', 'video'], ['file', 'file']].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}${n(k) > 1 ? 's' : ''}`).join(', '); };
+  function addSent(text, files, still, to = '', at = 0) {
+    const d = document.createElement('div'), media = files.filter((f) => f.kind === 'image' || f.kind === 'video'), docs = files.filter((f) => !media.includes(f));
+    Object.assign(d, { className: 'sent', media, to, at, words: text }); d.setAttribute('role', 'article'); d.setAttribute('aria-label', 'You');
+    d.innerHTML = (media.length ? `<div class="media n${Math.min(media.length, 3)}">${media.map((f, i) => `<button class="tile" type="button" data-v="${i}" aria-label="${f.kind === 'video' ? `Play video${f.duration ? ', ' + clock(f.duration) : ''}` : `Open photo${media.length > 1 ? ' ' + (i + 1) : ''}`}">${f.pic || f.thumb ? `<img alt="" src="${esc(f.pic ?? api(f.thumb))}">` : ''}${f.kind === 'video' ? `<span class="play">${PLAY}</span><span class="dur">${clock(f.duration)}</span>` : ''}</button>`).join('')}</div>` : '')
+      + docs.map((f, i) => `<button class="card" type="button" data-f="${i}"${f.src || f.open ? '' : ' disabled'} aria-label="Open ${esc(f.name)}">${badge(f.name, f.kind)}<span><b>${esc(f.name)}</b><small>${esc(sizeOf(f.size) || 'On another computer')}</small></span></button>`).join('')
+      + (text ? `<div class="you" aria-label="You">${linked(text, esc)}</div>` : '') + (to ? `<div class="meta">${esc(count(files))} · sent to ${esc(to)}</div>` : '');
+    d.querySelectorAll('.tile img').forEach((img) => {
+      const f = media[+img.parentElement.dataset.v]; let again = 0;
+      img.onload = () => {      // one alone takes its own shape; at the bottom, the conversation stays there
+        if (media.length !== 1 || !img.naturalWidth) return; const box = $('feed'), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+        img.parentElement.style.setProperty('--ar', `${img.naturalWidth} / ${img.naturalHeight}`); if (low && !selecting()) bottom();
+      };
+      img.onerror = () => { img.hidden = true; if (f.kind === 'video' && f.thumb && again++ < 10) setTimeout(() => { img.hidden = false; img.src = api(f.thumb) + '&n=' + again; }, 3000); };      // its poster may not be made yet
+    });
+    d.onclick = (e) => { const t = e.target.closest('[data-v]'), c = e.target.closest('[data-f]'); if (t) view(d, +t.dataset.v); else if (c && !c.disabled) openFile(docs[+c.dataset.f]); };
+    $('feed').insertBefore(d, live);
+    const b = d.querySelector('.you'); if (b) { rope(b); b.z = `${b.offsetWidth} ${b.offsetHeight}`; if (!still) b.classList.add('thrown'); round.observe(b); }
+    dim(); bottom(still ? 'instant' : 'smooth'); return d;
+  }
+  // A file that isn't a photo or video opens on its own, the way the phone shows it.
+  const openFile = (f) => window.open(f.src ? api(f.src) : f.open, '_blank', 'noopener');
+
+  // ---- A photo or video, full screen ------------------------------------------------------------------------------
+  // Swipe, the arrow keys or the dots go to the others sent with it. Share passes the file to the phone's own share sheet.
+  let viewing = null;      // {d: the message, i, from: where the focus was}
+  const when = (at) => { const t = new Date(at), today = t.toDateString() === new Date().toDateString(); return (today ? 'Today ' : '') + t.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  function view(d, i) { viewing = { d, i, from: document.activeElement }; $('viewer').classList.add('on'); behind(true); $('sheet').inert = $('peek').inert = true; showView(); $('vx').focus({ preventScroll: true }); }
+  function showView() {
+    const { d, i } = viewing, list = d.media, f = list[i], open = f.open ?? api(f.kind === 'video' ? f.src : f.thumb ?? f.src);
+    $('vwho').innerHTML = `<b>You, to ${esc(d.to || 'your agent')}</b><small>${esc([d.at ? when(d.at) : '', list.length > 1 ? `${i + 1} of ${list.length}` : ''].filter(Boolean).join(' · '))}</small>`;
+    $('vbody').innerHTML = f.kind === 'video' ? `<video controls playsinline autoplay src="${esc(open)}"${f.pic || f.thumb ? ` poster="${esc(f.pic ?? api(f.thumb))}"` : ''}></video>` : `<img alt="${esc(f.name)}" src="${esc(open)}">`;
+    $('vdots').innerHTML = list.length > 1 ? list.map((_, n) => `<button type="button" data-n="${n}" aria-label="${n + 1} of ${list.length}"${n === i ? ' aria-current="true"' : ''}></button>`).join('') : '';
+    $('vcap').textContent = d.words ?? ''; $('vshare').hidden = !navigator.canShare;
+  }
+  const step = (n) => { const to = viewing.i + n; if (to < 0 || to >= viewing.d.media.length) return; viewing.i = to; showView(); };
+  function closeView() {
+    if (!viewing) return; const { from } = viewing; viewing = null; $('vbody').querySelector('video')?.pause(); $('vbody').innerHTML = ''; $('viewer').classList.remove('on');
+    $('peek').inert = false; behind(!!sheet || $('peek').classList.contains('on')); $('sheet').inert = $('peek').classList.contains('on'); from?.focus?.({ preventScroll: true });
+  }
+  $('vx').onclick = closeView; $('vdots').onclick = (e) => { const n = e.target.closest('[data-n]')?.dataset.n; if (n !== undefined) { viewing.i = +n; showView(); } };
+  { let x0 = null; $('vbody').addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true }); $('vbody').addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); }, { passive: true }); }
+  $('vshare').onclick = async () => {
+    const f = viewing?.d.media[viewing.i]; if (!f) return;
+    try { const b = await (await fetch(f.open ?? api(f.src))).blob(), file = new File([b], f.name, { type: f.type || b.type }); if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] }); else note('This phone can’t share that.'); } catch {}
+  };
+
   // ---- Typing -------------------------------------------------------------------------------------------------
-  const grow = () => { const t = $('t'); t.style.height = '60px'; t.style.height = Math.min(150, Math.max(60, t.scrollHeight + 2)) + 'px'; paint(); };
-  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; grow(); if (!v.trim()) return; if (wantsSound()) unlock(); send(v); };      // only spaces: just cleared
+  const grow = () => { const t = $('t'); t.style.height = '58px'; t.style.height = Math.min(148, Math.max(58, t.scrollHeight)) + 'px'; paint(); };
+  $('type').onsubmit = (e) => { e.preventDefault(); const v = $('t').value; $('t').value = ''; grow(); if (!v.trim() && !tray.length) return; if (wantsSound()) unlock(); send(v); };      // only spaces: just cleared
   $('t').oninput = grow; $('t').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('type').requestSubmit(); } };
 
   // Leaving the page while you talk: your words go to the box, and nothing is sent. Coming back: the sound is woken up.

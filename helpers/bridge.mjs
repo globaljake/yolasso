@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Sends your words to an agent in its terminal, then streams what it does.
 //
-//   node bridge.mjs <terminal> <words>
+//   node bridge.mjs <terminal> <words> [--files=<id>,<id>]
+//
+// Files you sent from your phone (files.mjs) go along as one line after your words, with their paths: "(Attached: …)". An agent
+// on another computer gets copies there first, in ~/.yolasso/attachments.
 //
 // Prints one JSON object per line on stdout:
 //   sent | queued | thinking | tool {text} | text {text} | switch {to: an agent} | set {what: conversation (talk back) | updates, to} | done | error {text}
@@ -12,11 +15,13 @@
 //
 // Shape: small pure functions (message building, matching, transcript line -> events) and a thin effectful shell
 // (terminals, file tailing, stdout).
+import fs from 'node:fs';
 import path from 'node:path';
 import { claudeIn, agents, entry, meant, find, listFor } from './agents.mjs';
 import { before, remember, talked, times } from './history.mjs';
 import { placeFor } from './places.mjs';
-import { getTerminal, inRex, machineOf, send as type, sh } from './terminals.mjs';
+import { getTerminal, inRex, machineOf, send as type, sh, put } from './terminals.mjs';
+import { ready, attachedLine, withFiles } from './files.mjs';
 import { names } from './voice.mjs';
 import { catalog, wish, pick, pickAll, pickHeard, seen as settled } from './voices.mjs';
 import { ALOUD, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat, knowsSkill, COMMANDS } from './chats.mjs';
@@ -27,8 +32,11 @@ const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the t
 // ---- pure ------------------------------------------------------------------------------------------------------
 
 // With our skill installed (helpers/skill): its command and the words, "/yolasso-converse <words>" in Claude Code, the others'
-// in COMMANDS (chats.mjs). Without it, a short request goes along with the words.
-export const buildMessage = ({ words, skill, app }) => (skill ? `${COMMANDS[app]?.command ?? '/yolasso-converse'} ${words}` : `${words}\n\n${app === 'claude-code' ? ALOUD.replace('.agents/', '.claude/') : ALOUD}`);
+// in COMMANDS (chats.mjs). Without it, a short request goes along with the words. `attached`: the line with your files, after them.
+export const buildMessage = ({ words, skill, app, attached = '' }) => {
+  const said = withFiles(words, attached);
+  return skill ? `${COMMANDS[app]?.command ?? '/yolasso-converse'} ${said}` : `${said}\n\n${app === 'claude-code' ? ALOUD.replace('.agents/', '.claude/') : ALOUD}`;
+};
 
 // Letters and digits only, lower case: survives JSON escaping, XML wrapping (<command-args>) and smart quotes.
 export const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -142,6 +150,25 @@ const hasSkill = async (p, file) => { const [listed, skill] = await Promise.all(
 
 const send = (terminal, text) => type(terminal, text).then(() => null, (e) => whyNot(e.said ?? '', e.message));      // null: it went out
 
+// Your files -> the line about them. A video's stills are waited for a moment, as it may have only just come in.
+async function attach(terminal, ids) {
+  const all = await Promise.all(ids.map((id) => ready(id)));
+  if (all.some((m) => !m)) await fail("That file isn't here anymore. Pick it again.");
+  const list = all.map((m) => ({ path: m.jpeg ?? m.file, stills: m.kind === 'video' ? m.stills ?? [] : [] }));
+  if (!machineOf(terminal)) return attachedLine(list);
+  try { return attachedLine(await copyOver(terminal, list)); } catch { await fail("Files can't go to agents on that computer yet."); }
+}
+// Copies of them on the computer the agent is on, in ~/.yolasso/attachments/<day>/, with the same names: [{path, stills}] there.
+export async function copyOver(terminal, list, place = placeFor(terminal)) {
+  const there = path.posix.join(await place.home(), '.yolasso/attachments'), moved = new Map(), out = [];
+  const to = async (p) => {
+    if (!moved.has(p)) { const dest = path.posix.join(there, path.basename(path.dirname(p)), path.basename(p)); await put(terminal, dest, fs.readFileSync(p)); moved.set(p, dest); }
+    return moved.get(p);
+  };
+  for (const f of list) { const p = await to(f.path), stills = []; for (const s of f.stills) stills.push(await to(s)); out.push({ path: p, stills }); }
+  return out;
+}
+
 // Follow a chat's file from `pos` on; call onEntry for each whole line. Returns a stop function.
 function follow(place, file, pos, every, onEntry) {
   let on = true;
@@ -157,10 +184,10 @@ function follow(place, file, pos, every, onEntry) {
 
 // Any agent but Claude Code. We don't know which chat is this terminal's until our words show up in one, so look in all that
 // could be; then pass on what comes after, until it says it's done or its status says it stopped working.
-async function followOther(t, words) {
-  const t0 = Date.now(), name = appName(appOf(t)), needle = needleFor(words), busy = statusOf(t) === 'working';
+async function followOther(t, words, attached, needle) {
+  const t0 = Date.now(), name = appName(appOf(t)), busy = statusOf(t) === 'working';
   const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? c.size : c.touched])));
-  const err = await send(t.address, buildMessage({ words, app: appOf(t), skill: await knowsSkill(t).catch(() => false) }));
+  const err = await send(t.address, buildMessage({ words, attached, app: appOf(t), skill: await knowsSkill(t).catch(() => false) }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
   note(t, (await chatOf(t).catch(() => null))?.id);
@@ -173,7 +200,7 @@ async function followOther(t, words) {
     const state = statusOf(now); worked ||= state === 'working'; let items = [];
     if (chat) ({ at, items } = await readChat(chat, at));
     else for (const c of await chatsOf(now)) {
-      const r = await readChat(c, from.get(c.id) ?? 0), i = r.items.findIndex((x) => x.kind === 'you' && normalize(x.text).includes(needle));
+      const r = await readChat(c, from.get(c.id) ?? 0), i = r.items.findIndex((x) => x.kind === 'you' && normalize(x.text + (x.files ?? []).map((f) => f.id).join('')).includes(needle));
       if (i >= 0) { chat = c; at = r.at; items = r.items.slice(i + 1); found = Date.now(); emit({ ev: 'thinking' }); break; }
     }
     for (const x of items) {
@@ -199,19 +226,21 @@ async function followOther(t, words) {
 }
 
 async function main() {
-  const [terminal, words] = process.argv.slice(2).filter((a) => a !== '--speak');
-  if (!terminal || !words) await fail('usage: bridge.mjs <terminal> <words>');
+  const args = process.argv.slice(2), ids = (args.find((a) => a.startsWith('--files='))?.slice(8) ?? '').split(',').filter(Boolean);
+  const [terminal, words = ''] = args.filter((a) => a !== '--speak' && !a.startsWith('--files='));
+  if (!terminal || (!words && !ids.length)) await fail('usage: bridge.mjs <terminal> <words> [--files=<id>,…]');
 
   const place = placeFor(terminal), far = machineOf(terminal) !== ''; place.home().catch(() => {});      // needed soon; another computer takes a moment
   const t = await getTerminal(terminal).catch(() => null);
   if (t && !appOf(t)) await fail(GONE);      // its shell is left, and your words aren't a command
-  if (t && appOf(t) !== 'claude-code') return followOther(t, words);
+  const attached = ids.length ? await attach(terminal, ids) : '', needle = needleFor(words || ids.join(''));      // only files: they're how it's found
+  if (t && appOf(t) !== 'claude-code') return followOther(t, words, attached, needle);
   let loc = await locate(terminal, t);
   const busy = loc.status === 'busy';
   const [skill, end] = loc.err ? [await hasSkill(place, null).catch(() => false), { buf: '', start: 0 }] : await Promise.all([hasSkill(place, loc.file).catch(() => false), place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 }))]);
   const offset = end.start + end.buf.length;
 
-  const err = await send(terminal, buildMessage({ words, skill, app: 'claude-code' }));
+  const err = await send(terminal, buildMessage({ words, attached, skill, app: 'claude-code' }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (t) note(t, loc.id);
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
@@ -223,13 +252,12 @@ async function main() {
   if (busy) emit({ ev: 'queued' });
 
   // Show only what comes after our message reaches the agent.
-  const needle = needleFor(words);
   const seen = new Set();
   const t0 = Date.now();
   let started = false, again = false;
   const stop = follow(place, loc.file, offset, far ? 500 : 150, (entry) => {
     // It doesn't know the skill after all, and dropped the message: send it the plain way.
-    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, skill: false, app: 'claude-code' })).then((e) => { if (e) fail(e); }); return; }
+    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, attached, skill: false, app: 'claude-code' })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
       // A queued message can wait a long time behind the current turn: no fallback then, wait for our words.
       if (!isOurMessage(entry, needle) && (busy || Date.now() - t0 < START_FALLBACK_MS)) return;
