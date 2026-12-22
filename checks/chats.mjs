@@ -200,3 +200,36 @@ try {
   execFileSync(process.execPath, ['--input-type=module', '-e', child], { env: { ...process.env, HOME: home }, stdio: 'inherit' });
 } finally { fs.rmSync(home, { recursive: true, force: true }); }
 console.log('ok');
+
+// Finding a Claude Code terminal's chat when its program isn't Claude itself, or Claude writes no session notes.
+{
+  const { claudeIn, folderName } = await import('../helpers/agents.mjs');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'yl-claudein-')), was = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = base;
+  const cwd = '/work/my app', chats = path.join(base, 'projects', folderName(cwd)), sessions = path.join(base, 'sessions');
+  fs.mkdirSync(path.join(chats, 'old', 'subagents'), { recursive: true }); fs.mkdirSync(sessions);
+  const put = (f, text, ago) => { fs.writeFileSync(f, text); const t = new Date(Date.now() - ago); fs.utimesSync(f, t, t); };
+  put(path.join(chats, 'old.jsonl'), '{}', 60000); put(path.join(chats, 'new.jsonl'), '{}', 1000); put(path.join(chats, 'old', 'subagents', 'agent-a.jsonl'), '{}', 0);
+  const term = (pid, app = 'claude-code') => ({ address: 't1', status: { app }, foreground: { pid, cwd, argv: ['zsh'] } });
+  assert.equal(folderName('/Users/sam/my app'), '-Users-sam-my-app');
+  // No notes at all: the newest chat in the folder, not a subagent's.
+  assert.equal((await claudeIn(term(11))).file, path.join(chats, 'new.jsonl'));
+  // Another app in that folder isn't given Claude's chat.
+  assert.equal(await claudeIn(term(11, 'codex')), null);
+  // A wrapper's pid: the one session note for this folder.
+  put(path.join(sessions, '22.json'), JSON.stringify({ pid: 22, sessionId: 'old', cwd }), 0);
+  assert.equal((await claudeIn(term(11))).file, path.join(chats, 'old.jsonl'));
+  // Its own pid still wins.
+  put(path.join(sessions, '33.json'), JSON.stringify({ pid: 33, sessionId: 'new', cwd }), 0);
+  assert.equal((await claudeIn(term(33))).file, path.join(chats, 'new.jsonl'));
+  // Two sessions in the folder and a pid that's neither: no guessing.
+  assert.equal(await claudeIn(term(11)), null);
+  // …unless one is a program the terminal's program started: here this check is the wrapper and `sleep` the Claude.
+  const { spawn } = await import('node:child_process'), kid = spawn('sleep', ['10']);
+  put(path.join(sessions, `${kid.pid}.json`), JSON.stringify({ pid: kid.pid, sessionId: 'old', cwd: '/elsewhere' }), 0);
+  assert.equal((await claudeIn(term(process.pid))).file, path.join(chats, 'old.jsonl'));
+  kid.kill();
+  const { below } = await import('../helpers/places.mjs');
+  assert.deepEqual(below('  1     0\n 10     1\n 11    10\n 12    11\n 20     1', 10), [11, 12]);
+  fs.rmSync(base, { recursive: true }); if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was;
+}

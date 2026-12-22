@@ -28,10 +28,25 @@ export const lastSaid = (text, n = 400) => {
 export const lastAt = (text) => { const l = text.split('\n').findLast((l) => l.includes('"type":"assistant"') && !l.includes('"isSidechain":true') && /^\{.*\}$/.test(l)); return l ? Date.parse(JSON.parse(l).timestamp) || 0 : 0; };
 // A terminal's Claude Code: its chat's file and when it started.
 const found = new Map();
+const parse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+// Pure: a folder -> the name Claude Code gives its chats' folder: every character but letters and digits becomes "-".
+export const folderName = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
+// The newest chat right in `folder` (not its subagents' folders), or null.
+const newestChat = async (p, folder) => (await p.recent(folder, 0, '.jsonl')).filter((f) => path.dirname(f.file) === folder).sort((a, b) => b.touched - a.touched)[0]?.file ?? null;
 export async function claudeIn(t) {
-  const p = placeFor(t.address), dir = path.join(await p.home(), '.claude'), note = await p.read(path.join(dir, 'sessions', `${t.foreground?.pid}.json`));
+  const p = placeFor(t.address), dir = p.env('CLAUDE_CONFIG_DIR') ?? path.join(await p.home(), '.claude'), cwd = t.foreground?.cwd ?? t.cwd;
+  let note = parse(await p.read(path.join(dir, 'sessions', `${t.foreground?.pid}.json`)));
+  if (!note && appOf(t) === 'claude-code') {
+    // Started through a wrapper (a script, an alias, caffeinate…), the terminal's program isn't Claude itself, so no note has its
+    // pid: take the note of a program it started. Failing that, the one Claude session in this folder; with two we can't tell.
+    const notes = (await p.recent(path.join(dir, 'sessions'), 0, '.json')).map((f) => parse(f.head)).filter((s) => s?.sessionId);
+    const mine = notes.length && t.foreground?.pid ? new Set(await p.under(t.foreground.pid)) : new Set(), here = notes.filter((s) => s.cwd === cwd);
+    note = notes.find((s) => mine.has(s.pid)) ?? (here.length === 1 ? here[0] : null);
+    // An older Claude Code writes no notes at all: its newest chat in this folder.
+    if (!note && cwd && !here.length) { const f = await newestChat(p, path.join(dir, 'projects', folderName(cwd))); if (f) return { id: path.basename(f, '.jsonl'), file: f, startedAt: 0 }; }
+  }
   if (!note) return null;
-  const { sessionId, startedAt = 0, status } = JSON.parse(note), key = machineOf(t.address) + '/' + sessionId;
+  const { sessionId, startedAt = 0, status } = note, key = machineOf(t.address) + '/' + sessionId;
   if (!found.has(key)) { const f = (await p.recent(path.join(dir, 'projects'), 0, `${sessionId}.jsonl`))[0]?.file; if (f) found.set(key, f); }
   return { id: sessionId, file: found.get(key), startedAt, status };
 }

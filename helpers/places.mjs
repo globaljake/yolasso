@@ -4,6 +4,7 @@
 //   recent(dir, since, end)  files under dir ending in `end`, changed after `since` (ms): [{file, size, touched, born, head}]
 //   tail(file, from, most)   its bytes from `from` on, but never more than the last `most`: {buf, start}
 //   began(pid)               when a program started (ms), 0 if unknown
+//   under(pid)               the programs a program started, and theirs, all the way down: [pid]
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
@@ -14,6 +15,14 @@ import { machineOf, inRex, sh as over } from './terminals.mjs';
 const run = promisify(execFile), HEAD = 4096;
 const etime = (s) => { const m = s.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/); return m ? Date.now() - 1000 * (+(m[1] ?? 0) * 86400 + +(m[2] ?? 0) * 3600 + +m[3] * 60 + +m[4]) : 0; };
 
+// Pure: `ps -A -o pid=,ppid=` and a pid -> every pid below it.
+export const below = (ps, pid) => {
+  const kids = new Map();
+  for (const l of ps.split('\n')) { const [c, p] = l.trim().split(/\s+/).map(Number); if (c && p) kids.set(p, [...(kids.get(p) ?? []), c]); }
+  const out = [], todo = [+pid];
+  while (todo.length && out.length < 500) for (const k of kids.get(todo.shift()) ?? []) { out.push(k); todo.push(k); }
+  return out;
+};
 const HOME = os.homedir();
 const here = {
   home: async () => HOME,
@@ -40,6 +49,7 @@ const here = {
   },
   has: (file, words) => run('grep', ['-qE', words, file]).then(() => true, () => false),
   began: async (pid) => etime((await run('ps', ['-o', 'etime=', '-p', String(pid)]).catch(() => ({ stdout: '' }))).stdout),
+  under: async (pid) => below((await run('ps', ['-A', '-o', 'pid=,ppid=']).catch(() => ({ stdout: '' }))).stdout, pid),
 };
 
 // find's -mmin is in whole minutes, so the exact time is checked again here.
@@ -76,6 +86,7 @@ function there(address) {
     },
     has: (file, words) => sh('grep -qE "$1" "$2" && echo yes', words, file).then((b) => String(b).trim() === 'yes', () => false),
     began: async (pid) => etime(String(await sh('ps -o etime= -p "$1"', pid).catch(() => ''))),
+    under: async (pid) => below(String(await sh('ps -A -o pid=,ppid=').catch(() => '')), pid),
   };
 }
 const places = new Map([['', here]]);
