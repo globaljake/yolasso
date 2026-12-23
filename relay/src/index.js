@@ -4,7 +4,7 @@
 //                                                       "production") and its bundle id (one of APNS_TOPICS; the first by default).
 //                                                       With its old secret, the same entry gets the new token.
 //   POST /unregister {secret}               -> {ok}      the phone, when notifications are turned off.
-//   POST /send       {secret, kind, title, body, terminal, computer} -> {ok} the Mac, when an agent needs you or is done.
+//   POST /send       {secret, kind, title, body, terminal, computer} -> {ok} the Mac, when an agent needs you, replies or is done.
 //                                                       410 {gone} when Apple says the token is dead: the Mac forgets it.
 //   GET  /           -> ok                               for a quick look.
 //
@@ -13,7 +13,7 @@
 import { send, deadToken } from './apns.js';
 
 export const LIMITS = { request: 4096, title: 120, body: 1000, terminal: 200, computer: 200 };
-const KINDS = new Set(['ask', 'done', 'test']);
+const KINDS = new Set(['ask', 'reply', 'done', 'test']);
 const ENVS = new Set(['sandbox', 'production']);
 const TOKEN = /^[0-9a-f]{64,200}$/;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;

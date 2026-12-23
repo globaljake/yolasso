@@ -328,6 +328,11 @@ export const inOrder = (list, spaces = []) => {
   return rows.sort((x, y) => x.k[0] - y.k[0] || x.a.machine.localeCompare(y.a.machine) || x.k[1] - y.k[1] || x.a.space.localeCompare(y.a.space)
     || (x.k[2] === y.k[2] ? x.a.name.localeCompare(y.a.name) : x.k[2] - y.k[2])).map((r) => r.a);
 };
+// One agent's name and what it said last, for a notification or the phone's banner: {terminal, name, said, at}.
+export async function lastReply(terminal) {
+  const t = await getTerminal(terminal), [said = '', at = 0] = await lastOf(t);
+  return { terminal, name: entry(t).name, said, at };
+}
 // Herdr's agents, then Rex's. With both, Rex's workspaces say so, as the same name can be in each.
 export async function agents() {
   const [all, order] = await Promise.all([terminals(), spaces()]), list = await Promise.all(all.filter(appOf).map(async (t) => entry(t, ...await lastOf(t, all))));

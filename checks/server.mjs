@@ -99,6 +99,9 @@ try {
   // The same conversation for whoever asks. Asking often at the same time is fine.
   const talks = await Promise.all(Array.from({ length: 12 }, () => ask('GET', `/talk?${k}&t=t1`))); assert.equal(new Set(talks.map((r) => r.body)).size, 1); assert.equal(JSON.parse(talks[0].body).items.at(-1).text, 'Hello.');
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(at('data/talked.json'), 'utf8'))[0]).sort(), ['at', 'chat', 'machine', 'name', 'terminal']); assert.ok(!fs.readFileSync(at('data/talked.json'), 'utf8').includes('move me'));
+  // What an agent said last, for the phone's banner: its name, its words, and that you talked to it lately (a reply, not a done).
+  { const l = JSON.parse((await ask('GET', `/last?${k}&t=t1`)).body); assert.equal(l.name, 'trading'); assert.equal(l.said, 'Hello.'); assert.equal(l.lately, true);
+    assert.equal(JSON.parse((await ask('GET', `/last?${k}&t=t2`)).body).lately, false); assert.equal((await ask('GET', `/last?${k}&t=..`)).code, 400); assert.equal((await ask('GET', '/last?t=t1')).code, 403); }
   // What you hear when you're moved to an agent: the last thing it said, also when you only typed to it, or its open question.
   const log = (...l) => fs.appendFileSync(at('.claude/projects/p/chat-t2.jsonl'), l.map((e) => JSON.stringify(e) + '\n').join('')), of = async () => JSON.parse((await ask('GET', `/talk?${k}&t=t2`)).body), says = (...content) => ({ type: 'assistant', message: { content } });
   assert.equal((await of()).said, ''); log({ type: 'user', message: { content: 'typed' } }, says({ type: 'text', text: 'All typed. [lasso: voice Miles here]' })); let r = await of(); assert.deepEqual([r.items, r.said], [[], 'All typed.']);

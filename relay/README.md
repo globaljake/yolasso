@@ -14,7 +14,7 @@ Mac ────POST /send {secret, kind, title, body, terminal, computer}──
 |---|---|---|---|
 | `POST /register` | phone | `{token, env: "sandbox"\|"production", topic?, secret?}` (topic: the bundle id, one of `APNS_TOPICS`) | `{secret}`. With its old secret: the same entry, new token. |
 | `POST /unregister` | phone | `{secret}` | `{ok}` |
-| `POST /send` | Mac | `{secret, kind: "ask"\|"done"\|"test", title ≤120, body ≤1000, terminal?, computer?}` | `{ok}`; `410 {gone}` when Apple says the token is dead (it's dropped); `404` unknown secret; `429` too many; `502` another Apple error, with its reason |
+| `POST /send` | Mac | `{secret, kind: "ask"\|"reply"\|"done"\|"test", title ≤120, body ≤1000, terminal?, computer?}` | `{ok}`; `410 {gone}` when Apple says the token is dead (it's dropped); `404` unknown secret; `429` too many; `502` another Apple error, with its reason |
 
 Rules: requests ≤ 4 KB; JSON only; 30 sends a minute per secret and 10 registrations a minute per address (Workers Rate
 Limiting: approximate, per Cloudflare location); the secret is 32 random bytes and only its SHA-256 is stored; one entry per

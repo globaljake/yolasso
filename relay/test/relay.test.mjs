@@ -107,6 +107,11 @@ test('send: the right host, headers, payload and a valid ES256 provider token', 
   assert.equal(claims.iss, 'TEAMID1234');
   assert.ok(Math.abs(claims.iat - Date.now() / 1000) < 5);
 
+  // A reply: the same kind of notification, its kind passed on for the phone.
+  await call('/send', note(secret, { kind: 'reply', title: 'notes', body: 'Moved the cookie check to the API.' }));
+  assert.deepEqual(apple.calls.at(-1).body, { aps: { alert: { title: 'notes', body: 'Moved the cookie check to the API.' }, sound: 'default', 'thread-id': 't3' }, yolasso: { kind: 'reply', terminal: 't3', computer: 'mac' } });
+  apple.calls.splice(1);
+
   const prod = await register(TOKEN2, 'production');
   await call('/send', note(prod));
   assert.equal(apple.calls[1].url, `https://api.push.apple.com/3/device/${TOKEN2}`);

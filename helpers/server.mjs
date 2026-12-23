@@ -10,7 +10,7 @@
 //   chat, live), /talk?t= (the conversation you've had with it), /screen?t= (its terminal), /screen/stream?t= (its terminal, live:
 //   server-sent events, stream.mjs), /tts?text=&t= (a wav, in that agent's voice, or
 //   in ?v=), /picked (who you're talking to; POST changes it), POST /voice?v=&t= (that agent's own voice, none to go back to the
-//   default; without t, everyone's), POST /send (server-sent events), /prompt?t= (what an agent that needs you is asking), POST /answer
+//   default; without t, everyone's), POST /send (server-sent events), /prompt?t= (what an agent that needs you is asking), /last?t= (what it said last), POST /answer
 //   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /events (statuses and questions as they change:
 //   server-sent events, POST too; ?wait= for one long poll: events.mjs), /skills?t= (the skills and commands you can call
 //   there), POST /command {terminal, action, name, args} (stop it, or type /compact, /clear, /exit or a skill: commands.mjs),
@@ -27,7 +27,8 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { agents, watch, talk, entry } from './agents.mjs';
+import { agents, watch, talk, entry, lastReply } from './agents.mjs';
+import { talked } from './history.mjs';
 import { isTerminal, screen, getTerminal } from './terminals.mjs';
 import * as stream from './stream.mjs';
 import { say, names } from './voice.mjs';
@@ -49,11 +50,18 @@ const KEY = key(), same = (a) => { const [x, y] = [a ?? '', KEY].map((s) => cryp
 
 process.env.YOLASSO_DATA = path.dirname(path.resolve(KEY_FILE));      // the voices you picked are beside the key too, shared with the app
 files.clean();      // files you sent more than 30 days ago
-// Notifications on the phone when its app is closed (push.mjs): an agent's name, and what it asks.
-push.init(process.env.YOLASSO_DATA, { about: async (t) => {
-  const [name, p] = await Promise.all([getTerminal(t).then((x) => entry(x).name, () => ''), promptIn(t).catch(() => null)]);
-  return { name, question: p?.questions?.[0]?.question || p?.title || p?.summary || '' };
-} });
+// Notifications on the phone when its app is closed (push.mjs): an agent's name, and what it asks or said last. An agent you
+// talked to lately (history.mjs: every message, from the phone or the app; answers from the phone here) gets a reply, not a done.
+const answeredAt = new Map(), talkedAt = (t) => Math.max(answeredAt.get(t) ?? 0, talked().find((l) => l.terminal === t)?.at ?? 0);
+push.init(process.env.YOLASSO_DATA, {
+  about: async (t, kind) => {
+    if (kind === 'reply') { const r = await lastReply(t).catch(() => null); return { name: r?.name ?? '', said: r?.said ?? '' }; }
+    if (kind === 'done') return { name: await getTerminal(t).then((x) => entry(x).name, () => '') };
+    const [name, p] = await Promise.all([getTerminal(t).then((x) => entry(x).name, () => ''), promptIn(t).catch(() => null)]);
+    return { name, question: p?.questions?.[0]?.question || p?.title || p?.summary || '' };
+  },
+  talked: talkedAt,
+});
 
 // A file's own address: signed with the key, for that file only.
 const sign = (id) => crypto.createHmac('sha256', KEY).update('file ' + id).digest('base64url').slice(0, 22);
@@ -146,9 +154,13 @@ const routes = {
   // An agent that needs you: what it's asking (prompts.mjs), and your answer, as key presses. The answer goes only if it's
   // still asking the same thing (`id`); then the screen is read again to see that it's gone.
   'GET /prompt': chat((q) => promptIn(q('t'))),
+  // What an agent said last, for the phone's banner when another agent finishes: {terminal, name, said, at, lately}. `lately`:
+  // you talked to it in the last hour, so it's a reply (as push.mjs has it), not just a done.
+  'GET /last': chat(async (q) => ({ ...(await lastReply(q('t'))), lately: Date.now() - talkedAt(q('t')) < push.TALKED })),
   'POST /answer': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
     if (!isTerminal(m?.terminal) || typeof m.id !== 'string' || !/^[0-9a-f]{12}$/.test(m.id) || !Array.isArray(m.answers) || !m.answers.length || m.answers.length > 10) return send(res, 400, 'text/plain', 'terminal, id and answers needed');
+    answeredAt.set(m.terminal, Date.now()); if (answeredAt.size > 200) answeredAt.delete(answeredAt.keys().next().value);
     const r = await answerIn(m.terminal, m.id, m.answers).catch(() => ({ code: 502, ok: false, why: "Couldn't reach it. Look at its terminal.", prompt: null }));
     send(res, r.code, 'application/json', JSON.stringify({ ok: r.ok, ...(r.why && { why: r.why }), prompt: r.prompt }));
   },
