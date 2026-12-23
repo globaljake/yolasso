@@ -5,7 +5,7 @@
 //   hc label t1p voice.name="Trading"     (voice.name= removes it)
 // In Rex it's the name you gave the pane. Without one: the name it was started with, then its conversation title, then its folder.
 import path from 'node:path';
-import { NOTE, FROM_APP, isFromApp, unmark, isAloud, commandOf, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, TAIL } from './chats.mjs';
+import { NOTE, FROM_APP, isFromApp, unmark, isAloud, commandOf, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, atOf, TAIL } from './chats.mjs';
 import { placeFor } from './places.mjs';
 import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 import { seen } from './voices.mjs';
@@ -224,7 +224,7 @@ async function catchUp(terminal, c) {
     else if (id !== c.id) Object.assign(c, { id, at: 0, items: [], ask: '', changed: 0, ends: claude });
     c.read = !claude ? (from) => readChat(chat, from, MOST) : async (from) => {
       const { buf, start } = await placeFor(terminal).tail(chat.file, from, MOST), end = buf.lastIndexOf(10) + 1;
-      return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : watchItems(e).map((i) => ({ ...i, id: e.uuid })); } catch { return []; } }) };
+      return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : watchItems(e).map((i) => ({ ...i, id: e.uuid, ...atOf(e) })); } catch { return []; } }) };
     };
     c.looked = Date.now();
   }

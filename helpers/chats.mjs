@@ -42,6 +42,8 @@ const TAGS = /^(?:\s*\[[Ll]asso:[^\]\n]+\])+(?!\s*(?:[a-z,.;:)]|\[[Ll]asso:))\s*
 // Talk back was called conversation until 0.6: older skills still say that, and the phone page and the Mac app get it by that name.
 export const tagsIn = (s) => [...(s.match(TAGS) ?? []).join('').matchAll(/\[lasso:\s*(agents|agent|voice|conversation|talk[ -]?back|updates)\b([^\]]*)\]/gi)].map((m) => ({ what: m[1].toLowerCase().replace(/^talk.*/, 'conversation'), to: m[2].trim() })).filter((t) => t.to || t.what === 'agents');
 export const unmark = (s) => s.replace(TAGS, '');
+// When a line of a chat was written: {at: ms}, or nothing when it doesn't say. Every agent here writes an ISO `timestamp`.
+export const atOf = (e) => { const at = Date.parse(e?.timestamp ?? ''); return at > 0 ? { at } : {}; };
 const item = (kind, text, id) => (text?.trim() || kind === 'end' ? [{ kind, text: text?.trim() ?? '', id }] : []);
 const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(NOTE, '');
 // lasso-converse: its name until 2026-12-19, in older chats. start-yolasso-converse: Claude Code's whole skill, with the first thing
@@ -134,19 +136,21 @@ export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alo
 
 // A chat's items -> the conversation you had with it: what you said through Yo Lasso, each with its final answer, and
 // what it told you later in turns of its own, e.g. when a helper finished (`late`, once that turn is over). `whole`: without
-// an answer that may still change, as its turn isn't over.
+// an answer that may still change, as its turn isn't over. `at`: when it was said (ms), when the chat says; an answer's is
+// when its last words came.
 export const conversation = (items, whole) => {
   const out = []; let open = false, last = null, answered = false;
   for (const i of items) {
-    if (i.kind === 'command') { open = false; last = null; answered = false; out.push({ kind: 'command', name: i.name, args: i.args, text: i.text }); }      // a line of its own, not something said
-    else if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }) }); }
+    const at = i.at > 0 ? { at: i.at } : {};
+    if (i.kind === 'command') { open = false; last = null; answered = false; out.push({ kind: 'command', name: i.name, args: i.args, text: i.text, ...at }); }      // a line of its own, not something said
+    else if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }), ...at }); }
     else if (i.kind === 'app') { answered = false; last = out.at(-1)?.kind === 'say' ? out.at(-1) : null; }      // it looked something up: the answer is still to come
     else if (i.kind === 'end' && last) { if (answered) out.push(last); answered = true; last = null; }
     else if (i.kind === 'say' && open) {
       const text = unmark(i.text);
-      if (answered) last = { kind: 'say', text, late: true, id: i.id };
-      else if (last) last.text = text;
-      else out.push(last = { kind: 'say', text });
+      if (answered) last = { kind: 'say', text, late: true, id: i.id, ...at };
+      else if (last) Object.assign(last, { text }, at);
+      else out.push(last = { kind: 'say', text, ...at });
     }
   }
   return out.filter((i) => (i.text || i.files?.length) && !(whole && i === last && !answered));
@@ -190,7 +194,7 @@ const openCodeRead = (id, at) => openCode((db, two) => {
   const parts = db.prepare(two ? 'select time_updated t, data from session_part where message_id = ? order by ordinal' : 'select time_updated t, data from part where message_id = ? order by id');
   const all = rows.reverse().map((r) => { const data = JSON.parse(r.data), ps = parts.all(r.id); return { id: r.id, type: r.type ?? data.role, data, parts: ps.map((p) => JSON.parse(p.data)), t: Math.max(r.t, ...ps.map((p) => p.t)) }; })
     .filter((m) => m.t > at && (m.type === 'assistant' ? m.data.time?.completed : m.type !== 'user' || m.data.text || m.parts.length));       // only when it's whole
-  return { at: Math.max(at, ...all.map((m) => m.t)), items: all.flatMap(READ.opencode) };
+  return { at: Math.max(at, ...all.map((m) => m.t)), items: all.flatMap((m) => READ.opencode(m).map((i) => ({ ...i, ...(m.data.time?.created > 0 && { at: m.data.time.created }) }))) };
 });
 
 // The chats a terminal's agent may be writing to: [{app, id, file, at, title, began, touched}]. `at`: the terminal, for where it is.
@@ -235,5 +239,5 @@ export const TAIL = 512 * 1024;
 export async function readChat(chat, from = 0, most = TAIL) {
   if (chat.app === 'opencode') return openCodeRead(chat.id, from);
   const { buf, start } = await placeFor(chat.at).tail(chat.file, from, most), end = buf.lastIndexOf(10) + 1;                 // only whole lines
-  return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { return READ[chat.app](JSON.parse(l)); } catch { return []; } }) };
+  return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return READ[chat.app](e).map((i) => ({ ...i, ...atOf(e) })); } catch { return []; } }) };
 }

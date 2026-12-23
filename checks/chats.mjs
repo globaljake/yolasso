@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { READ, ALOUD, NOTE, commandOf, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
+import { READ, ALOUD, NOTE, atOf, commandOf, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
 import { entry, watchItems, inOrder, meant, find, listFor } from '../helpers/agents.mjs';
 import { buildMessage, hasRules, NEAR, FAR } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
@@ -72,6 +72,13 @@ const claude = [user('Typed at the desk'), says('A long answer'), end, cmd('Did 
   { type: 'attachment', attachment: { type: 'queued_command', prompt: '/yolasso-converse And this?' } }, says('That too.'), user('<task-notification>x</task-notification>')].flatMap((e) => (e.kind ? [e] : watchItems(e)));
 assert.deepEqual(conversation(claude).map((i) => i.text), ['Did it work?', 'Yes, all of it.', 'Later news.', 'Catch me up', 'All done.', 'Plain way', 'Sure.', 'And this?', 'That too.']);
 assert.deepEqual(conversation(claude).map((i) => !!i.late).indexOf(true), 2);
+// When each was said (0.8): the chat's own time, an answer's from its last words, a command's too; none when it doesn't say.
+{
+  const T = Date.parse('2026-12-23T20:07:00Z'), t = (n) => T + n * 1000;
+  const said = conversation([{ kind: 'you', text: 'Hi', aloud: true, at: t(0) }, { kind: 'say', text: 'Let me', at: t(2) }, { kind: 'say', text: 'Hello.', at: t(5) }, { kind: 'end' }, { kind: 'command', name: 'compact', args: '', text: '/compact', at: t(9) }, { kind: 'you', text: 'Old', aloud: true }]);
+  assert.deepEqual(said.map((i) => i.at), [t(0), t(5), t(9), undefined]);
+  assert.deepEqual(atOf({ timestamp: '2026-12-23T20:07:00.000Z' }), { at: T }); assert.deepEqual(atOf({}), {}); assert.deepEqual(atOf({ timestamp: 'soon' }), {});
+}
 assert.deepEqual(conversation([msg('user', 'typed'), msg('assistant', 'long'), msg('user', `Hi\n\n${ALOUD}`), msg('assistant', 'Hello.')].flatMap(READ.codex)).map((i) => i.text), ['Hi', 'Hello.']);
 
 // Hearing a reply again, from the log: the same words as the first time, without its tags.

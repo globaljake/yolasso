@@ -148,7 +148,8 @@ async function change(text) {
   // A move goes first, so nothing is read out before it. What you should know about it is said there too.
   const move = then.findLast((e) => e.ev === 'switch');
   if (move) write({ ...move, to: { ...move.to, hello: [...wrong, move.to.hello].filter(Boolean).join(' ') } });
-  write({ ev: 'text', text: wrong.join(' ') || unmark(text).trim() || 'Done.' }); then.filter((e) => e.ev !== 'switch').forEach(write);
+  // Only tags: "Done." when they did something; nothing at all for [lasso: nothing new] (no bubble, nothing read out).
+  write({ ev: 'text', text: wrong.join(' ') || unmark(text).trim() || (then.length || move || tags.length ? 'Done.' : '') }); then.filter((e) => e.ev !== 'switch').forEach(write);
 }
 // Its turn is over. If it asked for the agents, send them, and what it says next is the answer: true means keep following.
 const asksMore = async (terminal) => {
