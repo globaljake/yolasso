@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { READ, ALOUD, NOTE, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
 import { entry, watchItems, inOrder, meant, find, listFor } from '../helpers/agents.mjs';
-import { buildMessage } from '../helpers/bridge.mjs';
+import { buildMessage, hasRules, NEAR, FAR } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
 import { computers, placeOf, shape } from '../helpers/rex.mjs';
 import { isTerminal, machineOf } from '../helpers/terminals.mjs';
@@ -162,6 +162,43 @@ assert.deepEqual(ids(READ.codex(msg('user', `$yolasso-converse Look\n\n(Attached
 assert.deepEqual(ids(READ['qwen-code']({ type: 'user', message: { parts: [{ text: `<!-- installed by yo-lasso; the app replaces this file when it updates -->\n<skill-args>Look\n\n(Attached: ${P})</skill-args>` }] } })), ['you|Look|AbCdEf012_-x']);
 assert.equal(buildMessage({ words: 'Look', skill: true, attached: LINE }), `/yolasso-converse Look\n\n${LINE}`); assert.equal(buildMessage({ words: '', skill: true, attached: LINE }), `/yolasso-converse ${LINE}`);
 assert.equal(buildMessage({ words: 'Look', attached: LINE, app: 'codex' }), `Look\n\n${LINE}\n\n${ALOUD}`);
+
+// Claude Code: the whole skill (/start-yolasso-converse) once per stretch of a chat, then the short one (/yolasso-converse). A stretch
+// ends with a compaction or an update to the skill. The lines are cut down from real ones.
+const SK = '---\nname: start-yolasso-converse\ndescription: d\n---\n<!-- installed by yo-lasso; the app replaces this file when it updates -->\n\nThe rules.\n\n## Answer right away\n\nMore rules.\n';
+const J = (e) => JSON.stringify(e), sent = (w, name = 'start-yolasso-converse') => J({ type: 'user', message: { role: 'user', content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${w}</command-args>` } });
+const loaded = (name = 'start-yolasso-converse', body = SK.split('---\n')[2]) => J({ type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: `Base directory for this skill: /home/u/.claude/skills/${name}\n\n${body}\n\nARGUMENTS: Hi` }] } });
+const short = () => loaded('yolasso-converse', '<!-- installed by yo-lasso; the app replaces this file when it updates -->\nSpoken: follow /start-yolasso-converse.');
+const compacted = [J({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted' }), J({ type: 'user', isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: 'user', content: 'This session is being continued… Base directory for this skill: /x/yolasso-converse\nThe rules.' } })];
+const skills = J({ type: 'attachment', attachment: { type: 'invoked_skills', skills: [{ name: 'start-yolasso-converse', content: SK }] } });
+const typed = J(user('Typed at the desk')), tl = (...l) => l.join('\n') + '\n';
+assert.equal(hasRules('', SK), null); assert.equal(hasRules(tl(typed, typed), SK), null);                           // first message: full (null: nothing either way)
+assert.equal(hasRules(tl(typed, sent('Hi'), loaded()), SK), true);                                                  // after a full one: short
+assert.equal(hasRules(tl(sent('Hi'), loaded(), typed, J(says('A long answer')), typed, sent('More', 'yolasso-converse'), short(), typed), SK), true);      // typed and short ones in between change nothing
+assert.equal(hasRules(tl(sent('Hi', 'yolasso-converse'), loaded('yolasso-converse')), SK), true);                    // before the two skills, /yolasso-converse brought the whole one
+assert.equal(hasRules(tl(short()), SK), null);                                                                      // a short one alone: look further back
+assert.equal(hasRules(tl(sent('Hi'), loaded(), ...compacted, skills, typed, short()), SK), false);                  // compacted since: full
+assert.equal(hasRules(tl(sent('Hi'), loaded(), ...compacted, sent('Again'), loaded()), SK), true);
+assert.equal(hasRules(tl(sent('Hi'), loaded()), SK.replace('More rules.', 'New rules.')), false);                    // the skill changed: full
+assert.equal(hasRules(tl(sent('Hi'), loaded(), J({ type: 'api-request-blob', message: { content: 'Base directory for this skill: /x/yolasso-converse\n## Answer right away' } })), SK), true);
+assert.equal(hasRules(tl(J({ type: 'user', isMeta: true, message: { content: [{ type: 'text', text: 'Base directory for this skill: /x/other\n\nThe rules.\n\n## Answer right away\n\nMore rules.' }] } })), SK), null);
+assert.equal(hasRules(loaded().slice(9) + '\n' + typed, SK), null);                                                 // cut off where reading began: look further back
+assert.equal(hasRules(tl(sent('Hi'), loaded()), ''), false); assert.ok(NEAR < FAR && FAR <= 16 * 1024 * 1024);
+assert.equal(buildMessage({ words: 'Hi', skill: true, app: 'claude-code' }), '/yolasso-converse Hi');
+assert.equal(buildMessage({ words: 'Hi', skill: true, full: true, app: 'claude-code' }), '/start-yolasso-converse Hi');
+assert.equal(buildMessage({ words: 'Hi', skill: false, full: true, app: 'claude-code' }), buildMessage({ words: 'Hi', app: 'claude-code' }));
+assert.equal(buildMessage({ words: 'Hi', skill: true, full: true, app: 'codex' }), '$yolasso-converse Hi');
+assert.equal(buildMessage({ words: 'Look', skill: true, full: true, attached: LINE, app: 'claude-code' }), `/start-yolasso-converse Look\n\n${LINE}`);
+// Both are spoken, and the command isn't shown.
+const startCmd = (args) => user(`<command-message>start-yolasso-converse</command-message>\n<command-name>/start-yolasso-converse</command-name>\n<command-args>${args}</command-args>`);
+for (const s of ['/start-yolasso-converse Hi there', '/yolasso-converse Hi there', '/lasso-converse Hi there']) { assert.ok(isAloud(s), s); assert.equal(wordsOf(s), 'Hi there', s); }
+assert.ok(!isAloud('/start-yolasso-conversely') && wordsOf('/start-yolasso-conversely') === null);
+assert.deepEqual(watchItems(startCmd('Hi there')), [{ kind: 'you', text: 'Hi there', aloud: true }]); assert.deepEqual(watchItems(startCmd('')), [{ kind: 'you', text: 'Catch me up', aloud: true }]);
+assert.deepEqual(watchItems({ type: 'attachment', attachment: { type: 'queued_command', prompt: '/start-yolasso-converse And this?' } }), [{ kind: 'you', text: 'And this?', aloud: true }]);
+assert.deepEqual(watchItems(user(JSON.parse(short()).message.content)), []);                                         // the short skill's text isn't something you said
+assert.deepEqual(ids(watchItems(startCmd(`Look\n\n(Attached: ${P})`))), ['you|Look|AbCdEf012_-x']); assert.deepEqual(ids(watchItems(startCmd(`(Attached: ${P})`))), ['you||AbCdEf012_-x']);
+assert.deepEqual(ids(watchItems(user(`/start-yolasso-converse Look\n\n(Attached: ${P})`))), ['you|Look|AbCdEf012_-x']);
+assert.deepEqual(conversation([startCmd('Did it work?'), says('Yes.'), end, user('Typed'), says('Long'), end, cmd('And now?'), says('Done.'), end].flatMap((e) => (e.kind ? [e] : watchItems(e)))).map((i) => i.text), ['Did it work?', 'Yes.', 'And now?', 'Done.']);
 // Names that are safe in a path and in the line, and what kind each file is.
 for (const [n, t, is] of [['a,b(c).png', '', 'a b c.png'], ['../x', 'image/jpeg', 'x.jpg'], ['photo', 'image/heic', 'photo.heic'], ['  .hidden', '', 'hidden'], ['Été 2026.PDF', '', 'Été 2026.PDF'], ['x'.repeat(200) + '.txt', '', 'x'.repeat(80) + '.txt']]) assert.equal(safeName(n, t), is, n);
 for (const [n, t, is] of [['a.jpg', '', 'image'], ['a', 'video/mp4', 'video'], ['a.PDF', '', 'pdf'], ['a.bin', 'application/pdf', 'pdf'], ['a.mov', 'application/octet-stream', 'video'], ['a.zip', '', 'file']]) assert.equal(kindOf(typeFor(n, t), n), is, n);
@@ -170,7 +207,7 @@ for (const [n, t, is] of [['a.jpg', '', 'image'], ['a', 'video/mp4', 'video'], [
 // command, once it's there and ours, and for most only if it was there when the agent started. In another node, for its own home.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-chats-')), app = path.join(home, '.local/share/yolasso/helpers/skill');
 try {
-  fs.mkdirSync(app, { recursive: true }); fs.copyFileSync(new URL('../helpers/skill/SKILL.md', import.meta.url), path.join(app, 'SKILL.md'));
+  fs.mkdirSync(app, { recursive: true }); fs.copyFileSync(new URL('../helpers/skill/SKILL.md', import.meta.url), path.join(app, 'SKILL.md')); fs.copyFileSync(new URL('../helpers/skill/brief.md', import.meta.url), path.join(app, 'brief.md'));
   for (const d of ['.gemini', '.qwen', '.config/opencode/commands']) fs.mkdirSync(path.join(home, d), { recursive: true });
   fs.writeFileSync(path.join(home, '.config/opencode/commands/mine.md'), 'my own');
   const child = `
@@ -196,6 +233,14 @@ try {
     for (const f of ['.agents/skills/yolasso-converse/SKILL.md', '.gemini/commands/yolasso/converse.toml', '.config/opencode/commands/yolasso-converse.md']) age(f, late);
     for (const [a, is] of [['codex', true], ['qwen-code', true], ['kimi', true], ['pi', false], ['omp', false], ['gemini', false], ['opencode', false]]) assert.equal(await knowsSkill(t(a)), is, a + ' late');
     fs.rmSync(at('.agents/skills/yolasso-converse'), { recursive: true }); assert.equal(await knowsSkill(t('codex')), false);
+    // Claude Code: the whole skill as start-yolasso-converse, the short one as yolasso-converse. Someone's own start-yolasso-converse stays.
+    fs.mkdirSync(at('.claude')); page.teach();
+    const whole = read('.claude/skills/start-yolasso-converse/SKILL.md'), brief = read('.claude/skills/yolasso-converse/SKILL.md'), full = fs.readFileSync(at('.local/share/yolasso/helpers/skill/SKILL.md'), 'utf8');
+    assert.match(whole, /^---\\nname: start-yolasso-converse\\ndescription: [^\\n]+\\n---\\n/); assert.equal(whole.split('\\n---\\n')[1], full.split('\\n---\\n')[1]); assert.ok(whole.split('\\n')[2].length < full.split('\\n')[2].length);
+    assert.equal(brief, fs.readFileSync(at('.local/share/yolasso/helpers/skill/brief.md'), 'utf8')); assert.match(brief, /^---\\nname: yolasso-converse\\n/); assert.ok(brief.includes('-lasso; the app replaces this file'));
+    assert.ok(brief.split('\\n---\\n')[1].length < 400 && /start-yolasso-converse/.test(brief) && /40 words/.test(brief));
+    assert.equal(read('.agents/skills/yolasso-converse/SKILL.md'), full);
+    fs.writeFileSync(at('.claude/skills/start-yolasso-converse/SKILL.md'), 'mine'); page.teach(); assert.equal(read('.claude/skills/start-yolasso-converse/SKILL.md'), 'mine');
   `;
   execFileSync(process.execPath, ['--input-type=module', '-e', child], { env: { ...process.env, HOME: home }, stdio: 'inherit' });
 } finally { fs.rmSync(home, { recursive: true, force: true }); }

@@ -5,12 +5,13 @@ description: Talking out loud with the user. Answer within seconds in a few spok
 <!-- installed by yo-lasso; the app replaces this file when it updates -->
 
 The user is talking with you instead of reading: walking around, or away from the computer. The text after
-`/yolasso-converse` is what they said out loud, turned into text, so a word may be misheard. Two things change:
+`/yolasso-converse` (or `/start-yolasso-converse`) is what they said out loud, turned into text, so a word may be misheard. Two things change:
 
 1. **You answer within seconds**, and longer work runs in the background.
 2. **Your final reply is read aloud**, and they may not be looking at a screen.
 
-This is for this message, and for news about work it started. Answer a message without `/yolasso-converse` the way you normally would.
+This is for this message, and for news about work it started. Answer a message without `/yolasso-converse` the way you normally would. In Claude Code,
+later spoken messages come as `/yolasso-converse` with only a short reminder of these rules: they follow all of them too.
 
 When a message ends with "(Attached: …)", those are files they sent you from their phone or Mac: look at images and a video's stills directly, read documents, and mention what you saw.
 

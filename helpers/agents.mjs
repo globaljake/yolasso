@@ -63,7 +63,7 @@ async function lastOf(t, all) {
 const yours = (c) => {
   if (isFromApp(c)) return [{ kind: 'app', text: '' }];
   const aloud = isAloud(c), { text: said, files } = attachedIn(c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(NOTE, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' '));
-  const text = aloud ? said.trim().replace(/^\/(yo)?lasso-converse\b\s*/, '') || (files.length ? '' : 'Catch me up') : said.trim();
+  const text = aloud ? said.trim().replace(/^\/(start-)?(yo)?lasso-converse\b\s*/, '') || (files.length ? '' : 'Catch me up') : said.trim();
   return text || files.length ? [{ kind: 'you', text: short(text, 600), ...(aloud && { aloud }), ...(files.length && { files }) }] : [];
 };
 const textOf = (c) => (typeof c === 'string' ? c : (c || []).map((b) => b.text ?? '').join('\n'));

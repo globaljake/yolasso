@@ -149,7 +149,25 @@ export async function put(address, file, buf) {
 
 // ---- terminals -------------------------------------------------------------------------------------------------
 
+// A terminal's screen and the end of its scrollback (300 KB at most). Rex answers one call with at most 1 MiB, so a terminal
+// with more than that can't be read in one go: `format` gives its start and how long it all is, and `blob_read` the end.
+export const SCREEN = `local function screenOf(T, id, k)
+  local f = rex.block.call(T, "format", { session_id = id, block_id = k, trim = true, max_bytes = 262144 }) or {}
+  local c = f.content or ""
+  if f.id and (f.total or 0) > #c then
+    local parts, at = {}, math.max(0, f.total - 300000)
+    while at < f.total do
+      local r = rex.block.call(T, "blob_read", { session_id = id, block_id = k, args = { id = f.id, offset = at, max_bytes = 262144 } })
+      if not r or type(r.data) ~= "string" or #r.data == 0 then break end
+      parts[#parts + 1] = r.data; at = at + #r.data
+      if r.eof then break end
+    end
+    c = (table.concat(parts):gsub("^[^\\n]*\\n", ""))
+  end
+  return c
+end`;
 const LUA = `local T, out, want = "com.superlogical.terminal", {}, rex.args.block
+${SCREEN}
 local function ask(s, b, m, a) return (rex.block.call(T, m, { session_id = s, block_id = b, args = a })) end
 for _, s in ipairs(rex.call("session.list").sessions) do
   local id = s.session_id
@@ -158,7 +176,7 @@ for _, s in ipairs(rex.call("session.list").sessions) do
     local k = b.block_id
     if b.creator_name == T and (not want or want == k) then
       local x = { id = k, label = b.label, session = s.label, window = w.label, session_id = id, program = ask(id, k, "process"), status = ask(id, k, "program_status"), title = ask(id, k, "title"), size = ask(id, k, "size"), resume = ask(id, k, "program_resume_records") }
-      if rex.args.screen then local c = (rex.block.call(T, "format", { session_id = id, block_id = k, trim = true }) or {}).content or ""; if #c > 300000 then c = c:sub(-300000):gsub("^[^\\n]*\\n", "") end; x.screen = c end
+      if rex.args.screen then x.screen = screenOf(T, id, k) end
       out[#out + 1] = x
     end
   end end end

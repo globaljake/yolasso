@@ -44,11 +44,13 @@ export const tagsIn = (s) => [...(s.match(TAGS) ?? []).join('').matchAll(/\[lass
 export const unmark = (s) => s.replace(TAGS, '');
 const item = (kind, text, id) => (text?.trim() || kind === 'end' ? [{ kind, text: text?.trim() ?? '', id }] : []);
 const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(NOTE, '');
-const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?(yo)?lasso-converse\b/;      // lasso-converse: its name until 2026-12-19, in older chats
+// lasso-converse: its name until 2026-12-19, in older chats. start-yolasso-converse: Claude Code's whole skill, with the first thing
+// you say in a chat (bridge.mjs); there yolasso-converse is a short reminder of it after that.
+const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?(start-)?(yo)?lasso-converse\b/;
 // Our command as an agent writes it down -> only the words you said, or null. As typed ("$yolasso-converse Hi" in COMMANDS), or
 // with the skill's text put in, which has our mark: Qwen's <skill-args>, Kimi's "ARGUMENTS:", Pi's </skill>, our command files'
 // "What they said:" (server/page.mjs commands).
-const TYPED = /^\s*(?:\$|\/skill:|\/)(?:yo)?lasso[-:]converse(?:\s+|$)/;
+const TYPED = /^\s*(?:\$|\/skill:|\/)(?:start-)?(?:yo)?lasso[-:]converse(?:\s+|$)/;
 export const wordsOf = (s) => {
   if (TYPED.test(s)) return s.replace(TYPED, '').trim();
   if (!s.includes('-lasso; the app replaces this file')) return null;

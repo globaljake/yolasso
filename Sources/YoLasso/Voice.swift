@@ -63,6 +63,17 @@ import Foundation
     ]
   }
 
+  // Claude Code gets two skills: start-yolasso-converse, the whole skill, which comes with the first thing you say in a chat (and
+  // again after it's compacted), and yolasso-converse, a short reminder of it for the rest (helpers/skill/brief.md). Other agents
+  // get the whole skill as yolasso-converse. The same as server/page.mjs. -> (folder under ~/.claude/skills, text)
+  static let startAbout = "Talking out loud with the user through the Yo Lasso app, the full rules. Use when a message starts with /start-yolasso-converse, or for a short spoken catch-up."
+  static func claudeSkills(_ skill: String, _ brief: String) -> [(folder: String, text: String)] {
+    var start = skill
+    if let r = start.range(of: "(?m)^name: yolasso-converse$", options: .regularExpression) { start.replaceSubrange(r, with: "name: start-yolasso-converse") }
+    if let r = start.range(of: "(?m)^description: .*$", options: .regularExpression) { start.replaceSubrange(r, with: "description: " + startAbout) }
+    return [("start-yolasso-converse", start), ("yolasso-converse", brief)]
+  }
+
   // Put there in setup, and kept up to date with the app: for Claude Code, in the folder that Codex, Gemini, Pi, omp, Qwen, Kimi
   // and others share, and a command file for Gemini and OpenCode. A file with that name that isn't ours stays as it is.
   static func teach() {
@@ -81,11 +92,18 @@ import Foundation
       // Its name until 2026-12-19: goes away, if it's ours and nothing else was put in the folder.
       let old = Paths.home + "/\(h)/skills/lasso-converse"
       if (try? FileManager.default.contentsOfDirectory(atPath: old)) == ["SKILL.md"], let s = try? String(contentsOfFile: old + "/SKILL.md", encoding: .utf8), s.contains(mark) { try? FileManager.default.removeItem(atPath: old) }
-      let folder = Paths.home + "/\(h)/skills/yolasso-converse", file = folder + "/SKILL.md", now = try? String(contentsOfFile: file, encoding: .utf8)
-      guard now?.contains(mark) ?? true, now != ours else { continue }
-      try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-      try? ours.write(toFile: file, atomically: true, encoding: .utf8)
-      log("skill: in ~/\(h)")
+      var put: [(folder: String, text: String)] = [("yolasso-converse", ours)]
+      if h == ".claude" {
+        guard let brief = try? String(contentsOfFile: Paths.helper("skill/brief.md"), encoding: .utf8) else { continue }
+        put = claudeSkills(ours, brief)
+      }
+      for (name, text) in put {
+        let folder = Paths.home + "/\(h)/skills/\(name)", file = folder + "/SKILL.md", now = try? String(contentsOfFile: file, encoding: .utf8)
+        guard now?.contains(mark) ?? true, now != text else { continue }
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? text.write(toFile: file, atomically: true, encoding: .utf8)
+        log("skill: \(name) in ~/\(h)")
+      }
     }
   }
 }

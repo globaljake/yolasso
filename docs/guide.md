@@ -64,8 +64,8 @@ your menu bar, macOS may hide it.
 **Remove:**
 
 1. If you use your phone with it, turn that off in **Settings… → Phone**. Then quit Yo Lasso and drag it to the Trash.
-2. Delete the folders `~/Library/Application Support/Yo Lasso`, `~/.claude/skills/yolasso-converse` and
-   `~/.agents/skills/yolasso-converse`.
+2. Delete the folders `~/Library/Application Support/Yo Lasso`, `~/.claude/skills/yolasso-converse`,
+   `~/.claude/skills/start-yolasso-converse` and `~/.agents/skills/yolasso-converse`.
 
 ### Your other computers
 

@@ -33,9 +33,37 @@ const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the t
 
 // With our skill installed (helpers/skill): its command and the words, "/yolasso-converse <words>" in Claude Code, the others'
 // in COMMANDS (chats.mjs). Without it, a short request goes along with the words. `attached`: the line with your files, after them.
-export const buildMessage = ({ words, skill, app, attached = '' }) => {
-  const said = withFiles(words, attached);
-  return skill ? `${COMMANDS[app]?.command ?? '/yolasso-converse'} ${said}` : `${said}\n\n${app === 'claude-code' ? ALOUD.replace('.agents/', '.claude/') : ALOUD}`;
+// Claude Code has two skills (server/page.mjs claudeSkills): `full` asks for the whole one, "/start-yolasso-converse <words>",
+// when its chat doesn't have it in mind (hasRules); "/yolasso-converse" is then only a short reminder of it.
+export const buildMessage = ({ words, skill, app, attached = '', full = false }) => {
+  const said = withFiles(words, attached), command = full && app === 'claude-code' ? '/start-yolasso-converse' : COMMANDS[app]?.command ?? '/yolasso-converse';
+  return skill ? `${command} ${said}` : `${said}\n\n${app === 'claude-code' ? ALOUD.replace('.agents/', '.claude/') : ALOUD}`;
+};
+
+// Claude Code puts a skill's text in the chat each time it's run: a user line "Base directory for this skill: …/start-yolasso-converse",
+// then the file without its header, then "ARGUMENTS: <words>". Before there were two, /yolasso-converse brought the whole skill
+// like that; now it brings the short one, which has none of the whole one's headings. A compaction (a "compact_boundary" line,
+// then the summary, marked isCompactSummary) leaves only a summary of what came before, and a list of skills run earlier that
+// doesn't count here. The chat is read from its end, NEAR of it first, and FAR at most: the skill is likely to be close, and a chat
+// that big has been compacted since (a full context is a few MB of its file). Not found that far back: the whole skill goes again.
+export const NEAR = 256 * 1024, FAR = 8 * 1024 * 1024;
+const LOADED = /^Base directory for this skill: [^\n]*[\\/](?:start-)?yolasso-converse\s*\n/, WHOLE = /\n## (?:Answer right away|The final reply)\b/;
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// Pure: the end of a chat's file (a cut first line is skipped) and the whole skill's file -> whether the whole skill was loaded
+// since the last compaction, as it is now (an update to it brings it again). null: neither is in it, so look further back.
+export const hasRules = (lines, skill) => {
+  const body = squash(String(skill ?? '').replace(/^---\n[\s\S]*?\n---\n/, '')); let has = null;
+  if (!body) return false;
+  for (const l of String(lines).split('\n')) {
+    if (!/compact_boundary|isCompactSummary|Base directory for this skill/.test(l)) continue;      // most lines: no need to read them
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    if (e.isSidechain) continue;
+    if ((e.type === 'system' && e.subtype === 'compact_boundary') || e.isCompactSummary) { has = false; continue; }
+    if (e.type !== 'user') continue;
+    const c = e.message?.content, text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text ?? '').join('\n') : '';
+    if (LOADED.test(text) && WHOLE.test(text)) has = squash(text).includes(body);      // the short one changes nothing
+  }
+  return has;
 };
 
 // Letters and digits only, lower case: survives JSON escaping, XML wrapping (<command-args>) and smart quotes.
@@ -49,7 +77,7 @@ export const isOurMessage = (entry, needle) =>
   !entry.toolUseResult &&
   normalize(JSON.stringify(entry.message ?? entry.attachment ?? '').replace(/\\[nrt]/g, ' ')).includes(needle);
 
-export const isUnknown = (e) => e.type === 'system' && /Unknown (command|skill): \/?yolasso-converse\b/.test(typeof e.content === 'string' ? e.content : JSON.stringify(e.content ?? ''));
+export const isUnknown = (e) => e.type === 'system' && /Unknown (command|skill): \/?(start-)?yolasso-converse\b/.test(typeof e.content === 'string' ? e.content : JSON.stringify(e.content ?? ''));
 
 // What Herdr or Rex says when it can't deliver -> words for a person.
 export const whyNot = (err, why) => {
@@ -141,12 +169,17 @@ async function locate(terminal, known) {
   return c?.file ? c : { err: 'no chat found' };
 }
 
-// Only our own skill counts, not someone's command with the same name. And only once this chat knows it: Claude Code writes the
+// Only our own skills count, not someone's command with the same name. And only once this chat knows them: Claude Code writes the
 // skills it has in the chat, with your first message, and again when there are new ones.
-const LISTED = '"type":"skill_listing".*yolasso-converse';
-// A new agent has no chat yet: it read its skills when it started, so ours counts if it's there (and if not, isUnknown sends it again).
-const ours = async (p) => /-lasso; the app/.test(await p.read(path.join(await p.home(), '.claude/skills/yolasso-converse/SKILL.md')) ?? '');
-const hasSkill = async (p, file) => { const [listed, skill] = await Promise.all([file ? p.has(file, LISTED) : true, ours(p)]); return listed && skill; };
+const LISTED = '"type":"skill_listing".*[^-]yolasso-converse', START = '"type":"skill_listing".*start-yolasso-converse';
+// A new agent has no chat yet: it read its skills when it started, so ours count if they're there (and if not, isUnknown sends it again).
+const ours = async (p, name) => { const s = await p.read(path.join(await p.home(), `.claude/skills/${name}/SKILL.md`)); return /-lasso; the app/.test(s ?? '') ? s : null; };
+// -> {skill: this chat can run /yolasso-converse, start: the whole skill's text when it can also run /start-yolasso-converse, else null}.
+// Until it knows that one (an app from before 0.6, or a chat from before the update), /yolasso-converse goes as it always did.
+async function skillsOf(p, file) {
+  const [listed, started, short, whole] = await Promise.all([file ? p.has(file, LISTED) : true, file ? p.has(file, START) : true, ours(p, 'yolasso-converse'), ours(p, 'start-yolasso-converse')]);
+  const skill = listed && !!short; return { skill, start: skill && started && whole ? whole : null };
+}
 
 const send = (terminal, text) => type(terminal, text).then(() => null, (e) => whyNot(e.said ?? '', e.message));      // null: it went out
 
@@ -237,10 +270,14 @@ async function main() {
   if (t && appOf(t) !== 'claude-code') return followOther(t, words, attached, needle);
   let loc = await locate(terminal, t);
   const busy = loc.status === 'busy';
-  const [skill, end] = loc.err ? [await hasSkill(place, null).catch(() => false), { buf: '', start: 0 }] : await Promise.all([hasSkill(place, loc.file).catch(() => false), place.tail(loc.file, Number.MAX_SAFE_INTEGER, 0).catch(() => ({ buf: '', start: 0 }))]);
+  // Where the chat ends now, and whether the whole skill is in it already: the whole one once, then the short one.
+  const none = { skill: false, start: null }, [{ skill, start }, end] = loc.err ? [await skillsOf(place, null).catch(() => none), { buf: '', start: 0 }]
+    : await Promise.all([skillsOf(place, loc.file).catch(() => none), place.tail(loc.file, 0, NEAR).catch(() => ({ buf: '', start: 0 }))]);
   const offset = end.start + end.buf.length;
+  let has = start && hasRules(end.buf.toString('utf8'), start);
+  if (start && has === null && end.start > 0) has = hasRules((await place.tail(loc.file, 0, FAR).catch(() => ({ buf: '' }))).buf.toString('utf8'), start);
 
-  const err = await send(terminal, buildMessage({ words, attached, skill, app: 'claude-code' }));
+  const err = await send(terminal, buildMessage({ words, attached, skill, full: !!start && !has, app: 'claude-code' }));
   if (err) await fail(err);
   emit({ ev: 'sent' }); if (t) note(t, loc.id);
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
