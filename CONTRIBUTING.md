@@ -11,6 +11,8 @@ Found a problem or have an idea? [Open an issue](https://github.com/globaljake/y
   kind keeps its chat (add a new kind there), `bridge.mjs` sends your words and
   follows the reply, `server.mjs` and `phone.html` are the phone companion app. `terminals.mjs` is all they
   know about where agents run: `herdr.mjs` uses Herdr's `hc` command and `rex.mjs` uses Rex's `rex`. The agents' files are only read.
+- `helpers/events.mjs` pushes agents' statuses and questions to the phone as they change (`/events`, server-sent events), so a
+  question shows there within a second. It only runs while a phone is listening.
 - `helpers/stream.mjs` follows an agent's terminal for **Open the session** (what it sends is at its top), and `helpers/xterm` is
   [xterm.js](https://xtermjs.org), which draws it.
 - The five short sounds (start listening, sent, never mind, a reply, something went wrong): `Resources/sounds` for the Mac

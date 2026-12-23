@@ -79,7 +79,47 @@ assert.deepEqual(pendingAsk(['half a line', T(QS)].join('\n')), QS); assert.equa
 assert.equal(pendingAsk(JSON.stringify({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'tool_use', id: 'b', name: 'AskUserQuestion', input: { questions: QS } }] } })), null);
 // Stopped on it now: nothing said since, by it or you. Its own agents' lines, notes and other tools' results don't count.
 const said = (type, content, more = {}) => JSON.stringify({ type, message: { content }, ...more });
-assert.deepEqual(askingNow([said('user', 'Plan the calendar'), T(QS)].join('\n')), { id: 'a', questions: QS });
+assert.deepEqual(askingNow([said('user', 'Plan the calendar'), T(QS)].join('\n')), { id: 'a', questions: QS, at: 0 });
+{
+  // The lines Claude Code 2.1 writes around a question, in the order a real one had them (made up, the same shapes): while it
+  // waits only bookkeeping comes, and none of it ends the wait. Its answer does, and so would a real turn.
+  const at = (s) => `2026-01-02T03:04:${s}Z`, line = (o) => JSON.stringify(o), u = (content, more = {}) => line({ type: 'user', timestamp: at('40.000'), message: { role: 'user', content }, ...more });
+  const a = (id, content, s) => line({ type: 'assistant', timestamp: at(s), message: { id, role: 'assistant', content } });
+  const ask = a('msg_q', [{ type: 'tool_use', id: 'toolu_q', name: 'AskUserQuestion', input: { questions: QS.slice(0, 1) } }], '43.085');
+  const before = [line({ type: 'api-request', timestamp: at('40.795') }), line({ type: 'last-prompt' }), line({ type: 'custom-title' }), line({ type: 'ai-title' }), line({ type: 'mode' }), line({ type: 'permission-mode' }), line({ type: 'data-flow-records' }),
+    a('msg_q', [{ type: 'text', text: 'One question.' }], '42.026'), ask];
+  const waiting = [
+    line({ type: 'data-flow-records' }), line({ type: 'file-history-snapshot', messageId: 'x', snapshot: {}, isSnapshotUpdate: true }), line({ type: 'attachment', attachment: { type: 'queued_command' } }),
+    line({ type: 'call-started', toolUseId: 'toolu_q', name: 'AskUserQuestion' }), line({ type: 'progress', toolUseID: 'toolu_bg', data: { type: 'bash_progress' } }), line({ type: 'queue-operation', operation: 'enqueue' }),
+    line({ type: 'system', subtype: 'stop_hook_summary', isMeta: false }), line({ type: 'system', subtype: 'turn_duration', isMeta: true }), line({ type: 'api-request-blob', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'old', content: 'x' }, { type: 'text', text: 'x' }] } }),
+    a('msg_q', [{ type: 'thinking', thinking: '' }], '43.200'),      // the same reply, block by block
+    a('msg_side', [{ type: 'text', text: 'its agent' }], '44.000').replace('{', '{"isSidechain":true,'),
+    u([{ type: 'tool_result', tool_use_id: 'toolu_bg', content: 'another tool' }]),
+    u('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>', { rowSource: 'recorded', origin: { kind: 'task-notification' }, promptSource: 'system', turnOrigin: 'task_notification' }),
+    u([{ type: 'text', text: '<task-notification>done</task-notification>' }]),
+    u('a message from another session', { isMeta: true, origin: { kind: 'peer', from: 'uds:/tmp/x.sock' }, promptSource: 'system', turnOrigin: 'peer' }),
+    u('a message from another session, not marked meta', { origin: { kind: 'peer' }, promptSource: 'system' }),
+    u([{ type: 'text', text: 'a skill' }], { isMeta: true, rowSource: 'local' }), u('<system-reminder>x</system-reminder>', { isMeta: true, rowSource: 'recorded' }),
+    u('<command-name>/cost</command-name>', { rowSource: 'local' }), u('<local-command-stdout>$0.12</local-command-stdout>', { rowSource: 'local' }),
+    u('a summary', { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+  ];
+  const now = (lines) => askingNow(lines.join('\n'));
+  assert.deepEqual(now(before), { id: 'toolu_q', questions: QS.slice(0, 1), at: Date.parse(at('43.085')) });
+  for (let i = 1; i <= waiting.length; i++) assert.equal(now([...before, ...waiting.slice(0, i)])?.id, 'toolu_q', `still asking after ${waiting[i - 1].slice(0, 60)}`);
+  // Answered (a choice, or turned down with Esc, then the harness's note): over.
+  const answer = u([{ type: 'tool_result', tool_use_id: 'toolu_q', content: 'User has answered your questions: …' }], { toolUseResult: { answers: {} } });
+  assert.equal(now([...before, ...waiting, answer]), null);
+  assert.equal(now([...before, ...waiting, u([{ type: 'tool_result', tool_use_id: 'toolu_q', content: "The user doesn't want to proceed", is_error: true }], { toolDenialKind: 'user-rejected' }), u([{ type: 'text', text: '[Request interrupted by user for tool use]' }], { rowSource: 'harness' })]), null);
+  // Only a real turn ends it without an answer: you typed something, or a new reply says or does something.
+  assert.equal(now([...before, ...waiting, u('do the other thing', { origin: { kind: 'human' }, promptSource: 'typed', turnOrigin: 'human' })]), null);
+  assert.equal(now([...before, ...waiting, u('<command-message>simplify</command-message>\n<command-name>/simplify</command-name>', { origin: { kind: 'human' }, turnOrigin: 'human' })]), null);
+  assert.equal(now([...before, ...waiting, u([{ type: 'text', text: '[Request interrupted by user]' }], { rowSource: 'harness' })]), null);
+  assert.equal(now([...before, ...waiting, a('msg_next', [{ type: 'tool_use', id: 'toolu_r', name: 'Read', input: {} }], '50.000')]), null);
+  assert.equal(now([...before, ...waiting, a('msg_next', [{ type: 'text', text: 'Moving on.' }], '50.000')]), null);
+  assert.equal(now([...before, ...waiting, a('msg_next', [{ type: 'thinking', thinking: '' }], '50.000')])?.id, 'toolu_q', 'thinking alone says nothing');
+  // A second question straight after the first: its own time, so the phone sees a new one.
+  assert.equal(now([...before, answer, a('msg_q2', [{ type: 'tool_use', id: 'toolu_q2', name: 'AskUserQuestion', input: { questions: QS } }], '55.500')])?.at, Date.parse(at('55.500')));
+}
 assert.deepEqual(askingNow([T(QS), said('assistant', [{ type: 'text', text: 'sub' }], { isSidechain: true }), JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command' } }), said('user', [{ type: 'tool_result', tool_use_id: 'z', content: 'x' }]), said('user', '<task-notification>done</task-notification>')].join('\n'))?.id, 'a');
 assert.equal(askingNow([T(QS), result('a')].join('\n')), null, 'answered');
 assert.equal(askingNow([T(QS), said('user', 'never mind, do the other thing')].join('\n')), null, 'it went on without an answer');
@@ -242,6 +282,11 @@ try {
   reset({ q: { screen: screen('idle-2.1'), on: { 1: 'done', 2: 'done' } }, done: { screen: screen('idle-2.1') } });
   p = JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body);
   assert.deepEqual([p.terminal, p.kind, p.id, p.questions.map((q) => q.question)], ['t5', 'multi', fromTranscript({ id: 'q9', questions: QS }).id, QS.map((q) => q.question)]);
+  // While it waits, the job's chat gets bookkeeping (a finished background job, another tool's result, notes): still asked.
+  fs.appendFileSync(path.join(chats, 'job9-chat.jsonl'), [JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command' } }), JSON.stringify({ type: 'data-flow-records' }),
+    JSON.stringify({ type: 'user', rowSource: 'recorded', origin: { kind: 'task-notification' }, promptSource: 'system', message: { content: '<task-notification>done</task-notification>' } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'other', content: 'x' }] } }), JSON.stringify({ type: 'system', subtype: 'turn_duration', isMeta: true })].join('\n') + '\n');
+  assert.equal(JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body).id, p.id, 'still asked');
   r = await ask('POST', '/answer', JSON.stringify({ terminal: 't5', id: p.id, answers: [{ pick: 1 }, { pick: 1 }] }), H);
   assert.equal(r.code, 409); assert.equal(JSON.parse(r.body).why, BACKGROUND); assert.equal(JSON.parse(r.body).prompt.id, p.id); assert.deepEqual(logged('hc.log'), [], 'nothing pressed');
   // Answered: nothing to ask.

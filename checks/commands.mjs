@@ -35,6 +35,8 @@ assert.deepEqual(pluginsOf(JSON.stringify({ version: 2, plugins: { 'cf@m': [{ in
 assert.deepEqual(pluginsOf(null, '{}'), []);
 assert.equal(lineFor('compact'), '/compact'); assert.equal(lineFor('clear', 'x', 'y'), '/clear'); assert.equal(lineFor('exit'), '/exit');
 assert.equal(lineFor('skill', 'review', 'the\nlast\x1b[2J one '), '/review the last [2J one'); assert.equal(lineFor('skill', 'review'), '/review');
+assert.equal(lineFor('compact', '', ' keep\nthe plan '), '/compact keep the plan', 'what to keep'); assert.equal(lineFor('exit', '', 'now'), '/exit');
+assert.deepEqual(entryOf({ source: 'user', kind: 'skill', name: 'ask', head: '---\nname: ask\ndescription: A\nargument-hint: [question]\n---\n' }), { name: 'ask', description: 'A', source: 'user', hint: '[question]' }, 'what to type after it');
 assert.equal(lineFor('skill', '../x'), null); assert.equal(lineFor('stop'), null); assert.equal(lineFor('rm'), null);
 assert.ok(isName('cf:workers-best_practices.v2')); assert.ok(!isName('-x')); assert.ok(!isName('a b')); assert.ok(!isName(''));
 
@@ -95,7 +97,7 @@ const doubles = (app = 'claude-code', { sendFails, gone } = {}) => {
 };
 let d = doubles(), r;
 r = await commandIn('t1', { action: 'stop' }, d.io); assert.deepEqual(r, { code: 200, ok: true, action: 'stop', sent: 'esc' }); assert.deepEqual(d.log, [['keys', 't1', ['esc']]], 'Escape, never Ctrl-C');
-for (const a of ['compact', 'clear', 'exit']) { d = doubles(); r = await commandIn('t1', { action: a, name: 'x', args: 'y' }, d.io); assert.equal(r.code, 200); assert.deepEqual(d.log, [['send', 't1', `/${a}`]]); }
+for (const a of ['compact', 'clear', 'exit']) { d = doubles(); r = await commandIn('t1', { action: a, name: 'x', args: 'y' }, d.io); assert.equal(r.code, 200); assert.deepEqual(d.log, [['send', 't1', a === 'compact' ? '/compact y' : `/${a}`]]); }      // only /compact takes what to keep
 d = doubles(); r = await commandIn('t1', { action: 'skill', name: 'tools:fmt', args: 'src/\nnow' }, d.io); assert.equal(r.sent, '/tools:fmt src/ now'); assert.deepEqual(d.log, [['send', 't1', '/tools:fmt src/ now']]);
 d = doubles(); r = await commandIn('t1', { action: 'skill', name: 'review' }, d.io); assert.equal(r.sent, '/review');
 // Nothing typed: not a skill there, no name, a name that could be anything, an action that isn't one.

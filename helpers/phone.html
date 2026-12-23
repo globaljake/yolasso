@@ -39,6 +39,7 @@
   .reply pre { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; }
   .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 14px ui-monospace, Menlo; }
   .err { flex: none; margin: 16px 4px 0; color: #ff8b94; font-size: 14px; } .err.fix { padding: 14px 16px 6px; border-radius: 18px; background: rgba(255,139,148,.1); color: inherit; line-height: 1.45; } .err.fix ol { margin: 8px 0; padding-left: 20px; } .err.fix li { margin: 6px 0; } .err.fix .retry { display: block; margin: 0; } .retry { margin-left: 8px; min-height: 44px; padding: 0 4px; color: var(--yel); font-size: 14px; font-weight: 600; }
+  #feed .command { flex: none; align-self: center; max-width: 100%; margin: 14px 8px 0; color: var(--dim); font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #feed .command b { font-weight: 600; } #feed .command .args { opacity: .6; }      /* "You sent /compact": a line, as in Messages, no bubble */
   .quiet { flex: none; margin: auto 0 8px; color: var(--dim); font-size: 14px; text-align: center; overflow-wrap: anywhere; }
   .stop { margin: auto 0; padding: 0 8px; text-align: center; } .stop b { display: block; font: 650 20px/1.25 ui-rounded, system-ui; margin-bottom: 8px; } .stop p { margin: 0 0 18px; color: var(--dim); font-size: 15px; } .stop a { display: inline-grid; place-items: center; text-decoration: none; }
   /* hear it again, and copy it: small, but easy to hit */
@@ -466,7 +467,8 @@ __SYNC__
       const m = await r.json().catch(() => ({}));
       if (!r.ok || !m.ok) return note(m.why || 'That didn’t go. Look at its terminal.', 4000);
       note(action === 'stop' ? `Stopped ${who}` : action === 'exit' ? `Ended ${who}` : `Sent ${m.sent || '/' + action} to ${who}`, 2500);
-      if (action === 'skill' && dest?.terminal === a.terminal) { add('you', esc(m.sent || '/' + name), false, true); bottom(); }      // what you ran, as if typed: then the working card shows its work
+      if (dest?.terminal === a.terminal && action === 'stop') addLine(null, `You stopped ${who}`);      // Escape leaves nothing in its log: only here
+      else if (dest?.terminal === a.terminal) { const sent = m.sent || '/' + (name || action); mark(addLine({ text: sent }), 'command', sent, true); bottom(); }      // what you ran, until its log has it
       setTimeout(lookIn, 1500);
     } catch { note('Couldn’t reach your computer.', 4000); }
   }
@@ -996,7 +998,12 @@ __SYNC__
   // The same one on every device: what you said in conversation mode, and its short answers, from the agent's own log.
   let heard = null;   // { of, ids }: what this chat's agent has told you in turns of its own, e.g. when a helper finished
   let shown = 0, feedOf = '', feedId = '', answer = null;   // answer: the reply on screen to what you just said; a later one takes its place
-  const put = (i, still) => (i.kind === 'say' ? addReply(i.text, still) : i.files?.length ? addSent(i.text, i.files, still, dest?.name) : add(i.kind, linked(i.text, esc), still));
+  // A slash command you sent, as a line of its own: "You sent /tldr", what came after it dimmed and cut short. `plain`: other words.
+  const addLine = (i, plain, still) => {
+    const [, name = '', args = ''] = (i?.text ?? '').match(/^(\/\S+)\s*([\s\S]*)$/) ?? [], cut = args.length > 40 ? args.slice(0, 39).trimEnd() + '…' : args;
+    const d = add('command', plain ? esc(plain) : `You sent <b>${esc(name)}</b>${cut ? ` <span class="args">${esc(cut)}</span>` : ''}`, still); d.setAttribute('role', 'note'); return d;
+  };
+  const put = (i, still) => (i.kind === 'command' ? addLine(i, '', still) : i.kind === 'say' ? addReply(i.text, still) : i.files?.length ? addSent(i.text, i.files, still, dest?.name) : add(i.kind, linked(i.text, esc), still));
   // `hello`: you were moved to it, and hear this and then what it said last, once that's on screen.
   async function show(hello = null) {
     const g = voiceGen, greet = () => hello !== null && alive() && g === voiceGen && !busy && !mode;

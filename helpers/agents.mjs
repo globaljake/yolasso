@@ -5,7 +5,7 @@
 //   hc label t1p voice.name="Trading"     (voice.name= removes it)
 // In Rex it's the name you gave the pane. Without one: the name it was started with, then its conversation title, then its folder.
 import path from 'node:path';
-import { NOTE, FROM_APP, isFromApp, unmark, isAloud, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, TAIL } from './chats.mjs';
+import { NOTE, FROM_APP, isFromApp, unmark, isAloud, commandOf, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, TAIL } from './chats.mjs';
 import { placeFor } from './places.mjs';
 import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 import { seen } from './voices.mjs';
@@ -122,9 +122,12 @@ async function lastOf(t, all) {
     return [lastSaid(s), lastAt(s), c.id, stateOf(t, c, s)];
   } catch { return ['', 0, c?.id, c ? stateOf(t, c, '') : undefined]; }
 }
-const stateOf = (t, c, text) => {
-  const asking = !!askingNow(text), status = claudeStatus(statusOf(t), c, asking);
-  return { status, since: c.parked && !asking && c.statusAt ? c.statusAt : t.status_ms };
+const stateOf = (t, c, text) => stateWith(t, c, askingNow(text));
+// Pure: a Claude Code's {status, since}, from its terminal, its note (claudeIn) and the question it's stopped on (askingNow).
+// Asking: since it asked, so each new question is news to the phone, even straight after another. events.mjs uses it too.
+export const stateWith = (t, c, ask) => {
+  const status = claudeStatus(statusOf(t), c, !!ask);
+  return { status, since: (ask && ask.at) || (c.parked && !ask && c.statusAt ? c.statusAt : t.status_ms) };
 };
 
 // Pure: one transcript entry -> what to show when watching: [{kind: you | say | do | out, text}].
@@ -141,7 +144,7 @@ export const watchItems = (e) => {
   const c = e.message?.content, item = (kind, text, n) => (text?.trim() ? [{ kind, text: short(text.trim(), n) }] : []);
   if (e.type === 'user' && typeof c === 'string') {
     if (/^<(local-command|task-notification|system)/.test(c)) return [];
-    return yours(c);
+    return commandOf(c) ? [commandOf(c)] : yours(c);      // a slash command you sent: a line of its own
   }
   if (e.type === 'attachment') return e.attachment?.type === 'queued_command' && typeof e.attachment.prompt === 'string' && !/^</.test(e.attachment.prompt) ? yours(e.attachment.prompt) : [];      // sent while it was busy
   if (e.type === 'user') return (c || []).flatMap((b) => (b.type === 'tool_result' ? item('out', textOf(b.content), 400) : /^Base directory for this skill/.test(b.text) ? [] : item('you', b.text, 600)));
@@ -209,7 +212,7 @@ async function watchOther(t, from, id) {
 // `said` is what you hear when you're moved to it: its question if it's waiting on one, or else the conversation's last answer.
 // Without a conversation yet, it's the last thing the agent said at all.
 const MOST = 8 * 1024 * 1024, talks = new Map();      // terminal -> {id, at, items, ask, changed, ends, read, looked, turn, next}
-const KEPT = ['you', 'say', 'end', 'app'];
+const KEPT = ['you', 'say', 'end', 'app', 'command'];
 async function catchUp(terminal, c) {
   if (!c.id || Date.now() - c.looked > (machineOf(terminal) ? 10000 : 4000)) {
     const t = await getTerminal(terminal), claude = appOf(t) === 'claude-code', chat = claude ? await claudeIn(t) : await chatOf(t);
@@ -227,7 +230,7 @@ async function catchUp(terminal, c) {
   const { at, items } = await c.read(c.at), all = items.filter((i) => KEPT.includes(i.kind));
   const asked = c.ask; for (const i of items) if (i.ask || i.kind !== 'do') c.ask = i.ask ?? '';      // answered, or it went on
   c.ends ||= all.some((i) => i.kind === 'end');
-  if (!c.at || c.ask !== asked || all.some((i) => i.kind === 'end' || i.aloud || (i.kind === 'say' && !c.ends))) c.changed = at;
+  if (!c.at || c.ask !== asked || all.some((i) => i.kind === 'end' || i.kind === 'command' || i.aloud || (i.kind === 'say' && !c.ends))) c.changed = at;
   const had = new Set(c.items.map((i) => i.id).filter(Boolean));      // a new file can start with copies of the old one's lines
   c.at = at; c.items = [...c.items, ...all.filter((i) => !i.id || !had.has(i.id))].slice(-4000);
 }
@@ -247,7 +250,7 @@ async function follow(terminal) {
     const r = await talk(terminal, id, at).catch(() => null); if (!r) continue;
     if (r.items && (r.id || id !== '')) {
       const late = r.items.filter((i) => i.late), news = id === r.id || id === '' || r.was === id ? late.filter((i) => !heard.has(i.id)) : [];
-      console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files }) => ({ kind, text, ...(files && { files }) })), news: news.map((i) => i.text) }));
+      console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.filter((i) => i.kind !== 'command').slice(-20).map(({ kind, text, files }) => ({ kind, text, ...(files && { files }) })), news: news.map((i) => i.text) }));
       heard = new Set(late.map((i) => i.id));
     }
     ({ id, at } = r);

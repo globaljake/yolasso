@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { READ, ALOUD, NOTE, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
+import { READ, ALOUD, NOTE, commandOf, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
 import { entry, watchItems, inOrder, meant, find, listFor } from '../helpers/agents.mjs';
 import { buildMessage, hasRules, NEAR, FAR } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
@@ -329,4 +329,23 @@ console.log('ok');
   const { below } = await import('../helpers/places.mjs');
   assert.deepEqual(below('  1     0\n 10     1\n 11    10\n 12    11\n 20     1', 10), [11, 12]);
   fs.rmSync(base, { recursive: true }); if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was;
+}
+
+// Slash commands you sent (/compact, /clear, a skill): a line of their own, {kind: 'command'}, in the watch and the conversation.
+// Our own skill stays your words, and what a command prints (<local-command-stdout>) isn't shown.
+{
+  const sent = (name, args = '') => user(`<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`);
+  const out = user('<local-command-stdout>Compacted. ctrl+o to see full summary</local-command-stdout>'), caveat = user('<local-command-caveat>Caveat: …</local-command-caveat>');
+  const skillText = { type: 'user', isMeta: true, message: { content: [{ type: 'text', text: 'Base directory for this skill: /x/tldr\n\n# TL;DR' }] } };
+  assert.deepEqual(watchItems(sent('compact')), [{ kind: 'command', name: 'compact', args: '', text: '/compact' }]);
+  assert.deepEqual(watchItems(sent('tldr', 'the last answer')), [{ kind: 'command', name: 'tldr', args: 'the last answer', text: '/tldr the last answer' }]);
+  assert.deepEqual(watchItems(sent('cf:workers')), [{ kind: 'command', name: 'cf:workers', args: '', text: '/cf:workers' }], "a plugin's");
+  assert.deepEqual([out, caveat, skillText].flatMap(watchItems), [], 'its output and the skill text: not shown');
+  assert.equal(commandOf('<command-message>yolasso-converse</command-message>\n<command-name>/yolasso-converse</command-name>\n<command-args>Hi</command-args>'), null, 'ours');
+  assert.equal(commandOf('<command-name>/start-yolasso-converse</command-name><command-args>Hi</command-args>'), null, 'ours, the whole one');
+  assert.equal(commandOf('just words'), null);
+  const chat = [cmd('Did it work?'), says('Yes.'), end, sent('tldr', 'x'), skillText, says('- a brief'), end, caveat, sent('compact'), out, sent('clear'), user('<command-name>/start-yolasso-converse</command-name>\n<command-args>And now?</command-args>'), says('Fresh.'), end]
+    .flatMap((e) => (e.kind ? [e] : watchItems(e)));
+  assert.deepEqual(conversation(chat).map((i) => `${i.kind} ${i.text}`), ['you Did it work?', 'say Yes.', 'command /tldr x', 'command /compact', 'command /clear', 'you And now?', 'say Fresh.'], 'lines in place; the reply to a skill is not part of it');
+  assert.deepEqual(conversation(chat).find((i) => i.kind === 'command'), { kind: 'command', name: 'tldr', args: 'x', text: '/tldr x' });
 }

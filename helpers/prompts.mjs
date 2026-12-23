@@ -156,25 +156,40 @@ export function pendingAsk(text) {
   }
   return ask && !answered.has(ask.id) ? ask.questions : null;
 }
-// Pure: the end of a Claude Code transcript -> the AskUserQuestion it's stopped on now, {id, questions}, or null. Stricter than
-// pendingAsk: nothing it said or you said may come after it, so one left unanswered by a chat that went on isn't counted.
-// What else gets written meanwhile (notes, attachments, its own agents' lines) doesn't count as going on.
+// Pure: the end of a Claude Code transcript -> the AskUserQuestion it's stopped on now, {id, questions, at: when it asked (ms, 0
+// if the line has no time)}, or null. Stricter than pendingAsk: one left unanswered by a chat that went on isn't counted. Only its
+// answer (the tool_result for it) or a real turn ends it: something you said, or something it said or did in a new reply.
+// Whatever else gets written meanwhile doesn't: notes, attachments, its own agents' lines, other tools' results, finished
+// background jobs, messages from other sessions, local commands, its thinking.
 export function askingNow(text) {
   let ask = null;
   for (const line of String(text).split('\n')) {
     let e; try { e = JSON.parse(line); } catch { continue; }
-    if (e.isSidechain || e.isMeta || !['user', 'assistant'].includes(e.type)) continue;
+    if (e.isSidechain || !['user', 'assistant'].includes(e.type)) continue;
     const c = e.message?.content, blocks = Array.isArray(c) ? c : [];
-    const q = blocks.find((b) => b.type === 'tool_use' && b.name === 'AskUserQuestion' && Array.isArray(b.input?.questions) && b.input.questions.length);
-    if (q) { ask = { id: q.id, questions: q.input.questions, msg: e.message?.id }; continue; }
+    const q = e.type === 'assistant' && blocks.find((b) => b.type === 'tool_use' && b.name === 'AskUserQuestion' && Array.isArray(b.input?.questions) && b.input.questions.length);
+    if (q) { ask = { id: q.id, questions: q.input.questions, msg: e.message?.id, at: Date.parse(e.timestamp) || 0 }; continue; }
     if (!ask) continue;
-    if (e.type === 'assistant' && e.message?.id && e.message.id === ask.msg) continue;      // the same reply, written block by block
-    if (e.type === 'user' && typeof c === 'string' && /^<(task-notification|system|local-command)/.test(c)) continue;
-    if (e.type === 'user' && blocks.length && blocks.every((b) => b.type === 'tool_result' && b.tool_use_id !== ask.id)) continue;      // another tool's result
-    ask = null;      // answered, or it went on
+    if (e.type === 'user' && blocks.some((b) => b.type === 'tool_result' && b.tool_use_id === ask.id)) { ask = null; continue; }      // answered
+    if (e.type === 'assistant' ? saidOrDid(e, ask.msg) : youSaid(e, c, blocks)) ask = null;      // it went on
   }
-  return ask && { id: ask.id, questions: ask.questions };
+  return ask && { id: ask.id, questions: ask.questions, at: ask.at };
 }
+// Lines Claude Code writes as "user" that nobody typed, or that are only a note for the model.
+const ASIDE = /^\s*<(task-notification|system-reminder|local-command-|command-name|bash-stdout|bash-stderr)/;
+// Pure: a user line -> whether it's you saying something (or stopping it), not bookkeeping.
+const youSaid = (e, c, blocks) => {
+  if (e.isMeta || e.isCompactSummary || e.isVisibleInTranscriptOnly || e.promptSource === 'system') return false;
+  if (e.origin?.kind ? e.origin.kind !== 'human' : ['local', 'recorded'].includes(e.rowSource)) return false;      // a job's or another session's message, a local command
+  if (typeof c === 'string') return !!c.trim() && !ASIDE.test(c);
+  return blocks.some((b) => b.type === 'text' && b.text?.trim() && !ASIDE.test(b.text) || b.type === 'image');      // other tools' results aren't
+};
+// Pure: an assistant line -> whether it's a new reply that says or does something (its thinking alone isn't).
+const saidOrDid = (e, msg) => {
+  const c = e.message?.content;
+  if (e.isMeta || (msg && e.message?.id === msg)) return false;      // the same reply, written block by block
+  return typeof c === 'string' ? !!c.trim() : (c ?? []).some((b) => (b.type === 'text' && b.text?.trim()) || b.type === 'tool_use');
+};
 // Pure: the question it's stopped on, made from the transcript, for when no menu is on the screen to read it from: the same shape
 // as one read off the screen, with no rows to press. Its id is the question's own, so it can't be mistaken for a screen's.
 export function fromTranscript(ask) {

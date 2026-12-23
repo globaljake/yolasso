@@ -1,9 +1,9 @@
 // Session commands from the phone: stop an agent, or type one of Claude Code's own commands or skills into its terminal.
-//   skillsFor(terminal)                  the skills and commands you can call in that session: [{name, description, source}]
+//   skillsFor(terminal)                  the skills and commands you can call in that session: [{name, description, source, hint?}]
 //   commandIn(terminal, {action, name, args})   does it: {code, ok, action, sent} or {code, ok: false, why}
 // The actions:
 //   stop      presses Escape. Never Ctrl-C: two of those quit Claude Code.
-//   compact   types /compact, then enter. clear and exit the same, with /clear and /exit.
+//   compact   types /compact and what you add (args), then enter. clear and exit the same, with /clear and /exit (no args).
 //   skill     types /<name> and what you add (args), then enter. Only a name from skillsFor: nothing else is ever typed.
 // All but stop are Claude Code's, so they only go to a terminal running it. Typed while it works, Claude Code queues them.
 //
@@ -51,7 +51,8 @@ export const entryOf = ({ source, kind, name, head }) => {
   const own = kind === 'skill' && isName(f.name) && !f.name.includes(':') ? plugin + f.name : name;
   if (!isName(own) || HIDDEN.has(own) || no(f['user-invocable']) || no(f.user_invocable)) return null;
   const first = body(head).split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean) ?? '';
-  return { name: own, description: short(f.description || (kind === 'command' ? first : '')), source };
+  const hint = short(f['argument-hint'] || f.argument_hint || '', 80);      // what to type after it, shown in the box
+  return { name: own, description: short(f.description || (kind === 'command' ? first : '')), source, ...(hint && { hint }) };
 };
 // Everything found -> the list: each name once (the first one: yours, then the project's, then the plugins'; a skill before a
 // command), sorted by name.
@@ -70,10 +71,12 @@ export const pluginsOf = (installed, settings) => {
   });
 };
 // An action -> what's typed, or null for stop (a key) and for one that isn't right.
+// /compact takes what to keep (its args); /clear and /exit take nothing.
 export const lineFor = (action, name, args) => {
-  if (['compact', 'clear', 'exit'].includes(action)) return `/${action}`;
-  if (action !== 'skill' || !isName(name)) return null;
   const more = typeof args === 'string' ? args.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, MAX_ARGS) : '';
+  if (['clear', 'exit'].includes(action)) return `/${action}`;
+  if (action === 'compact') return `/compact${more ? ' ' + more : ''}`;
+  if (action !== 'skill' || !isName(name)) return null;
   return `/${name}${more ? ' ' + more : ''}`;
 };
 

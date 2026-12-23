@@ -57,6 +57,16 @@ export const wordsOf = (s) => {
   const m = s.match(/<skill-args>([\s\S]*?)<\/skill-args>/) ?? s.match(/\n\n(?:What they said|ARGUMENTS): ([\s\S]*)$/) ?? s.match(/<\/skill>\s*([\s\S]*)$/);
   return m ? m[1].trim() : null;
 };
+// A slash command you sent Claude Code (/compact, /clear, a skill like /tldr), as its chat writes it down:
+// <command-name>/tldr</command-name> with <command-message> and <command-args> -> {kind: 'command', name, args, text}, or null.
+// Not our own skill: what you say through it stays your words. `name` has no "/"; `text` is the line as typed, for the pages.
+const OURS = /^(?:start-)?(?:yo)?lasso-converse$/;
+export const commandOf = (s) => {
+  const name = typeof s === 'string' ? s.match(/<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/)?.[1] : null;
+  if (!name || OURS.test(name)) return null;
+  const args = (s.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] ?? '').trim();
+  return { kind: 'command', name, args, text: `/${name}${args ? ' ' + args : ''}` };
+};
 export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s) || wordsOf(s) !== null;
 // Something you said. `aloud`: through Yo Lasso. `files`: what you sent with it, from the "(Attached: …)" line, which isn't shown.
 const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
@@ -128,7 +138,8 @@ export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alo
 export const conversation = (items, whole) => {
   const out = []; let open = false, last = null, answered = false;
   for (const i of items) {
-    if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }) }); }
+    if (i.kind === 'command') { open = false; last = null; answered = false; out.push({ kind: 'command', name: i.name, args: i.args, text: i.text }); }      // a line of its own, not something said
+    else if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }) }); }
     else if (i.kind === 'app') { answered = false; last = out.at(-1)?.kind === 'say' ? out.at(-1) : null; }      // it looked something up: the answer is still to come
     else if (i.kind === 'end' && last) { if (answered) out.push(last); answered = true; last = null; }
     else if (i.kind === 'say' && open) {

@@ -11,7 +11,8 @@
 //   server-sent events, stream.mjs), /tts?text=&t= (a wav, in that agent's voice, or
 //   in ?v=), /picked (who you're talking to; POST changes it), POST /voice?v=&t= (that agent's own voice, none to go back to the
 //   default; without t, everyone's), POST /send (server-sent events), /prompt?t= (what an agent that needs you is asking), POST /answer
-//   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /skills?t= (the skills and commands you can call
+//   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /events (statuses and questions as they change:
+//   server-sent events, POST too; ?wait= for one long poll: events.mjs), /skills?t= (the skills and commands you can call
 //   there), POST /command {terminal, action, name, args} (stop it, or type /compact, /clear, /exit or a skill: commands.mjs), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
 // Files you send (files.mjs): POST /upload?name=&type= with the file as the body (100 MB at most), then their ids in POST /send's
@@ -33,6 +34,7 @@ import * as voices from './voices.mjs';
 import * as files from './files.mjs';
 import { promptIn, answerIn } from './prompts.mjs';
 import { skillsFor, commandIn } from './commands.mjs';
+import * as events from './events.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
@@ -151,6 +153,9 @@ const routes = {
     const { code, ...r } = await commandIn(m.terminal, { action: m.action, name: m.name, args: m.args });
     send(res, code, 'application/json', JSON.stringify(r));
   },
+  // What changes, pushed: agents' statuses and their questions, as they happen (events.mjs). POST too, for the iPhone app.
+  'GET /events': (q, res, req) => events.route(q, res, req),
+  'POST /events': (q, res, req) => events.route(q, res, req),
   'GET /screen/stream': (q, res, req) => (isTerminal(q('t')) ? stream.watch(q('t'), req, res) : send(res, 400, 'text/plain', 'which terminal?')),
   // Words, files, or both.
   'POST /send': async (q, res, req) => {
@@ -214,4 +219,4 @@ http.createServer({ maxHeaderSize: 1 << 18 }, async (req, res) => {      // a lo
   if (!route) return send(res, 404, 'text/plain', 'not found');
   try { await route(q, res, req); } catch { if (!res.headersSent) send(res, 500, 'text/plain', 'something went wrong'); else res.end(); }
 }).listen(+PORT, '127.0.0.1');
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { stream.stopAll(); process.exit(0); });      // the terminals it follows stop with it
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { stream.stopAll(); events.stopAll(); process.exit(0); });      // the terminals it follows stop with it
