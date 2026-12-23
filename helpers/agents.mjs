@@ -27,28 +27,75 @@ export const lastSaid = (text, n = 400) => {
 // Pure: the end of a transcript -> when the agent last did or said something (ms), 0 if it isn't there.
 export const lastAt = (text) => { const l = text.split('\n').findLast((l) => l.includes('"type":"assistant"') && !l.includes('"isSidechain":true') && /^\{.*\}$/.test(l)); return l ? Date.parse(JSON.parse(l).timestamp) || 0 : 0; };
 // A terminal's Claude Code: its chat's file and when it started.
-const found = new Map();
+const found = new Map(), later = new Map();      // session -> its file; session -> {at, to: the chats it went on in}
 const parse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 // Pure: a folder -> the name Claude Code gives its chats' folder: every character but letters and digits becomes "-".
 export const folderName = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 // The newest chat right in `folder` (not its subagents' folders), or null.
 const newestChat = async (p, folder) => (await p.recent(folder, 0, '.jsonl')).filter((f) => path.dirname(f.file) === folder).sort((a, b) => b.touched - a.touched)[0]?.file ?? null;
+// Pure: the start of a chat's file -> the chats it carries on from. Claude Code goes on in a new file after a compaction, a fork or
+// --resume, and its first lines say which: {"type":"derived-from","sessions":[{"id":<the old one>,"via":"compact"|"fork"|"resume"}]}.
+// A compaction within the same file names the file itself, which doesn't count.
+export const derivedFrom = (head, self = '') => {
+  const ids = new Set();
+  for (const l of String(head).split('\n')) {
+    if (!l.includes('"derived-from"')) continue;
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    if (e.type === 'derived-from') for (const s of e.sessions ?? []) if (s?.id && s.id !== self && s.id !== e.sessionId) ids.add(s.id);
+  }
+  return [...ids];
+};
+// Pure: a chat ({id, touched}), the chat files in its folder ([{file, touched, born, head}]) and the ids other Claude Codes are in
+// now -> the newest chat it carries on in, following each step ([{id, file}], the last is where it is now; [] if it hasn't moved).
+// One another Claude is in is theirs (a fork opened elsewhere), and so is one begun while this one was still being written to.
+export const carriedOn = (from, files, others = new Set()) => {
+  const out = [], id = (f) => f.file.split(/[\\/]/).pop().replace(/\.jsonl$/, '');
+  for (let at = from, i = 0; i < 8; i++) {
+    const next = files.filter((f) => id(f) !== at.id && !others.has(id(f)) && derivedFrom(f.head, id(f)).includes(at.id) && !(at.touched > (f.born || f.touched) + 60e3))
+      .sort((a, b) => b.touched - a.touched)[0];
+    if (!next || out.some((o) => o.id === id(next))) break;
+    out.push({ id: id(next), file: next.file }); at = { id: id(next), touched: next.touched };
+  }
+  return out;
+};
 export async function claudeIn(t) {
   const p = placeFor(t.address), dir = p.env('CLAUDE_CONFIG_DIR') ?? path.join(await p.home(), '.claude'), cwd = t.foreground?.cwd ?? t.cwd;
-  let note = parse(await p.read(path.join(dir, 'sessions', `${t.foreground?.pid}.json`)));
+  let note = parse(await p.read(path.join(dir, 'sessions', `${t.foreground?.pid}.json`))), all;
+  const notes = async () => (all ??= (await p.recent(path.join(dir, 'sessions'), 0, '.json')).map((f) => parse(f.head)).filter((s) => s?.sessionId));
   if (!note && appOf(t) === 'claude-code') {
     // Started through a wrapper (a script, an alias, caffeinate…), the terminal's program isn't Claude itself, so no note has its
     // pid: take the note of a program it started. Failing that, the one Claude session in this folder; with two we can't tell.
-    const notes = (await p.recent(path.join(dir, 'sessions'), 0, '.json')).map((f) => parse(f.head)).filter((s) => s?.sessionId);
-    const mine = notes.length && t.foreground?.pid ? new Set(await p.under(t.foreground.pid)) : new Set(), here = notes.filter((s) => s.cwd === cwd);
-    note = notes.find((s) => mine.has(s.pid)) ?? (here.length === 1 ? here[0] : null);
+    const list = await notes(), mine = list.length && t.foreground?.pid ? new Set(await p.under(t.foreground.pid)) : new Set(), here = list.filter((s) => s.cwd === cwd);
+    note = list.find((s) => mine.has(s.pid)) ?? (here.length === 1 ? here[0] : null);
     // An older Claude Code writes no notes at all: its newest chat in this folder.
     if (!note && cwd && !here.length) { const f = await newestChat(p, path.join(dir, 'projects', folderName(cwd))); if (f) return { id: path.basename(f, '.jsonl'), file: f, startedAt: 0 }; }
   }
   if (!note) return null;
-  const { sessionId, startedAt = 0, status } = note, key = machineOf(t.address) + '/' + sessionId;
+  // Parked: the terminal's Claude handed its conversation to one of Claude Code's background jobs, which goes on in a chat of its
+  // own while its note still names the old one. The job's note says which.
+  const was = [];
+  if (note.parkedJobId) {
+    const job = (await notes()).find((s) => s.pid !== note.pid && (s.jobId === note.parkedJobId || s.sessionId.startsWith(note.parkedJobId)));
+    if (job && job.sessionId !== note.sessionId) { was.push(note.sessionId); note = { ...job, startedAt: job.startedAt ?? note.startedAt }; }
+  }
+  let { sessionId, startedAt = 0, status } = note, key = machineOf(t.address) + '/' + sessionId;
   if (!found.has(key)) { const f = (await p.recent(path.join(dir, 'projects'), 0, `${sessionId}.jsonl`))[0]?.file; if (f) found.set(key, f); }
-  return { id: sessionId, file: found.get(key), startedAt, status };
+  let file = found.get(key);
+  // It may have gone on in a new file (a compaction, a fork, --resume) that its note doesn't name yet: follow it there. Looked up
+  // now and then, as that reads the start of each chat in the folder written since it started.
+  if (file) {
+    const look = later.get(key);
+    if (!look || Date.now() - look.at > (machineOf(t.address) ? 10000 : 4000)) {
+      const folder = path.dirname(file), chats = (await p.recent(folder, Math.max(0, startedAt - 60e3), '.jsonl')).filter((f) => path.dirname(f.file) === folder);
+      const others = new Set((await notes()).filter((s) => s.pid !== note.pid && s.sessionId !== sessionId).map((s) => s.sessionId));
+      const me = chats.find((f) => f.file === file);
+      later.set(key, { at: Date.now(), to: carriedOn({ id: sessionId, touched: me?.touched ?? 0 }, chats, others) });
+      if (later.size > 64) later.delete(later.keys().next().value);
+    }
+    const to = later.get(key).to;
+    if (to.length) { was.push(sessionId, ...to.slice(0, -1).map((c) => c.id)); ({ id: sessionId, file } = to.at(-1)); }
+  }
+  return { id: sessionId, file, startedAt, status, ...(was.length && { was }) };
 }
 // What it said last, when, and which chat that's in.
 async function lastOf(t, all) {
@@ -133,6 +180,7 @@ async function watchOther(t, from, id) {
   return { id: chat.id, at, fresh: id !== chat.id, status: statusOf(t), items: items.filter((i) => !['end', 'app'].includes(i.kind)).slice(-80).map((i) => ({ kind: i.kind, text: short(i.kind === 'say' ? unmark(i.text) : i.text, LONG[i.kind] ?? 400), ...(i.files && { files: i.files }) })), running: [] };
 }
 // The conversation you've had with an agent through Yo Lasso, wherever you said it, in the chat it's in now (its last 8 MB).
+// When Claude Code goes on in a new file, `id` is the new one's and `was` the one before, and what was said stays.
 // Asking again with the `id` and `at` you got is cheap: there are only items if you said something, or a turn ended, since.
 // What was read is kept, so only new lines are read, however many ask. Which chat it's in is looked up now and then.
 // `said` is what you hear when you're moved to it: its question if it's waiting on one, or else the conversation's last answer.
@@ -141,9 +189,11 @@ const MOST = 8 * 1024 * 1024, talks = new Map();      // terminal -> {id, at, it
 const KEPT = ['you', 'say', 'end', 'app'];
 async function catchUp(terminal, c) {
   if (!c.id || Date.now() - c.looked > (machineOf(terminal) ? 10000 : 4000)) {
-    const t = await getTerminal(terminal), claude = appOf(t) === 'claude-code', chat = claude ? { file: (await claudeIn(t)).file } : await chatOf(t);
-    const id = !chat || (claude && !chat.file) ? '' : chat.id ?? path.basename(chat.file, '.jsonl');
-    if (id !== c.id) Object.assign(c, { id, at: 0, items: [], ask: '', changed: 0, ends: claude });
+    const t = await getTerminal(terminal), claude = appOf(t) === 'claude-code', chat = claude ? await claudeIn(t) : await chatOf(t);
+    const id = !chat || (claude && !chat.file) ? '' : claude ? path.basename(chat.file, '.jsonl') : chat.id ?? path.basename(chat.file, '.jsonl');
+    // Claude Code went on in a new file (a compaction, a fork, --resume): the same conversation, so what was said stays.
+    if (id !== c.id && claude && c.id && chat.was?.includes(c.id)) Object.assign(c, { was: c.id, id, at: 0, changed: 0 });
+    else if (id !== c.id) Object.assign(c, { id, at: 0, items: [], ask: '', changed: 0, ends: claude });
     c.read = !claude ? (from) => readChat(chat, from, MOST) : async (from) => {
       const { buf, start } = await placeFor(terminal).tail(chat.file, from, MOST), end = buf.lastIndexOf(10) + 1;
       return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : watchItems(e).map((i) => ({ ...i, id: e.uuid })); } catch { return []; } }) };
@@ -155,7 +205,8 @@ async function catchUp(terminal, c) {
   const asked = c.ask; for (const i of items) if (i.ask || i.kind !== 'do') c.ask = i.ask ?? '';      // answered, or it went on
   c.ends ||= all.some((i) => i.kind === 'end');
   if (!c.at || c.ask !== asked || all.some((i) => i.kind === 'end' || i.aloud || (i.kind === 'say' && !c.ends))) c.changed = at;
-  c.at = at; c.items = [...c.items, ...all].slice(-4000);
+  const had = new Set(c.items.map((i) => i.id).filter(Boolean));      // a new file can start with copies of the old one's lines
+  c.at = at; c.items = [...c.items, ...all.filter((i) => !i.id || !had.has(i.id))].slice(-4000);
 }
 export async function talk(terminal, id = '', at = 0) {
   const c = talks.get(terminal) ?? { id: '', at: 0, items: [], ask: '', changed: 0, looked: 0, turn: Promise.resolve() };
@@ -163,7 +214,7 @@ export async function talk(terminal, id = '', at = 0) {
   await (c.next ??= c.turn = c.turn.catch(() => {}).then(() => { c.next = null; return catchUp(terminal, c); }));      // one at a time, and whoever asks meanwhile shares the next: a slow computer gets no queue
   if (id && id === c.id && at >= c.changed) return { id, at: c.at };
   const items = conversation(c.items, c.ends), answer = (i) => i.kind === 'say' && unmark(i.text).trim();
-  return { id: c.id, at: c.at, items: items.slice(-60), said: c.ask || unmark((items.findLast(answer) ?? c.items.findLast(answer))?.text ?? '').trim() };
+  return { id: c.id, ...(c.was && { was: c.was }), at: c.at, items: items.slice(-60), said: c.ask || unmark((items.findLast(answer) ?? c.items.findLast(answer))?.text ?? '').trim() };
 }
 // For the Mac app, a line of JSON each time it changes, until the app is gone: {id, said, chat: the end of that conversation,
 // news: what the agent said since the last line in turns of its own}. Your files are in `files`: the bar shows them by id.
@@ -172,7 +223,7 @@ async function follow(terminal) {
   for (; process.ppid !== 1; await new Promise((r) => setTimeout(r, machineOf(terminal) ? 2000 : 1500))) {
     const r = await talk(terminal, id, at).catch(() => null); if (!r) continue;
     if (r.items && (r.id || id !== '')) {
-      const late = r.items.filter((i) => i.late), news = id === r.id || id === '' ? late.filter((i) => !heard.has(i.id)) : [];
+      const late = r.items.filter((i) => i.late), news = id === r.id || id === '' || r.was === id ? late.filter((i) => !heard.has(i.id)) : [];
       console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files }) => ({ kind, text, ...(files && { files }) })), news: news.map((i) => i.text) }));
       heard = new Set(late.map((i) => i.id));
     }

@@ -292,7 +292,11 @@ async function main() {
   const seen = new Set();
   const t0 = Date.now();
   let started = false, again = false;
-  const stop = follow(place, loc.file, offset, far ? 500 : 150, (entry) => {
+  const uuids = new Set(), every = far ? 500 : 150; let since = 0;
+  const onEntry = (entry) => {
+    // A new file it went on in is read from its start: only what came after your words, and each line once (it can start with copies).
+    if (since && Date.parse(entry.timestamp) < since) return;
+    if (entry.uuid) { if (uuids.has(entry.uuid)) return; uuids.add(entry.uuid); }
     // It doesn't know the skill after all, and dropped the message: send it the plain way.
     if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, attached, skill: false, app: 'claude-code' })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
@@ -304,10 +308,15 @@ async function main() {
     for (const e of eventsFor(entry, seen)) {
       if (e.ev === 'done') asksMore(terminal).then((more) => { if (!more) { emit(e); stop(); leave(0); } }); else emit(e);
     }
-  });
+  };
+  let stop = follow(place, loc.file, offset, every, onEntry);
   setTimeout(() => { stop(); emit({ ev: 'done' }); leave(0); }, MAX_MS);
-  // Closed while we wait: say so.
-  for (let gone = 0; gone < 2;) { await sleep(4000); const now = await getTerminal(terminal).catch(() => null); gone = now && appOf(now) === 'claude-code' ? 0 : gone + 1; }
+  // Closed while we wait: say so. And if Claude Code goes on in a new file meanwhile (a compaction, a fork, --resume), follow it there.
+  for (let gone = 0; gone < 2;) {
+    await sleep(4000); const now = await getTerminal(terminal).catch(() => null); gone = now && appOf(now) === 'claude-code' ? 0 : gone + 1;
+    const next = now && !gone ? await locate(terminal, now) : null;
+    if (next?.file && next.file !== loc.file && next.was?.includes(loc.id)) { stop(); loc = next; since = t0 - 2000; stop = follow(place, loc.file, 0, every, onEntry); }
+  }
   stop(); await fail(GONE);
 }
 

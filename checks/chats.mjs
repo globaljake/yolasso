@@ -274,6 +274,38 @@ console.log('ok');
   put(path.join(sessions, `${kid.pid}.json`), JSON.stringify({ pid: kid.pid, sessionId: 'old', cwd: '/elsewhere' }), 0);
   assert.equal((await claudeIn(term(process.pid))).file, path.join(chats, 'old.jsonl'));
   kid.kill();
+  // Claude Code goes on in a new file (a compaction, a fork, --resume): its first lines say which chat it carries on from.
+  const { derivedFrom, carriedOn } = await import('../helpers/agents.mjs');
+  const from = (id, ...was) => JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: was.map(([w, via]) => ({ type: 'claude_code_session', id: w, via })) });
+  const head = (id, ...was) => [JSON.stringify({ type: 'custom-title', customTitle: 'x', sessionId: id }), from(id, ...was), JSON.stringify({ type: 'system', subtype: 'compact_boundary', sessionId: id })].join('\n') + '\n';
+  assert.deepEqual(derivedFrom(head('n', ['o', 'compact'], ['o', 'fork'], ['o', 'resume']), 'n'), ['o']);
+  assert.deepEqual(derivedFrom(from('o', ['o', 'compact']), 'o'), []);      // compacted within its own file
+  const chat = (id, head, touched, born = touched) => ({ file: path.join(chats, id + '.jsonl'), head, touched, born });
+  const now = Date.now();
+  assert.deepEqual(carriedOn({ id: 'o', touched: now - 9000 }, [chat('o', from('o', ['o', 'compact']), now - 9000), chat('n', head('n', ['o', 'resume']), now, now - 8000)]).map((c) => c.id), ['n']);
+  assert.deepEqual(carriedOn({ id: 'o', touched: now - 9000 }, [chat('n', head('n', ['o', 'fork']), now - 1000, now - 8000), chat('m', head('m', ['n', 'compact']), now)]).map((c) => c.id), ['n', 'm']);      // step by step
+  assert.deepEqual(carriedOn({ id: 'o', touched: now }, [chat('n', head('n', ['o', 'fork']), now, now - 5 * 60e3)]), []);      // the old one still goes on: a fork of it, not where it went
+  assert.deepEqual(carriedOn({ id: 'o', touched: now - 9000 }, [chat('n', head('n', ['o', 'fork']), now)], new Set(['n'])), []);      // another Claude is in it
+  {
+    // Parked: the terminal's Claude handed the chat to a background job, which goes on in a new file. Its note still names the old one.
+    const started = now - 10 * 60e3;
+    put(path.join(chats, 'p-old.jsonl'), '{}\n', 60000); put(path.join(chats, 'job1-new.jsonl'), head('job1-new', ['p-old', 'compact'], ['p-old', 'fork'], ['p-old', 'resume']), 0);
+    put(path.join(sessions, '44.json'), JSON.stringify({ pid: 44, sessionId: 'p-old', cwd, startedAt: started, status: 'idle', parkedJobId: 'job1' }), 0);
+    put(path.join(sessions, '45.json'), JSON.stringify({ pid: 45, sessionId: 'job1-new', cwd, startedAt: started + 5000, status: 'busy', kind: 'bg', jobId: 'job1' }), 0);
+    const c = await claudeIn(term(44));
+    assert.deepEqual([c.id, c.file, c.status, c.was], ['job1-new', path.join(chats, 'job1-new.jsonl'), 'busy', ['p-old']]);
+    // Its note names the old chat and nothing says where it went, but a newer chat in the folder carries on from it: that one.
+    put(path.join(chats, 'r-old.jsonl'), '{}\n', 90000); put(path.join(chats, 'r-new.jsonl'), head('r-new', ['r-old', 'resume']), 0);
+    put(path.join(sessions, '46.json'), JSON.stringify({ pid: 46, sessionId: 'r-old', cwd, startedAt: started }), 0);
+    assert.deepEqual(await claudeIn(term(46)).then((c) => [c.id, c.was]), ['r-new', ['r-old']]);
+    // …unless another Claude is in that one: a fork someone opened elsewhere stays theirs.
+    put(path.join(chats, 'f-old.jsonl'), '{}\n', 90000); put(path.join(chats, 'f-new.jsonl'), head('f-new', ['f-old', 'fork']), 0);
+    put(path.join(sessions, '47.json'), JSON.stringify({ pid: 47, sessionId: 'f-old', cwd, startedAt: started }), 0);
+    put(path.join(sessions, '48.json'), JSON.stringify({ pid: 48, sessionId: 'f-new', cwd, startedAt: started }), 0);
+    assert.deepEqual(await claudeIn(term(47)).then((c) => [c.id, c.was]), ['f-old', undefined]);
+    // The new file starts with a compaction: the whole skill isn't in mind there, so it goes again.
+    assert.equal(hasRules(head('job1-new', ['p-old', 'compact']), 'x'), false);
+  }
   const { below } = await import('../helpers/places.mjs');
   assert.deepEqual(below('  1     0\n 10     1\n 11    10\n 12    11\n 20     1', 10), [11, 12]);
   fs.rmSync(base, { recursive: true }); if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was;
