@@ -10,7 +10,7 @@ import { placeFor } from './places.mjs';
 import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 import { seen } from './voices.mjs';
 import { attachedIn } from './files.mjs';
-import { askingNow } from './prompts.mjs';
+import { askingNow, answeredIn, unanswered, settled } from './prompts.mjs';
 const short = (s, n = 32) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 // Pure: the end of a transcript -> the last thing the agent said, or the question it's waiting on. Plain text, shortened.
@@ -125,7 +125,9 @@ async function lastOf(t, all) {
 const stateOf = (t, c, text) => stateWith(t, c, askingNow(text));
 // Pure: a Claude Code's {status, since}, from its terminal, its note (claudeIn) and the question it's stopped on (askingNow).
 // Asking: since it asked, so each new question is news to the phone, even straight after another. events.mjs uses it too.
-export const stateWith = (t, c, ask) => {
+// A question answered from here (`done`: answeredIn) is over, whatever its chat and note still say.
+export const stateWith = (t, c, ask, done = answeredIn(t.address)) => {
+  ask = unanswered(ask, done); c = settled(c, done);
   const status = claudeStatus(statusOf(t), c, !!ask);
   return { status, since: (ask && ask.at) || (c.parked && !ask && c.statusAt ? c.statusAt : t.status_ms) };
 };
@@ -196,7 +198,7 @@ export async function watch(terminal, from = 0, id = '', sub = '') {
   const { buf, start } = await p.tail(file, id === now ? from : 0, TAIL), end = buf.lastIndexOf(10) + 1;   // only whole lines
   const items = buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return watchItems(sub ? { ...e, isSidechain: false } : e); } catch { return []; } });
   const recent = (await p.tail(main, 0, TAIL)).buf.toString('utf8'), running = [...await helpersOf(p, main, startedAt), ...scriptsIn(recent, startedAt)];
-  const status = claudeStatus(t.status?.state, c, !!askingNow(recent));
+  const done = answeredIn(t.address), status = claudeStatus(t.status?.state, settled(c, done), !!unanswered(askingNow(recent), done));
   return { id: now, at: start + end, fresh: id !== now, status, items: items.filter((i) => i.kind !== 'app').slice(-80), running };
 }
 const LONG = { say: 4000, you: 600 };

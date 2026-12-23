@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { parse, pendingAsk, askingNow, fromTranscript, BACKGROUND, withTranscript, forPhone, answer, shortPath } from '../helpers/prompts.mjs';
+import { parse, pendingAsk, askingNow, fromTranscript, BACKGROUND, withTranscript, forPhone, answer, shortPath, unanswered, settled } from '../helpers/prompts.mjs';
 
 const DIR = new URL('./prompts/', import.meta.url).pathname, screen = (f) => fs.readFileSync(path.join(DIR, f + '.txt'), 'utf8');
 const labels = (p) => p.questions[0].options.map((o) => o.label);
@@ -212,6 +212,14 @@ function ticks() {
 f = ticks(); r = await answer(f.io, parse(screen('askmulti-2.1')).id, [{ picks: [1, 3] }], opts); assert.deepEqual([r.code, f.pressed], [200, ['1', '3', 'down', 'down', 'down', 'down', 'enter']]);
 f = ticks(); r = await answer(f.io, parse(screen('askmulti-2.1')).id, [{ picks: [7] }], opts); assert.deepEqual([r.code, f.pressed], [400, []]);
 
+// Answered from here: that question is over though its chat hasn't caught up; another one isn't. A parked job's note that says
+// it waits, from before the answer, is old: busy. A later one, a working one, and one that isn't parked stand.
+const q7 = { id: 'q7', questions: QS, at: 1 };
+assert.equal(unanswered(q7, { id: 'q7', at: 5 }), null); assert.equal(unanswered(q7, { id: 'q8', at: 5 }), q7); assert.equal(unanswered(q7, { id: '', at: 5 }), q7); assert.equal(unanswered(q7, null), q7); assert.equal(unanswered(undefined, null), null);
+assert.equal(settled({ parked: true, status: 'waiting', statusAt: 4 }, { id: '', at: 5 }).status, 'busy');
+for (const c of [{ parked: true, status: 'waiting', statusAt: 6 }, { parked: true, status: 'idle', statusAt: 4 }, { status: 'waiting', statusAt: 4 }, { parked: true, status: 'waiting' }]) assert.equal(settled(c, { id: '', at: 5 }), c);
+assert.equal(settled({ parked: true, status: 'waiting', statusAt: 4 }, null).status, 'waiting');
+
 // ---- the server, with a pretend Herdr and Rex ----------------------------------------------------------------------
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-prompts-')), at = (...x) => path.join(HOME, ...x), PORT = 19700 + Math.floor(Math.random() * 300);
@@ -220,6 +228,7 @@ for (const d of ['bin', 'data']) fs.mkdirSync(at(d), { recursive: true });
 fs.writeFileSync(at('states.json'), JSON.stringify({ at: 'q', states: { q: { screen: screen('bash-2.1'), on: { 1: 'done', esc: 'done' } }, done: { screen: screen('idle-2.1') } } }));
 const HC = `import fs from 'node:fs'; const F = ${JSON.stringify(at('states.json'))}, s = JSON.parse(fs.readFileSync(F, 'utf8')), [cmd, ...a] = process.argv.slice(2), log = (x) => fs.appendFileSync(${JSON.stringify(at('hc.log'))}, JSON.stringify(x) + '\\n');
 const blocked = s.at !== 'done';
+if (cmd === 'ls') console.log(JSON.stringify({ terminals: [{ address: 't5', state: 'live' }] }));
 if (cmd === 'get') console.log(JSON.stringify({ address: a[0], state: 'live', cols: 100, status: { app: 'claude-code', state: blocked ? 'blocked' : 'idle' }, foreground: { pid: 5 } }));
 if (cmd === 'read') console.log(JSON.stringify({ text: s.states[s.at].screen }));
 if (cmd === 'keys') { log(['keys', ...a.slice(1)]); for (const k of a.slice(1)) s.at = s.states[s.at].on?.[k] ?? s.at; fs.writeFileSync(F, JSON.stringify(s)); }
@@ -292,5 +301,20 @@ try {
   // Answered: nothing to ask.
   fs.appendFileSync(path.join(chats, 'job9-chat.jsonl'), result('q9') + '\n');
   assert.equal(JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body).kind, 'none');
+  // The card that came back (2026-12-23): the parked job asks, its question is on t5's screen, and the phone answers it. Its
+  // screen moves on first; its chat gets the answer and its note says busy a moment later. Meanwhile it isn't asking that
+  // anymore (not even from its chat), and isn't blocked. A new question in its chat is asked at once.
+  const job = path.join(chats, 'job9-chat.jsonl'), herdT5 = async () => JSON.parse((await ask('GET', '/herd', '', H)).body).agents.find((a) => a.terminal === 't5');
+  const one = [{ question: 'How should repeating events be stored?', header: 'Repeat rule', multiSelect: false, options: [{ label: 'One rule per event', description: 'Store the rule' }, { label: 'One row per date', description: 'Write every date' }, { label: 'Both', description: 'Keep both' }] }];
+  fs.writeFileSync(path.join(notes, '6.json'), JSON.stringify({ pid: 6, sessionId: 'job9-chat', cwd: '/work', kind: 'bg', status: 'waiting', statusUpdatedAt: Date.now() - 1000, jobId: 'job9' }));
+  fs.appendFileSync(job, JSON.stringify({ ...JSON.parse(T(one, 'q10')), timestamp: new Date(Date.now() - 1000).toISOString() }) + '\n');
+  reset({ q: { screen: screen('ask1-2.1'), on: { 1: 'done' } }, done: { screen: screen('idle-2.1') } });
+  p = JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body); assert.deepEqual([p.kind, (await herdT5()).status], ['choice', 'blocked']);
+  r = await ask('POST', '/answer', JSON.stringify({ terminal: 't5', id: p.id, answers: [{ pick: 1 }] }), H); assert.equal(r.code, 200, r.body); assert.deepEqual(logged('hc.log'), [['keys', '1']]);
+  assert.equal(JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body).kind, 'none', 'not asked again from its chat before the answer is in it');
+  assert.equal((await herdT5()).status, 'working', 'its note from before the answer is old');
+  fs.appendFileSync(job, result('q10') + '\n'); assert.equal(JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body).kind, 'none');
+  fs.appendFileSync(job, T(QS, 'q11') + '\n');
+  p = JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body); assert.deepEqual([p.kind, p.id, (await herdT5()).status], ['multi', fromTranscript({ id: 'q11', questions: QS }).id, 'blocked'], 'a new question at once');
 } finally { server.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }
 console.log('prompts: ok');

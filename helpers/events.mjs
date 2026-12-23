@@ -21,7 +21,7 @@ import * as herdr from './herdr.mjs';
 import * as rex from './rex.mjs';
 import { appOf, statusOf, TAIL } from './chats.mjs';
 import { claudeIn, stateWith } from './agents.mjs';
-import { askingNow } from './prompts.mjs';
+import { askingNow, answeredIn, unanswered } from './prompts.mjs';
 import { getTerminal, machineOf, inRex } from './terminals.mjs';
 import { placeFor } from './places.mjs';
 
@@ -109,7 +109,7 @@ async function look(t, at = Date.now()) {
 async function claudeState(t) {
   let c = null; try { c = await claudeIn(t); } catch {}
   if (!c) return { status: statusOf(t), since: t.status_ms };
-  const r = c.file ? await chatNow(t.address, c.file).catch(() => null) : null, ask = r?.ask ?? null;
+  const r = c.file ? await chatNow(t.address, c.file).catch(() => null) : null, ask = unanswered(r?.ask, answeredIn(t.address));
   return { ...stateWith(t, c, ask), ask: ask?.id ?? null, at: ask?.at ?? 0, waits: !!r?.open.size, file: c.file, c, far: machineOf(t.address) ? Date.now() : 0 };
 }
 // Pure: chat lines -> the tool calls still waiting for their result: `open` (a Set of ids) with these lines' calls and
@@ -151,6 +151,13 @@ function set(a, st) {
   if (want !== had) { if (had) unwatch(a, had); if (want) watch(a, want); known.get(a).watching = want; }
 }
 
+// Answered from the phone (prompts.mjs answerIn): looked at again at once, so every phone hears it's over now (its question
+// isn't counted anymore: markAnswered), not when its chat and note are written.
+export function answered(a) {
+  if (!running || !known.has(a)) return;
+  const at = Date.now(); getTerminal(a).then((t) => look(t, at)).catch(() => {});
+}
+
 // ---- watching --------------------------------------------------------------------------------------------------------
 
 // Calls `changed` when the file changes: fs.watch, or a look every 500 ms where that fails. -> stop()
@@ -181,9 +188,11 @@ async function quick(a) {
     do {
       busy.set(a, true);
       const k = known.get(a); if (!k?.file || !k.c) break;
-      const r = await chatNow(a, k.file).catch(() => null), n = known.get(a), ask = r?.ask ?? null;
+      const r = await chatNow(a, k.file).catch(() => null), ask = unanswered(r?.ask, answeredIn(a));
+      // A parked job's question ended: its note (which says what it does now) is read again, not the one from while it asked.
+      const c = k.c.parked && k.ask && !ask ? await claudeIn(k.t).catch(() => k.c) : k.c, n = known.get(a);
       if (!running || !n || n.file !== k.file || !r) break;
-      set(a, { ...n, ...stateWith(n.t, n.c, ask), ask: ask?.id ?? null, at: ask?.at ?? 0, waits: !!r.open.size });
+      set(a, { ...n, ...stateWith(n.t, c ?? n.c, ask), c: c ?? n.c, ask: ask?.id ?? null, at: ask?.at ?? 0, waits: !!r.open.size });
     } while (busy.get(a) === 'again');
   } finally { busy.delete(a); }
   if (known.get(a)?.waits) again(a, AGAIN, true);

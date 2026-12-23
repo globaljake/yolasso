@@ -31,6 +31,8 @@ async function check(mode) {
 const [cmd, t] = process.argv.slice(2), f = (n) => ${JSON.stringify(HOME)} + '/' + n; fs.appendFileSync(f('calls'), cmd + '\\n');
 const st = (t) => { try { return fs.readFileSync(f('status-' + t), 'utf8').trim().split(' '); } catch { return ['idle', '1']; } };
 if (cmd === 'ls') console.log(JSON.stringify({ terminals: ['t1', 't2', 't3'].map((address) => ({ address, state: 'live' })) }));
+const shown = f('screen-' + t); if (cmd === 'read') console.log(JSON.stringify({ text: fs.existsSync(shown) ? fs.readFileSync(shown, 'utf8') : '' }));
+if (cmd === 'keys' && fs.existsSync(f('screen-' + process.argv[3]))) fs.rmSync(f('screen-' + process.argv[3]));
 if (cmd === 'get') { const [state, ms] = st(t); console.log(JSON.stringify({ address: t, state: 'live', name: t, cwd: '/x', status: { app: t === 't3' ? 'codex' : 'claude-code', state }, status_ms: +ms, foreground: { pid: +t.slice(1) } })); }`;
   for (const d of ['bin', 'data', '.claude/sessions', '.claude/projects/p']) fs.mkdirSync(at(d), { recursive: true });
   fs.writeFileSync(at('hc.mjs'), HC); fs.writeFileSync(at('bin/hc'), `#!/bin/sh\nexec "${process.execPath}" "${at('hc.mjs')}" "$@"\n`, { mode: 0o755 });
@@ -113,10 +115,16 @@ if (cmd === 'get') { const [state, ms] = st(t); console.log(JSON.stringify({ add
     const quiet = Date.now(), none = JSON.parse((await ask('GET', `/events?wait=1&after=${got.seq}&${k}`)).body);
     assert.deepEqual(none.events, []); assert.ok(Date.now() - quiet >= 900, 'it waits when nothing changes');
 
-    // One phone goes: the other still gets news. Both gone: nothing is watched, and Herdr isn't asked anymore.
+    // One phone goes: the other still gets news. The question answered from the phone (POST /answer): working at once, though
+    // its chat gets the answer only later; then not blocked again, and no ask (the card came back, 2026-12-23).
     b.close(); await sleep(100);
-    add('t1', { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'q2', content: 'Yes' }] } });
-    assert.ok(await a.until((e) => e.type === 'status' && e.terminal === 't1' && e.status === 'working' && e.came > quiet, 1500));
+    fs.writeFileSync(at('screen-t1'), fs.readFileSync(new URL('./prompts/ask1-2.1.txt', import.meta.url), 'utf8'));
+    const pr = JSON.parse((await ask('GET', `/prompt?t=t1&${k}`)).body), answeredAt = Date.now();
+    const posted = await new Promise((ok, no) => { const body = JSON.stringify({ terminal: 't1', id: pr.id, answers: [{ pick: 1 }] }), r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: `/answer?${k}`, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => { res.resume(); ok(res.statusCode); }); r.on('error', no); r.end(body); });
+    assert.equal(posted, 200);
+    assert.ok(await a.until((e) => e.type === 'status' && e.terminal === 't1' && e.status === 'working' && e.came >= answeredAt, 1000), 'working at once, before its chat has the answer');
+    await sleep(300); add('t1', { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'q2', content: 'Yes' }] } }); await sleep(800);
+    assert.deepEqual(a.got.filter((e) => e.terminal === 't1' && e.came >= answeredAt && (e.type === 'ask' || e.status === 'blocked')), [], 'not blocked again');
     a.close();
     await sleep(31000);      // the long polls' 30 s go by too
     const n = calls(); await sleep(6000);

@@ -7,6 +7,8 @@
 # With a "Developer ID Application" certificate it signs for anyone's Mac: hardened runtime, a timestamp, every program inside
 # signed, entitlements from Signing/. Notarizing needs that, and a notarytool keychain profile named yolasso:
 #   xcrun notarytool store-credentials yolasso --apple-id you@example.com --team-id TEAMID
+# or an App Store Connect API key instead (no keychain, so it works with the screen locked), when all three are set:
+#   NOTARY_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_ID.p8 NOTARY_KEY_ID=ID NOTARY_ISSUER=ISSUER-UUID ./build.sh --notarize
 set -e
 cd "$(dirname "$0")"
 INSTALL= NOTARIZE=
@@ -50,9 +52,14 @@ else
 fi
 codesign --verify --deep --strict "$APP" && echo "built $APP, $(du -sh "$APP" | cut -f1)"
 if [ -n "$NOTARIZE" ]; then
+  if [ -n "$NOTARY_KEY_PATH" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
+    AUTH=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+  else
+    AUTH=(--keychain-profile yolasso)
+  fi
   ZIP=build/notarize.zip; rm -f "$ZIP"
   ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" "$ZIP"
-  OUT=$(xcrun notarytool submit "$ZIP" --keychain-profile yolasso --wait --output-format json) || true
+  OUT=$(xcrun notarytool submit "$ZIP" "${AUTH[@]}" --wait --output-format json) || true
   echo "$OUT"
   SUB=$(echo "$OUT" | plutil -extract id raw -o - - 2>/dev/null || true)
   STATUS=$(echo "$OUT" | plutil -extract status raw -o - - 2>/dev/null || true)
@@ -60,7 +67,7 @@ if [ -n "$NOTARIZE" ]; then
   if [ "$STATUS" != Accepted ]; then
     echo "notarizing: ${STATUS:-no answer}"
     if [ -n "$SUB" ]; then      # Apple's list of what's wrong, or its whole log when there's no list
-      LOG=$(xcrun notarytool log "$SUB" --keychain-profile yolasso 2>&1 || true)
+      LOG=$(xcrun notarytool log "$SUB" "${AUTH[@]}" 2>&1 || true)
       echo "$LOG" | plutil -extract issues json -r -o - - 2>/dev/null || echo "$LOG"
     fi
     exit 1

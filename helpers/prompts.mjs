@@ -201,6 +201,20 @@ export function fromTranscript(ask) {
   return { kind, id: idOf(['transcript', ask.id]), title: kind === 'multi' ? `Question 1 of ${questions.length}` : q.header, command: '', detail: '',
     summary: kind === 'multi' ? `${questions.length} questions: ${questions.map((x) => x.header || x.question).join(', ')}` : `${q.question}${q.options.length > 2 ? ` (${q.options.length - 1} choices)` : ''}`, questions, unseen: true };
 }
+// ---- answered here ----------------------------------------------------------------------------------------------------
+
+// What was answered from here, by terminal: {id: the AskUserQuestion it was (its tool call), or '' for a menu its chat doesn't
+// have; at: when (ms)}. Its chat and its note catch up a moment later (the answer is on its screen first): until they do,
+// that question isn't asked again, and a parked job's note that still says it waits is old. A new question is a new call.
+const answeredHere = new Map(), KEEP_ANSWERED = 10 * 60e3;
+export const markAnswered = (terminal, id = '', at = Date.now()) => { answeredHere.set(terminal, { id, at }); if (answeredHere.size > 64) answeredHere.delete(answeredHere.keys().next().value); };
+export const answeredIn = (terminal, now = Date.now()) => { const d = answeredHere.get(terminal); if (d && now - d.at > KEEP_ANSWERED) { answeredHere.delete(terminal); return null; } return d ?? null; };
+// Pure: the question its chat says it's stopped on (askingNow), unless it's the one answered here (`done`: answeredIn).
+export const unanswered = (ask, done) => (ask && done?.id && ask.id === done.id ? null : ask ?? null);
+// Pure: a Claude Code's note (claudeIn), as it is after an answer from here (`done`): a parked job's note that says it's waiting
+// on you, written before that answer, is from before it, so it's busy now. Any later note stands.
+export const settled = (c, done) => (c?.parked && done && c.statusAt && c.statusAt <= done.at && /wait|block|input|permission|approv/i.test(c.status ?? '') ? { ...c, status: 'busy' } : c);
+
 export const BACKGROUND = 'This session is running in the background; answer it in its terminal.';
 
 // Pure: the screen's prompt, made whole with the transcript's questions when they're the same ones. The screen shows one
@@ -318,9 +332,9 @@ export async function ioFor(terminal) {
     type: (text) => typeIn(terminal, text),
     say: (text) => send(terminal, text),
     async asked() { const { text } = await claude(); return text ? pendingAsk(text) : null; },
-    async asking() { const { text } = await claude(); return text ? askingNow(text) : null; },
+    async asking() { const { text } = await claude(); return text ? unanswered(askingNow(text), answeredIn(terminal)) : null; },
     async parked() { return !!(await claude()).c?.parked; },
-    async status(rex) { const { t, c, text } = await claude(); return t ? claudeStatus(rex ?? statusOf(t), c, !!(text && askingNow(text))) : rex; },
+    async status(rex) { const { t, c, text } = await claude(), done = answeredIn(terminal); return t ? claudeStatus(rex ?? statusOf(t), settled(c, done), !!(text && unanswered(askingNow(text), done))) : rex; },
   };
 }
 // What it's asking now, for GET /prompt. A menu on its screen first; else the question its transcript says it's stopped on (a
@@ -333,7 +347,10 @@ export async function promptIn(terminal) {
   return forPhone(p, terminal, s);
 }
 // POST /answer.
+// Answered: that question is done here at once (markAnswered), and the phones are told how it is now (events.mjs), though
+// its chat and note are written a moment after its screen moves on.
 export async function answerIn(terminal, id, answers) {
-  const r = await answer(await ioFor(terminal), id, answers);
+  const io = await ioFor(terminal), asked = await io.asking().catch(() => null), r = await answer(io, id, answers);
+  if (r.ok) { markAnswered(terminal, asked?.id ?? ''); await import('./events.mjs').then((e) => e.answered(terminal)).catch(() => {}); }
   return { ...r, prompt: r.prompt && { ...r.prompt, terminal } };
 }
