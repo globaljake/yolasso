@@ -125,6 +125,15 @@ for (const t of ['t7', 'server/t7', told.address]) assert.ok(isTerminal(t)); for
 const twice = [{ name: 'calendar', space: 'beamy', machine: 'server' }, { name: 'calendar', space: 'beamy in Rex', machine: 'server', via: 'Rex' }];
 assert.equal(meant(twice, 'calendar').length, 2); assert.equal(meant(twice, 'calendar in rex')[0].via, 'Rex'); assert.equal(meant(twice, 'calendar in rex').length, 1); assert.deepEqual(meant(twice, 'the calendar one in herdr'), [twice[0]]);
 assert.equal(find([{ ...twice[1], name: 'harbor', machine: '' }], "harbor, beamy in Rex, this app's computer").who.length, 1);      // the way the list says it
+// A name that's also a workspace's (2026-12-23: a new agent called general, beside trading in the workspace general). The agent's
+// own name wins, and "on" or "in" a place narrows by workspace or computer, never stands for the agents in that workspace.
+const rooms = [row('b1', '', 'general', 'trading'), row('b2', '', 'general', 'dev environments'), row('b3', '', 'default', 'general'), row('b4', 'server-1', 'work', 'general')];
+for (const [want, got] of [['general', 'b3 b4'], ['general on default', 'b3'], ['general in default', 'b3'], ['general in work', 'b4'], ['general on server 1', 'b4'], ['the general agent on the server', 'b4'],
+  ['general in general', ''], ['trading in general', 'b1'], ['trading on default', ''], ['dev environments in general', 'b2']])
+  assert.equal(meant(rooms, want).map((a) => a.terminal).join(' '), got, want);
+const moved = rooms.map((a) => (a.terminal === 'b3' ? { ...a, space: 'general' } : a));
+assert.deepEqual(['general in general', 'general on general', 'general'].map((w) => meant(moved.slice(0, 3), w).map((a) => a.terminal).join()), ['b3', 'b3', 'b3']);
+assert.equal(find(rooms, 'general in general').none, "I can't find an agent called general in general.");
 // The same computer twice in Rex is one computer, with the name a person chose, and any of its ssh addresses.
 const host = (id, label, endpoints, host_id) => ({ host: { id, label, endpoints, host_id } }), ts = 'box-rex.tail1.ts.net';
 const told2 = { [`b ssh://me@box:2222`]: 'one' }, both = (label) => computers([host('a', label, [ts], 'one'), host('b', 'box-ssh', ['ssh://me@box:2222']), host('c', ts.replace('box', 'mini'), [ts.replace('box', 'mini')])], told2);

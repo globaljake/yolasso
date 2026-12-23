@@ -11,7 +11,7 @@
 // can't), only what's new read, at once, for a question; while a tool call there still waits a second later, its terminal is
 // asked again (a permission prompt shows only in its status). Claude Code's session notes are watched, so one that starts
 // or stops is looked at soon. Another machine's Claude Code is read again only now and then, or when its terminal changes.
-// Nobody listening: nothing runs.
+// Nobody listening (no phone, and no phone to send notifications to: push.mjs): nothing runs.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
@@ -61,6 +61,10 @@ function stop() {
 }
 const maybeStop = () => { if (!clients.size && !leases) stop(); };
 export const stopAll = () => { clients.clear(); leases = 0; for (const w of [...waiting]) w(); stop(); };
+// Inside this server (push.mjs): what the phones hear, and the looking kept running as it is for a phone. -> stop listening
+export function listen(fn) { clients.add(fn); start(); return () => { clients.delete(fn); maybeStop(); }; }
+// How many phones have a stream open now (not counting listen's).
+let streaming = 0; export const streams = () => streaming;
 
 // ---- looking ---------------------------------------------------------------------------------------------------------
 
@@ -235,9 +239,9 @@ export async function route(q, res, req) {
   }
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
   res.socket?.setKeepAlive(true, 15000);
-  let open = true; const write = (ev) => { if (open) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
+  let open = true; streaming++; const write = (ev) => { if (open) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
   const beat = setInterval(() => write({ type: 'beat' }), BEAT);
-  const leave = () => { if (!open) return; open = false; clearInterval(beat); clients.delete(write); maybeStop(); };
+  const leave = () => { if (!open) return; open = false; streaming--; clearInterval(beat); clients.delete(write); maybeStop(); };
   res.on('close', leave); res.on('error', leave);
   write({ type: 'hello' });
   // How each is now, then what changes. Changes that come before the first list is in are in it.

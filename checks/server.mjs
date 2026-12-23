@@ -14,7 +14,7 @@ const helper = (f) => new URL(`../helpers/${f}`, import.meta.url).pathname, slee
 // The pretend `hc`. There's no list of agents while the file `broken` is there.
 const HC = `import fs from 'node:fs'; import { spawn } from 'node:child_process';
 const [cmd, t, said] = process.argv.slice(2), chat = (t) => ${JSON.stringify(at('.claude/projects/p/'))} + 'chat-' + t + '.jsonl', add = (...l) => fs.appendFileSync(chat(t), l.map((e) => JSON.stringify(e) + '\\n').join(''));
-const SAYS = { 'move me': 'Moving you. [lasso: agent notes]', 'about tags': '[lasso: agents] is a tag.', slow: 'At last.' };
+const SAYS = { 'move me': 'Moving you. [lasso: agent notes]', 'two tags': 'Moving you, with Ethan.\\n\\n[lasso: voice Ethan for notes]\\n[lasso: agent notes]', 'about tags': '[lasso: agents] is a tag.', slow: 'At last.' };
 if (cmd === 'ls') { if (fs.existsSync(${JSON.stringify(at('broken'))})) process.exit(1); console.log(JSON.stringify({ terminals: ['t1', 't2'].map((address) => ({ address, state: 'live' })) })); }
 if (cmd === 'get' && t === 't9') { const f = ${JSON.stringify(at('t9'))}, n = fs.existsSync(f) ? +fs.readFileSync(f, 'utf8') : 0; fs.writeFileSync(f, String(n + 1)); console.log(JSON.stringify({ address: t, state: 'live', name: 'crush', cwd: '/x', status: { app: 'crush', state: n < 4 || (n > 6 && n < 12) ? 'working' : 'idle' }, status_ms: 1, foreground: { pid: 9 } })); process.exit(0); }
 if (cmd === 'send' && t === 't9') process.exit(0);
@@ -88,6 +88,11 @@ try {
   // An answer, once. A tag that's only written about is shown. When a tag can't be acted on, you still get an answer.
   assert.deepEqual((await send('hi')).map((e) => e.ev), ['sent', 'text', 'done', 'end']); assert.deepEqual(said(await send('about tags')), ['[lasso: agents] is a tag.']);
   const moved = await send('move me'); assert.deepEqual(said(moved), ['Moving you.']); assert.deepEqual(moved.map((e) => e.ev), ['sent', 'switch', 'text', 'done', 'end']); const { to } = moved[1]; assert.deepEqual([to.terminal, to.hello], ['t2', 'Notes.']);
+  // and that's who you're with now, for every device: a look at /picked right after doesn't take you back to t1
+  assert.equal(JSON.parse((await ask('GET', `/picked?${k}`)).body).picked.terminal, 't2'); await ask('POST', `/picked?${k}`, JSON.stringify({ terminal: 't1', name: 'trading' }));
+  // Two tags, each on its own line: a voice there's none of is said and does nothing else, and the move still happens.
+  { const both = await send('two tags'); assert.deepEqual(both.map((e) => e.ev), ['sent', 'switch', 'text', 'done', 'end']); assert.equal(both[1].to.terminal, 't2'); assert.match(both[1].to.hello, /voice called Ethan.*Notes\.$/);
+    assert.equal(JSON.parse((await ask('GET', `/picked?${k}`)).body).picked.terminal, 't2'); await ask('POST', `/picked?${k}`, JSON.stringify({ terminal: 't1', name: 'trading' })); }
   fs.writeFileSync(at('broken'), ''); assert.match(said(await send('move me')).join(), /^Moving you\. Sorry/); fs.rmSync(at('broken'));
   // Only the device you used last speaks: the other one is told.
   const slow = send('slow', 'phone-a'); await sleep(700); fs.writeFileSync(at('data/last'), 'mac'); const got = (await slow).map((e) => e.ev); assert.ok(got.includes('elsewhere') && got.indexOf('elsewhere') < got.indexOf('text'), got.join()); assert.ok(!(await send('hi', 'mac')).some((e) => e.ev === 'elsewhere'));

@@ -13,7 +13,8 @@
 //   default; without t, everyone's), POST /send (server-sent events), /prompt?t= (what an agent that needs you is asking), POST /answer
 //   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /events (statuses and questions as they change:
 //   server-sent events, POST too; ?wait= for one long poll: events.mjs), /skills?t= (the skills and commands you can call
-//   there), POST /command {terminal, action, name, args} (stop it, or type /compact, /clear, /exit or a skill: commands.mjs), /computers (your other computers, by name and address) and,
+//   there), POST /command {terminal, action, name, args} (stop it, or type /compact, /clear, /exit or a skill: commands.mjs),
+//   GET/POST /push-target and POST /push-test (notifications on the phone: push.mjs), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
 // Files you send (files.mjs): POST /upload?name=&type= with the file as the body (100 MB at most), then their ids in POST /send's
 // `files`. GET /file?id= gives one back (&thumb=1: its picture), in parts too (Range), for a video. Each file the server hands
@@ -26,8 +27,8 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { agents, watch, talk } from './agents.mjs';
-import { isTerminal, screen } from './terminals.mjs';
+import { agents, watch, talk, entry } from './agents.mjs';
+import { isTerminal, screen, getTerminal } from './terminals.mjs';
 import * as stream from './stream.mjs';
 import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
@@ -35,6 +36,7 @@ import * as files from './files.mjs';
 import { promptIn, answerIn } from './prompts.mjs';
 import { skillsFor, commandIn } from './commands.mjs';
 import * as events from './events.mjs';
+import * as push from './push.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
@@ -47,6 +49,11 @@ const KEY = key(), same = (a) => { const [x, y] = [a ?? '', KEY].map((s) => cryp
 
 process.env.YOLASSO_DATA = path.dirname(path.resolve(KEY_FILE));      // the voices you picked are beside the key too, shared with the app
 files.clean();      // files you sent more than 30 days ago
+// Notifications on the phone when its app is closed (push.mjs): an agent's name, and what it asks.
+push.init(process.env.YOLASSO_DATA, { about: async (t) => {
+  const [name, p] = await Promise.all([getTerminal(t).then((x) => entry(x).name, () => ''), promptIn(t).catch(() => null)]);
+  return { name, question: p?.questions?.[0]?.question || p?.title || p?.summary || '' };
+} });
 
 // A file's own address: signed with the key, for that file only.
 const sign = (id) => crypto.createHmac('sha256', KEY).update('file ' + id).digest('base64url').slice(0, 22);
@@ -61,6 +68,10 @@ const withLinks = (r) => (r?.items ? { ...r, items: r.items.map((i) => (i.files 
 // Who you're talking to, in a file beside the key: one choice for this computer and every phone. {terminal, name, machine, space}
 const PICKED = path.join(path.dirname(KEY_FILE), 'agent.json');
 const picked = () => { try { const p = JSON.parse(fs.readFileSync(PICKED, 'utf8')); return isTerminal(p?.terminal) ? p : null; } catch { return null; } };
+const pickedOf = (m) => Object.fromEntries(['terminal', 'name', 'machine', 'space'].map((k) => [k, String(m[k] ?? '').slice(0, 200)]));
+// An agent moved you ([lasso: agent …], bridge.mjs): that's who you're talking to now, written down before the phone hears of it.
+// Without it, the phone's next look at /picked would find the agent you left and take you back there.
+const movedBy = (line) => { let e; try { e = JSON.parse(line); } catch { return; } if (e?.ev === 'switch' && isTerminal(e.to?.terminal)) write(PICKED, JSON.stringify(pickedOf(e.to))); };
 
 // The phone (or 'mac') your last message came from, in a file beside the key: only that one speaks up later.
 const LAST = path.join(path.dirname(KEY_FILE), 'last');
@@ -120,8 +131,7 @@ const routes = {
   'POST /picked': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch {}
     if (!isTerminal(m?.terminal)) return send(res, 400, 'text/plain', 'which terminal?');
-    const p = Object.fromEntries(['terminal', 'name', 'machine', 'space'].map((k) => [k, String(m[k] ?? '').slice(0, 200)]));
-    write(PICKED, JSON.stringify(p)); json(res, {});
+    write(PICKED, JSON.stringify(pickedOf(m))); json(res, {});
   },
   'POST /voice': (q, res) => {
     const v = q('v'), t = q('t'); if (v ? !names().includes(v) : !t) return send(res, 400, 'text/plain', 'which voice?');
@@ -156,6 +166,16 @@ const routes = {
   // What changes, pushed: agents' statuses and their questions, as they happen (events.mjs). POST too, for the iPhone app.
   'GET /events': (q, res, req) => events.route(q, res, req),
   'POST /events': (q, res, req) => events.route(q, res, req),
+  // Notifications (push.mjs): where to send them for a phone, whether it's open now, and a test.
+  'GET /push-target': (q, res) => json(res, push.target(q('phone'))),
+  'POST /push-target': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
+    const [code, r] = push.setTarget(m); send(res, code, 'application/json', JSON.stringify(r));
+  },
+  'POST /push-test': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
+    const r = await push.test(String(m?.phone ?? ''), NAME); send(res, r.ok ? 200 : 502, 'application/json', JSON.stringify(r));
+  },
   'GET /screen/stream': (q, res, req) => (isTerminal(q('t')) ? stream.watch(q('t'), req, res) : send(res, 400, 'text/plain', 'which terminal?')),
   // Words, files, or both.
   'POST /send': async (q, res, req) => {
@@ -171,7 +191,7 @@ const routes = {
     child.stdout.setEncoding('utf8').on('data', (c) => {
       const lines = (buf + c).split('\n'); buf = lines.pop();
       if (!left && last() !== from) { left = true; res.write('data: {"ev":"elsewhere"}\n\n'); }      // you've since talked on another device: show the answer, don't say it
-      for (const l of lines) if (l.trim()) res.write(`data: ${l}\n\n`);
+      for (const l of lines) if (l.trim()) { movedBy(l); res.write(`data: ${l}\n\n`); }
     });
     child.on('close', () => { res.write('data: {"ev":"end"}\n\n'); res.end(); });
     res.on('close', () => child.kill());   // the phone went away: stop following (the agent keeps working)

@@ -236,7 +236,7 @@ async function find(id) {
 const SAY = { copy: 'Copying Yo Lasso over', download: 'Downloading what it needs', start: 'Starting the phone companion app', connect: 'Connecting with Tailscale' };
 const step = (name) => Object.hasOwn(SAY, name) && say({ ev: 'step', step: name, say: SAY[name] });
 // What install.sh needs, packed: these files of this app's own copy, and nothing else. Not the voice: fetch.sh gets the one for there.
-const FILES = ['agents.mjs', 'bridge.mjs', 'catalog.json', 'chats.mjs', 'commands.mjs', 'events.mjs', 'files.mjs', 'herdr.mjs', 'history.mjs', 'icon.png', 'phone.html', 'places.mjs', 'prompts.mjs', 'rex.mjs', 'server.mjs', 'stream.mjs', 'sync.js', 'terminals.mjs', 'voice.mjs', 'voices.mjs', 'skill/SKILL.md', 'skill/brief.md', 'xterm/xterm.js', 'xterm/xterm.css', 'xterm/LICENSE', 'xterm/README', ...['start', 'send', 'back', 'reply', 'error'].map((c) => `sounds/cue-${c}.wav`)]
+const FILES = ['agents.mjs', 'bridge.mjs', 'catalog.json', 'chats.mjs', 'commands.mjs', 'events.mjs', 'files.mjs', 'herdr.mjs', 'history.mjs', 'icon.png', 'phone.html', 'places.mjs', 'prompts.mjs', 'push.mjs', 'rex.mjs', 'server.mjs', 'stream.mjs', 'sync.js', 'terminals.mjs', 'voice.mjs', 'voices.mjs', 'skill/SKILL.md', 'skill/brief.md', 'xterm/xterm.js', 'xterm/xterm.css', 'xterm/LICENSE', 'xterm/README', ...['start', 'send', 'back', 'reply', 'error'].map((c) => `sounds/cue-${c}.wav`)]
   .map((f) => `helpers/${f}`).concat(['server/page.mjs', 'server/qrcode.mjs', 'server/yolasso.mjs', 'install.sh', 'fetch.sh', 'voice.sha256']);
 async function packed() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-send-')), src = path.join(dir, 'src'), file = path.join(dir, 'files.tgz');

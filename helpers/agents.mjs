@@ -280,6 +280,17 @@ const placeOf = (a) => plain(`${a.space ?? ''} ${a.machine || 'mac macbook lapto
 export const meant = (list, want) => {
   const all = plain(want), words = all.split(' ').filter((w) => w && !FILL.has(w)); if (!words.length) return [];
   const exact = list.filter((a) => plain(a.name) === all || plain(a.name).replaceAll(' ', '') === words.join('')); if (exact.length) return exact;
+  // "general in general", "general on the server": a whole name, then where it is (a workspace, a computer). The place only
+  // narrows: it never makes a name of its own, so a workspace called general doesn't stand for the agents in it.
+  const parts = all.split(' '); let placed = false;
+  for (let i = 1; i < parts.length - 1; i++) {
+    if (!['on', 'in', 'at'].includes(parts[i])) continue;
+    const name = parts.slice(0, i).join(' '), there = parts.slice(i + 1).filter((w) => !FILL.has(w));
+    const named = list.filter((a) => plain(a.name) === name);
+    const fits = named.filter((a) => there.every((w) => placeOf(a).some((x) => x === w || (w.length > 2 && x.startsWith(w)))));
+    if (fits.length) return fits; placed ||= named.length > 0;
+  }
+  if (placed) return [];      // that agent, but not there: nobody, rather than the one somewhere else
   const like = (w, x) => x === w || (w.length > 2 && x.startsWith(w)) || (x.length > 3 && w.startsWith(x)) || (Math.min(w.length, x.length) > 4 && apart(w, x) <= 2);
   const scored = list.map((a) => {
     const name = plain(a.name).split(' '), place = placeOf(a);
