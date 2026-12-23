@@ -10,6 +10,7 @@ import { placeFor } from './places.mjs';
 import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 import { seen } from './voices.mjs';
 import { attachedIn } from './files.mjs';
+import { askingNow } from './prompts.mjs';
 const short = (s, n = 32) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 // Pure: the end of a transcript -> the last thing the agent said, or the question it's waiting on. Plain text, shortened.
@@ -73,12 +74,13 @@ export async function claudeIn(t) {
   if (!note) return null;
   // Parked: the terminal's Claude handed its conversation to one of Claude Code's background jobs, which goes on in a chat of its
   // own while its note still names the old one. The job's note says which.
-  const was = [];
+  // Its status is the job's too: the terminal's own Claude only shows the job, and says it's idle.
+  const was = []; let parked = false;
   if (note.parkedJobId) {
     const job = (await notes()).find((s) => s.pid !== note.pid && (s.jobId === note.parkedJobId || s.sessionId.startsWith(note.parkedJobId)));
-    if (job && job.sessionId !== note.sessionId) { was.push(note.sessionId); note = { ...job, startedAt: job.startedAt ?? note.startedAt }; }
+    if (job) { parked = true; if (job.sessionId !== note.sessionId) was.push(note.sessionId); note = { ...job, startedAt: job.startedAt ?? note.startedAt }; }
   }
-  let { sessionId, startedAt = 0, status } = note, key = machineOf(t.address) + '/' + sessionId;
+  let { sessionId, startedAt = 0, status, statusUpdatedAt } = note, key = machineOf(t.address) + '/' + sessionId;
   if (!found.has(key)) { const f = (await p.recent(path.join(dir, 'projects'), 0, `${sessionId}.jsonl`))[0]?.file; if (f) found.set(key, f); }
   let file = found.get(key);
   // It may have gone on in a new file (a compaction, a fork, --resume) that its note doesn't name yet: follow it there. Looked up
@@ -95,15 +97,35 @@ export async function claudeIn(t) {
     const to = later.get(key).to;
     if (to.length) { was.push(sessionId, ...to.slice(0, -1).map((c) => c.id)); ({ id: sessionId, file } = to.at(-1)); }
   }
-  return { id: sessionId, file, startedAt, status, ...(was.length && { was }) };
+  return { id: sessionId, file, startedAt, status, ...(parked && { parked, statusAt: statusUpdatedAt || 0 }), ...(was.length && { was }) };
 }
-// What it said last, when, and which chat that's in.
+// Pure: a Claude Code's status, from what Rex or Herdr says (`shown`), its note (claudeIn) and whether its chat says it's stopped on
+// a question (askingNow). A question it hasn't had an answer to means it needs you, whatever the terminal says. Parked, the
+// terminal's status is about the Claude that only shows the job: the job's own note says busy or idle. Another word there
+// (waiting on you) is taken as needing you, and without a word the terminal's status stands.
+export const claudeStatus = (shown, note, asking = false) => {
+  const { parked, status } = note ?? {};
+  if (asking) return 'blocked';
+  if (!parked) return shown;
+  if (status === 'busy') return 'working';
+  if (status === 'idle') return shown === 'idle' || shown === 'done' ? shown : 'done';
+  if (/wait|block|input|permission|approv/i.test(status ?? '')) return 'blocked';
+  return shown;
+};
+// What it said last, when, and which chat that's in; for Claude Code, its status too ({status, since}).
 async function lastOf(t, all) {
   if (appOf(t) !== 'claude-code') {
     try { const c = await chatOf(t, all); return c ? [short(unmark((await readChat(c)).items.findLast((i) => i.kind === 'say' && unmark(i.text))?.text ?? '').replace(/[*`#|]/g, '').replace(/\s+/g, ' '), 400), c.touched, c.id] : []; } catch { return []; }
   }
-  let c; try { c = await claudeIn(t); const s = (await placeFor(t.address).tail(c.file, 0, machineOf(t.address) ? 128 * 1024 : TAIL)).buf.toString('utf8'); return [lastSaid(s), lastAt(s), c.id]; } catch { return ['', 0, c?.id]; }
+  let c; try {
+    c = await claudeIn(t); const s = (await placeFor(t.address).tail(c.file, 0, machineOf(t.address) ? 128 * 1024 : TAIL)).buf.toString('utf8');
+    return [lastSaid(s), lastAt(s), c.id, stateOf(t, c, s)];
+  } catch { return ['', 0, c?.id, c ? stateOf(t, c, '') : undefined]; }
 }
+const stateOf = (t, c, text) => {
+  const asking = !!askingNow(text), status = claudeStatus(statusOf(t), c, asking);
+  return { status, since: c.parked && !asking && c.statusAt ? c.statusAt : t.status_ms };
+};
 
 // Pure: one transcript entry -> what to show when watching: [{kind: you | say | do | out, text}].
 // The files you sent with it come from the "(Attached: …)" line, which isn't shown.
@@ -166,12 +188,13 @@ async function helpersOf(p, file, since) {
 export async function watch(terminal, from = 0, id = '', sub = '') {
   const t = await getTerminal(terminal);
   if (appOf(t) !== 'claude-code') return watchOther(t, from, id);
-  const p = placeFor(t.address), { file: main, startedAt } = await claudeIn(t);
+  const p = placeFor(t.address), c = await claudeIn(t), { file: main, startedAt } = c;
   const file = sub ? path.join(main.replace(/\.jsonl$/, ''), 'subagents', sub + '.jsonl') : main, now = path.basename(file, '.jsonl');
   const { buf, start } = await p.tail(file, id === now ? from : 0, TAIL), end = buf.lastIndexOf(10) + 1;   // only whole lines
   const items = buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return watchItems(sub ? { ...e, isSidechain: false } : e); } catch { return []; } });
-  const running = [...await helpersOf(p, main, startedAt), ...scriptsIn((await p.tail(main, 0, TAIL)).buf.toString('utf8'), startedAt)];
-  return { id: now, at: start + end, fresh: id !== now, status: t.status?.state, items: items.filter((i) => i.kind !== 'app').slice(-80), running };
+  const recent = (await p.tail(main, 0, TAIL)).buf.toString('utf8'), running = [...await helpersOf(p, main, startedAt), ...scriptsIn(recent, startedAt)];
+  const status = claudeStatus(t.status?.state, c, !!askingNow(recent));
+  return { id: now, at: start + end, fresh: id !== now, status, items: items.filter((i) => i.kind !== 'app').slice(-80), running };
 }
 const LONG = { say: 4000, you: 600 };
 async function watchOther(t, from, id) {
@@ -232,11 +255,12 @@ async function follow(terminal) {
 }
 // Pure: one `hc get` -> one entry. `since`: when its status last changed (ms; Herdr counts again from when its
 // server started). `active`: when it last did or said something. `hello`: what you hear when you're moved to it, before what it said last.
-export const entry = (t, last = '', active = 0, chat = '') => {
+// `state`: a Claude Code's status as its note and chat say ({status, since}: claudeStatus), over the terminal's.
+export const entry = (t, last = '', active = 0, chat = '', state) => {
   const space = (t.labels?.where || '').split(' / ')[0];
   const name = (t.labels?.['voice.name'] || t.name || short(titleOf(t)) || path.basename(t.cwd || '') || t.address).toLowerCase();
-  const status = statusOf(t);
-  return { terminal: t.address, ...(t.via && { via: t.via }), name, app: appName(appOf(t)), machine: t.machine ?? machineOf(t.address), space, status, since: t.status_ms, active: active || t.status_ms || 0, last, chat, run: t.foreground?.pid,
+  const status = state?.status ?? statusOf(t);
+  return { terminal: t.address, ...(t.via && { via: t.via }), name, app: appName(appOf(t)), machine: t.machine ?? machineOf(t.address), space, status, since: state?.since ?? t.status_ms, active: active || t.status_ms || 0, last, chat, run: t.foreground?.pid,
     hello: `${name[0].toUpperCase()}${name.slice(1)}${status === 'blocked' ? ', and it needs you' : ''}.` };
 };
 // Pure: who is meant by a name, said out loud and written down by an agent: "calendar", "the notes app on the server". Every

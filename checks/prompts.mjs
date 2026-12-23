@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { parse, pendingAsk, withTranscript, forPhone, answer, shortPath } from '../helpers/prompts.mjs';
+import { parse, pendingAsk, askingNow, fromTranscript, BACKGROUND, withTranscript, forPhone, answer, shortPath } from '../helpers/prompts.mjs';
 
 const DIR = new URL('./prompts/', import.meta.url).pathname, screen = (f) => fs.readFileSync(path.join(DIR, f + '.txt'), 'utf8');
 const labels = (p) => p.questions[0].options.map((o) => o.label);
@@ -77,6 +77,22 @@ const QS = [{ question: 'Which time zone should all-day events use?', header: 'T
 const result = (id) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'answered' }] } });
 assert.deepEqual(pendingAsk(['half a line', T(QS)].join('\n')), QS); assert.equal(pendingAsk([T(QS), result('a')].join('\n')), null); assert.equal(pendingAsk(''), null);
 assert.equal(pendingAsk(JSON.stringify({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'tool_use', id: 'b', name: 'AskUserQuestion', input: { questions: QS } }] } })), null);
+// Stopped on it now: nothing said since, by it or you. Its own agents' lines, notes and other tools' results don't count.
+const said = (type, content, more = {}) => JSON.stringify({ type, message: { content }, ...more });
+assert.deepEqual(askingNow([said('user', 'Plan the calendar'), T(QS)].join('\n')), { id: 'a', questions: QS });
+assert.deepEqual(askingNow([T(QS), said('assistant', [{ type: 'text', text: 'sub' }], { isSidechain: true }), JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command' } }), said('user', [{ type: 'tool_result', tool_use_id: 'z', content: 'x' }]), said('user', '<task-notification>done</task-notification>')].join('\n'))?.id, 'a');
+assert.equal(askingNow([T(QS), result('a')].join('\n')), null, 'answered');
+assert.equal(askingNow([T(QS), said('user', 'never mind, do the other thing')].join('\n')), null, 'it went on without an answer');
+assert.equal(askingNow([T(QS), said('assistant', [{ type: 'text', text: 'Moving on.' }])].join('\n')), null);
+assert.equal(askingNow(''), null);
+// Made from the transcript when no menu is on the screen: the same shape as one read off it, for the phone's card.
+p = fromTranscript({ id: 'a', questions: QS });
+assert.deepEqual([p.kind, p.title, p.questions.length, p.questions[0].many, labels(p)], ['multi', 'Question 1 of 2', 2, false, ['The phone time zone', 'The event own time zone', 'UTC', 'Type something else']]);
+assert.equal(p.summary, '2 questions: Time zone, Reminders'); assert.equal(p.questions[1].options.at(-1).other, true);
+assert.deepEqual(Object.keys(forPhone(p, 't1')).sort(), Object.keys(forPhone(parse(screen('bash-2.1')), 't1')).sort(), 'the same shape');
+const one = fromTranscript({ id: 'b', questions: [{ ...QS[0], multiSelect: true }] });
+assert.deepEqual([one.kind, one.title, one.questions[0].many, one.summary], ['choice', 'Time zone', true, 'Which time zone should all-day events use? (3 choices)']);
+assert.notEqual(one.id, fromTranscript({ id: 'c', questions: QS.slice(0, 1) }).id); assert.equal(fromTranscript({ id: 'a', questions: QS }).id, p.id);
 p = withTranscript(parse(screen('ask2-q1-2.1')), QS);
 assert.equal(p.questions.length, 2); assert.deepEqual(p.questions.map((q) => q.options.length), [4, 4]); assert.ok(p.questions[1].options[3].other);
 assert.equal(withTranscript(parse(screen('ask2-q2-2.1')), QS).questions.length, 1, 'only the ones left');
@@ -107,6 +123,14 @@ f = fake(perm(), 'q'); r = await answer(f.io, id, [{ text: 'Run only the repeat 
 f = fake(perm(), 'q'); r = await answer(f.io, '000000000000', [{ pick: 1 }], opts); assert.deepEqual([r.code, r.ok, r.prompt.id, f.pressed], [409, false, id, []]);
 f = fake({ idle: IDLE }, 'idle'); r = await answer(f.io, id, [{ pick: 1 }], opts); assert.deepEqual([r.code, r.prompt.kind, f.pressed], [409, 'none', []]);
 f = fake({ odd: { screen: 'Something odd\n❯ 1. a\n  3. b' } }, 'odd'); r = await answer(f.io, id, [{ pick: 1 }], opts); assert.deepEqual([r.code, f.pressed], [409, []]);
+// Its chat says it's asking, but no menu is on its screen (a parked Claude Code's job may show it only in its own terminal):
+// nothing is pressed, and it says where to answer. The question comes back as the transcript has it.
+const tq = fromTranscript({ id: 'a', questions: QS });
+for (const [parked, why] of [[true, BACKGROUND], [false, /isn't on its screen/]]) {
+  f = fake({ idle: IDLE }, 'idle'); Object.assign(f.io, { asking: async () => ({ id: 'a', questions: QS }), parked: async () => parked });
+  r = await answer(f.io, tq.id, [{ pick: 1 }], opts); assert.deepEqual([r.code, r.ok, r.prompt.id, r.prompt.kind, f.pressed, f.typed, f.said], [409, false, tq.id, 'multi', [], [], []]);
+  if (parked) assert.equal(r.why, why); else assert.match(r.why, why);
+}
 // Answers that don't fit: nothing is pressed.
 for (const bad of [[{ pick: 9 }], [{ pick: 0 }], [{}], [], [{ picks: [1] }]]) { f = fake(perm(), 'q'); r = await answer(f.io, id, bad, opts); assert.equal(r.code, 400, JSON.stringify(bad)); assert.deepEqual(f.pressed, []); }
 // It doesn't go away: say so.
@@ -208,5 +232,20 @@ try {
   reset({ q: { screen: 'Some dialog we have never seen\n[ OK ]   [ Cancel ]' } });
   p = JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body); assert.deepEqual([p.kind, p.id, p.screen.includes('never seen')], ['unknown', '', true]);
   r = await ask('POST', '/answer', JSON.stringify({ terminal: 't5', id: '0123456789ab', answers: [{ pick: 1 }] }), H); assert.equal(r.code, 409); assert.deepEqual(logged('hc.log'), []);
+  // Parked: t5's Claude (pid 5) handed its chat to a background job, which is stopped on a question its terminal doesn't show.
+  // /prompt builds it from the job's transcript; /answer presses nothing and says to answer it in its terminal.
+  const notes = at('.claude/sessions'), chats = at('.claude/projects/-work');
+  fs.mkdirSync(notes, { recursive: true }); fs.mkdirSync(chats, { recursive: true });
+  fs.writeFileSync(path.join(notes, '5.json'), JSON.stringify({ pid: 5, sessionId: 'pane-chat', cwd: '/work', kind: 'interactive', status: 'idle', parkedJobId: 'job9' }));
+  fs.writeFileSync(path.join(notes, '6.json'), JSON.stringify({ pid: 6, sessionId: 'job9-chat', cwd: '/work', kind: 'bg', status: 'busy', jobId: 'job9' }));
+  fs.writeFileSync(path.join(chats, 'pane-chat.jsonl'), '{}\n'); fs.writeFileSync(path.join(chats, 'job9-chat.jsonl'), [JSON.stringify({ type: 'user', message: { content: 'Plan it' } }), T(QS, 'q9')].join('\n') + '\n');
+  reset({ q: { screen: screen('idle-2.1'), on: { 1: 'done', 2: 'done' } }, done: { screen: screen('idle-2.1') } });
+  p = JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body);
+  assert.deepEqual([p.terminal, p.kind, p.id, p.questions.map((q) => q.question)], ['t5', 'multi', fromTranscript({ id: 'q9', questions: QS }).id, QS.map((q) => q.question)]);
+  r = await ask('POST', '/answer', JSON.stringify({ terminal: 't5', id: p.id, answers: [{ pick: 1 }, { pick: 1 }] }), H);
+  assert.equal(r.code, 409); assert.equal(JSON.parse(r.body).why, BACKGROUND); assert.equal(JSON.parse(r.body).prompt.id, p.id); assert.deepEqual(logged('hc.log'), [], 'nothing pressed');
+  // Answered: nothing to ask.
+  fs.appendFileSync(path.join(chats, 'job9-chat.jsonl'), result('q9') + '\n');
+  assert.equal(JSON.parse((await ask('GET', '/prompt?t=t5', '', H)).body).kind, 'none');
 } finally { server.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }
 console.log('prompts: ok');

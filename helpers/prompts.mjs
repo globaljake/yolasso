@@ -156,6 +156,37 @@ export function pendingAsk(text) {
   }
   return ask && !answered.has(ask.id) ? ask.questions : null;
 }
+// Pure: the end of a Claude Code transcript -> the AskUserQuestion it's stopped on now, {id, questions}, or null. Stricter than
+// pendingAsk: nothing it said or you said may come after it, so one left unanswered by a chat that went on isn't counted.
+// What else gets written meanwhile (notes, attachments, its own agents' lines) doesn't count as going on.
+export function askingNow(text) {
+  let ask = null;
+  for (const line of String(text).split('\n')) {
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    if (e.isSidechain || e.isMeta || !['user', 'assistant'].includes(e.type)) continue;
+    const c = e.message?.content, blocks = Array.isArray(c) ? c : [];
+    const q = blocks.find((b) => b.type === 'tool_use' && b.name === 'AskUserQuestion' && Array.isArray(b.input?.questions) && b.input.questions.length);
+    if (q) { ask = { id: q.id, questions: q.input.questions, msg: e.message?.id }; continue; }
+    if (!ask) continue;
+    if (e.type === 'assistant' && e.message?.id && e.message.id === ask.msg) continue;      // the same reply, written block by block
+    if (e.type === 'user' && typeof c === 'string' && /^<(task-notification|system|local-command)/.test(c)) continue;
+    if (e.type === 'user' && blocks.length && blocks.every((b) => b.type === 'tool_result' && b.tool_use_id !== ask.id)) continue;      // another tool's result
+    ask = null;      // answered, or it went on
+  }
+  return ask && { id: ask.id, questions: ask.questions };
+}
+// Pure: the question it's stopped on, made from the transcript, for when no menu is on the screen to read it from: the same shape
+// as one read off the screen, with no rows to press. Its id is the question's own, so it can't be mistaken for a screen's.
+export function fromTranscript(ask) {
+  const questions = ask.questions.map((q) => ({
+    header: String(q.header ?? ''), question: String(q.question ?? ''), many: !!q.multiSelect,
+    options: [...(q.options ?? []).map((o) => ({ label: String(o.label ?? ''), description: String(o.description ?? ''), other: false, no: false })), { label: 'Type something else', description: '', other: true, no: false }],
+  }));
+  const kind = questions.length > 1 ? 'multi' : 'choice', q = questions[0];
+  return { kind, id: idOf(['transcript', ask.id]), title: kind === 'multi' ? `Question 1 of ${questions.length}` : q.header, command: '', detail: '',
+    summary: kind === 'multi' ? `${questions.length} questions: ${questions.map((x) => x.header || x.question).join(', ')}` : `${q.question}${q.options.length > 2 ? ` (${q.options.length - 1} choices)` : ''}`, questions, unseen: true };
+}
+export const BACKGROUND = 'This session is running in the background; answer it in its terminal.';
 
 // Pure: the screen's prompt, made whole with the transcript's questions when they're the same ones. The screen shows one
 // question at a time; the transcript has them all, with descriptions that aren't cut. Only the ones still to answer.
@@ -179,7 +210,7 @@ export function withTranscript(p, asked) {
 export const forPhone = (p, terminal, screen) => {
   if (p.kind === 'none') return { terminal, kind: 'none', id: '', summary: '', title: '', command: '', detail: '', questions: [] };
   if (p.kind === 'unknown') return { terminal, kind: 'unknown', id: '', summary: 'It needs you: look at its terminal', title: '', command: '', detail: '', questions: [], screen: String(screen ?? '').split('\n').slice(-60).join('\n') };
-  const { menu, headers, step, reviewing, ...rest } = p; return { terminal, ...rest };
+  const { menu, headers, step, reviewing, unseen, ...rest } = p; return { terminal, ...rest };
 };
 
 // ---- answering ---------------------------------------------------------------------------------------------------
@@ -196,6 +227,12 @@ const moveTo = (menu, to) => { const d = to - Math.max(0, menu.cursor); return [
 export async function answer(io, id, answers, { wait = 120, tries = 25 } = {}) {
   const look = async () => { const s = await io.screen(); return { s, p: parse(s) }; };
   let { s, p } = await look();
+  if (p.kind === 'none' || p.kind === 'unknown') {
+    // No menu on its screen, but its chat says it's asking: there's nothing safe to press. A parked Claude Code goes on in a
+    // background job, and its question may be shown only in that job's own terminal.
+    const ask = await io.asking?.();
+    if (ask) return fail(409, (await io.parked?.()) ? BACKGROUND : p.kind === 'none' ? "Its question isn't on its screen. Answer it in its terminal." : "Its question can't be read off its screen. Answer it in its terminal.", forPhone(fromTranscript(ask), '', s));
+  }
   if (p.kind === 'none' || p.kind === 'unknown' || p.id !== id) return fail(409, p.kind === 'none' ? "It isn't asking anything now." : "It isn't asking that anymore.", forPhone(withTranscript(p, await io.asked?.()), '', s));
   if (!Array.isArray(answers) || !answers.length) return fail(400, 'Which answer?', null);
   const changed = async (before) => { for (let i = 0; i < tries; i++) { await sleep(wait); const now = await look(); if (now.p.id !== before) return now; } return null; };
@@ -249,28 +286,36 @@ export async function answer(io, id, answers, { wait = 120, tries = 25 } = {}) {
 
 // ---- effects -----------------------------------------------------------------------------------------------------
 
-// A terminal, for answer(): its screen, its keys, and Claude Code's transcript.
+// A terminal, for answer(): its screen, its keys, and Claude Code's transcript. `asking`: the question its transcript says it's
+// stopped on now, or null; `parked`: it's a Claude Code that went on in a background job; `status`: what it's doing, as the list has it.
 export async function ioFor(terminal) {
-  const [{ screen, keys, typeIn, send, getTerminal }, { claudeIn }, { appOf }, { placeFor }] = await Promise.all([import('./terminals.mjs'), import('./agents.mjs'), import('./chats.mjs'), import('./places.mjs')]);
+  const [{ screen, keys, typeIn, send, getTerminal }, { claudeIn, claudeStatus }, { appOf, statusOf }, { placeFor }] = await Promise.all([import('./terminals.mjs'), import('./agents.mjs'), import('./chats.mjs'), import('./places.mjs')]);
+  let found;      // which chat is looked up once; the chat itself is read each time, as answering moves it on
+  const claude = async () => {
+    try {
+      const { t, c } = await (found ??= (async () => { const t = await getTerminal(terminal); return { t, c: appOf(t) === 'claude-code' ? await claudeIn(t) : null }; })());
+      return { t, c, text: c?.file ? (await placeFor(terminal).tail(c.file, 0, 256 * 1024)).buf.toString('utf8') : '' };
+    } catch { found = null; return {}; }
+  };
   return {
     screen: async () => (await screen(terminal)).text,
     keys: (ks) => keys(terminal, ks),
     type: (text) => typeIn(terminal, text),
     say: (text) => send(terminal, text),
-    async asked() {
-      try {
-        const t = await getTerminal(terminal); if (appOf(t) !== 'claude-code') return null;
-        const c = await claudeIn(t); if (!c?.file) return null;
-        return pendingAsk((await placeFor(terminal).tail(c.file, 0, 256 * 1024)).buf.toString('utf8'));
-      } catch { return null; }
-    },
+    async asked() { const { text } = await claude(); return text ? pendingAsk(text) : null; },
+    async asking() { const { text } = await claude(); return text ? askingNow(text) : null; },
+    async parked() { return !!(await claude()).c?.parked; },
+    async status(rex) { const { t, c, text } = await claude(); return t ? claudeStatus(rex ?? statusOf(t), c, !!(text && askingNow(text))) : rex; },
   };
 }
-// What it's asking now, for GET /prompt. Blocked with nothing that reads as a question: unknown, with its screen.
+// What it's asking now, for GET /prompt. A menu on its screen first; else the question its transcript says it's stopped on (a
+// parked Claude Code's may not be on this screen); blocked with nothing that reads as a question: unknown, with its screen.
 export async function promptIn(terminal) {
   const io = await ioFor(terminal), { screen } = await import('./terminals.mjs'), { text: s, status } = await screen(terminal), read = parse(s);
-  const p = read.kind === 'none' && status === 'blocked' ? { kind: 'unknown' } : read;      // it says it needs you, but nothing here reads as a question
-  return forPhone(p.kind === 'none' || p.kind === 'unknown' ? p : withTranscript(p, await io.asked()), terminal, s);
+  if (read.kind !== 'none' && read.kind !== 'unknown') return forPhone(withTranscript(read, await io.asked()), terminal, s);
+  const ask = await io.asking(); if (ask) return forPhone(fromTranscript(ask), terminal, s);
+  const p = read.kind === 'none' && (await io.status(status)) === 'blocked' ? { kind: 'unknown' } : read;      // it says it needs you, but nothing here reads as a question
+  return forPhone(p, terminal, s);
 }
 // POST /answer.
 export async function answerIn(terminal, id, answers) {

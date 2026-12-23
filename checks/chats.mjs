@@ -293,7 +293,27 @@ console.log('ok');
     put(path.join(sessions, '44.json'), JSON.stringify({ pid: 44, sessionId: 'p-old', cwd, startedAt: started, status: 'idle', parkedJobId: 'job1' }), 0);
     put(path.join(sessions, '45.json'), JSON.stringify({ pid: 45, sessionId: 'job1-new', cwd, startedAt: started + 5000, status: 'busy', kind: 'bg', jobId: 'job1' }), 0);
     const c = await claudeIn(term(44));
-    assert.deepEqual([c.id, c.file, c.status, c.was], ['job1-new', path.join(chats, 'job1-new.jsonl'), 'busy', ['p-old']]);
+    assert.deepEqual([c.id, c.file, c.status, c.was, c.parked], ['job1-new', path.join(chats, 'job1-new.jsonl'), 'busy', ['p-old'], true]);
+    // Its status is the job's, not what the terminal says: busy is working, idle is done, whatever Rex has for the pane.
+    const { claudeStatus } = await import('../helpers/agents.mjs'), { askingNow } = await import('../helpers/prompts.mjs');
+    for (const shown of ['idle', 'working', 'blocked', undefined]) assert.equal(claudeStatus(shown, c), 'working', `busy, shown ${shown}`);
+    put(path.join(sessions, '45.json'), JSON.stringify({ pid: 45, sessionId: 'job1-new', cwd, startedAt: started + 5000, status: 'idle', statusUpdatedAt: now - 3000, kind: 'bg', jobId: 'job1' }), 0);
+    const idle = await claudeIn(term(44));
+    assert.deepEqual([idle.status, idle.statusAt, claudeStatus('working', idle), claudeStatus('blocked', idle), claudeStatus('idle', idle)], ['idle', now - 3000, 'done', 'done', 'idle']);
+    // Stopped on a question in the job's chat: it needs you, busy or not. Once answered, it doesn't.
+    const ask = JSON.stringify({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Which one?', header: 'Pick', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }] } }] } });
+    const answered = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'A' }] } });
+    assert.equal(claudeStatus('working', c, !!askingNow(ask)), 'blocked'); assert.equal(claudeStatus('idle', idle, !!askingNow(ask)), 'blocked');
+    assert.equal(claudeStatus('working', c, !!askingNow([ask, answered].join('\n'))), 'working');
+    // The same for a Claude that isn't parked: its question counts even when Rex says it's working; otherwise Rex stands.
+    assert.equal(claudeStatus('working', { status: 'busy' }, !!askingNow(ask)), 'blocked');
+    for (const shown of ['working', 'idle', 'done', 'blocked']) assert.equal(claudeStatus(shown, { status: 'idle' }, !!askingNow([ask, answered].join('\n'))), shown);
+    assert.equal(claudeStatus('working', null), 'working');
+    // A job that says something else (waiting on you) needs you; with no word, the terminal's status stands.
+    assert.equal(claudeStatus('working', { parked: true, status: 'waiting' }), 'blocked'); assert.equal(claudeStatus('idle', { parked: true }), 'idle');
+    // The list takes it over the terminal's: the status and since when.
+    assert.deepEqual([entry({ address: 't9', status: { app: 'claude-code', state: 'working' }, status_ms: 5 }, '', 0, '', { status: 'done', since: 7 })].map((e) => [e.status, e.since]), [['done', 7]]);
+    put(path.join(sessions, '45.json'), JSON.stringify({ pid: 45, sessionId: 'job1-new', cwd, startedAt: started + 5000, status: 'busy', kind: 'bg', jobId: 'job1' }), 0);
     // Its note names the old chat and nothing says where it went, but a newer chat in the folder carries on from it: that one.
     put(path.join(chats, 'r-old.jsonl'), '{}\n', 90000); put(path.join(chats, 'r-new.jsonl'), head('r-new', ['r-old', 'resume']), 0);
     put(path.join(sessions, '46.json'), JSON.stringify({ pid: 46, sessionId: 'r-old', cwd, startedAt: started }), 0);
