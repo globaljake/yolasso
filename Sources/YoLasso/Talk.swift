@@ -215,24 +215,31 @@ import AVFoundation
 
   // ---- the conversation in the agent's log: also what you said on your phone, and what it says later (a helper finished) ----
 
-  private var follower: Run?, followed: String?, news: [String] = []
+  private var follower: Run?, worker: Run?, followed: String?, news: [String] = []
+  private var work: [String: Any]?      // is it still at it after its answer, and what it's doing (helpers/working.mjs), for the bar's working card
   private var chat: (of: String, items: [[String: Any]], said: String)?, shown: String?      // the newest, and the chat that's in the bar
   private func follow() {
-    guard tryOut == nil, demo == nil, let t = agents.target?.terminal else { follower?.stop(); followed = nil; chat = nil; news = []; return }
+    guard tryOut == nil, demo == nil, let t = agents.target?.terminal else { follower?.stop(); worker?.stop(); followed = nil; chat = nil; news = []; work = nil; return }
     guard followed != t else { return }
     let other = followed != nil
-    follower?.stop(); followed = t; chat = nil; news = []
+    follower?.stop(); worker?.stop(); followed = t; chat = nil; news = []; work = nil; bar.ui("work", ["working": false, "gone": true])
     if other, speech != nil { hush() }      // moved on your phone
     follower = Run(Paths.node, [Paths.helper("agents.mjs"), "follow", t], line: { [self] s in
       guard let m = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
       chat = (t + " " + (m["id"] as? String ?? ""), m["chat"] as? [[String: Any]] ?? [], m["said"] as? String ?? ""); used = Date()
       sync(); news += m["news"] as? [String] ?? []; greet(); tell()
     }, ended: { [self] _ in followed = nil })
+    worker = Run(Paths.node, [Paths.helper("working.mjs"), t], line: { [self] s in
+      guard followed == t, let m = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
+      work = m; showWork()
+    })
   }
+  // The working card, while no reply to you is on its way (then the bar has its dots). The bar shows it only after its answer.
+  private func showWork() { guard open, bridge == nil, let work else { return }; bar.ui("work", work) }
   // Show it, unless a reply to you is on its way.
   private func sync() {
     guard open, bridge == nil, let chat else { return }
-    shown = chat.of; bar.ui("chat", ["of": chat.of, "items": chat.items])
+    shown = chat.of; bar.ui("chat", ["of": chat.of, "items": chat.items]); showWork()
   }
   // Read it out once you're not talking or typing, and no reply is on its way. Not if you've since moved to another agent,
   // or to your phone.

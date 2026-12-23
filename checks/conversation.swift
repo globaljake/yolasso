@@ -174,6 +174,14 @@ enum Voice {
     t.bar.message(["close": true]); expect(shownFiles(t).isEmpty && !t.bar.up, "the x drops them with the conversation")
     t = start(); answer(t); t.close(); t.bar.did = []; t.bar.dropped([URL(fileURLWithPath: "/x/Folder")]); Run.running("files.mjs")!.say(["error": "Folders can't go yet.", "name": "Folder"])
     expect(t.bar.up && t.bar.did.contains("reset") && t.bar.last["files"]?["note"] as? String == "Folder: Folders can't go yet." && shownFiles(t).isEmpty, "dropped on the icon with the bar away: it comes, and says what went wrong")
+    // The working card: it works on after its answer (helpers/working.mjs). Its news goes to the bar, but not while a reply to
+    // you is on its way: then the bar has its dots, and it gets the newest once the reply is done.
+    t = start(); answer(t); Run.running("voice")?.end(); t.bar.did = []
+    let worker = Run.all.last { $0.on && $0.args == ["working.mjs", "t1"] }; expect(worker != nil, "it follows how trading works")
+    worker?.say(["working": true, "doing": "Run the checks"]); expect(t.bar.last["work"]?["doing"] as? String == "Run the checks" && t.bar.did.contains("work"), "the bar hears it")
+    t.bar.message(["submit": "and?"]); t.bar.did = []; worker?.say(["working": false, "doing": ""]); expect(!t.bar.did.contains("work"), "not while a reply is on its way")
+    answer(t); expect(t.bar.did.contains("work") && t.bar.last["work"]?["working"] as? Bool == false, "then the newest")
+    t.choose(t.agents.list[1]); expect(worker?.on == false && t.bar.last["work"]?["gone"] as? Bool == true, "another agent: the card goes, and so does its follower")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

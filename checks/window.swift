@@ -58,7 +58,7 @@ final class Dragged: NSObject, NSDraggingInfo {
     }
     (panel.contentView as! WKWebView).evaluateJavaScript("document.head.insertAdjacentHTML('beforeend', '<style>#tb, #tb * { transition: none !important; }</style>'); 1")      // no frames are drawn here, so a transition never ends
     bar.ui("chat", ["of": "t1 a", "items": [["kind": "you", "text": "Did the tests pass?"], ["kind": "say", "text": "Not all. Two failed, both in the date parser."]]]); wait(0.5)
-    var b = tb(); expect(b.count == 7 && b[0] == "" && b[1] == "Talk back on" && b[2] == "true" && b[3] == "rgb(138, 147, 166)" && b[4] == "0", "the speaker, on: \(b)"); shot("on")
+    var b = tb(); expect(b.count == 7 && b[0] == "" && b[1] == "Talk back on" && b[2] == "true" && b[3] == "rgb(152, 161, 179)" && b[4] == "0", "the speaker, on: \(b)"); shot("on")
     bar.ui("speaker", ["on": true, "speaking": true]); bar.ui("speaking"); b = tb(); expect(b[0] == "speak" && b[3] == "rgb(177, 140, 255)" && b[4] == "0", "purple while it reads out loud: \(b)"); shot("speaking")
     bar.ui("speaker", ["on": false, "speaking": false]); bar.ui("spoken"); b = tb(); expect(b[0] == "off" && b[1] == "Talk back off" && b[2] == "false" && b[4] == "1", "off: an x for its waves: \(b)"); shot("off")
     let (tx, ty) = (Double(b[5]) ?? 0, Double(b[6]) ?? 0); mouse(tx, ty); expect(click(tx, ty, 1) == ["talkBack"], "a click on it turns talk back over, and doesn't open the agents")
@@ -178,6 +178,15 @@ final class Dragged: NSObject, NSDraggingInfo {
     bar.ui("chat", ["of": "t6 a", "items": [["kind": "you", "text": "", "files": [files[0]]], ["kind": "say", "text": "A teal chart with a yellow dot."]]]); wait(0.8)
     expect(js("document.querySelectorAll('.you').length + ' ' + document.querySelector('.you .att img')?.naturalWidth") as? String == "1 240", "files alone, from the agent's log"); shot("alone")
     bar.ui("files", ["files": [], "hint": "", "note": "folder: Folders can't go yet. Drop the files in it instead."]); wait(0.4); shot("note")
+    // The working card: it works on after its answer. Under the conversation, with what it's doing; not while your words are last.
+    bar.ui("files", ["files": [], "hint": "", "note": ""]); _ = js("ui.reset(); ui.idle({ stopped: true })")
+    bar.ui("chat", ["of": "t7 a", "items": [["kind": "you", "text": "Run the full checks too."], ["kind": "say", "text": "On it, running them in the background."]]]); wait(0.5)
+    let card = { js("document.querySelector('#work .workcard')?.className + ' | ' + document.querySelector('#work')?.textContent") as? String ?? "" }
+    let h0 = panel.frame.height; bar.ui("work", ["working": true, "doing": "Run the checks"]); wait(0.5)
+    expect(card() == "workcard | WorkingRun the checks", "the working card: \(card())"); expect(panel.frame.height > h0, "the bar grows to show it"); shot("working")
+    bar.ui("work", ["working": false, "doing": ""]); wait(0.4); expect(card().hasPrefix("workcard fin | DoneFinished in the background"), "Done, with a check: \(card())"); shot("work-done")
+    wait(1.5); expect(card().contains("fading") || card().contains("folding") || card() == "undefined | ", "then it fades: \(card())"); wait(1.0); expect(card() == "undefined | " && abs(panel.frame.height - h0) < 2, "and folds away, the bar with it: \(card())")
+    bar.ui("you", ["text": "And?", "of": "t7 a"]); bar.ui("work", ["working": true, "doing": "x"]); wait(0.3); expect(card() == "undefined | ", "not while your words are last: \(card())")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

@@ -11,7 +11,8 @@
 //   server-sent events, stream.mjs), /tts?text=&t= (a wav, in that agent's voice, or
 //   in ?v=), /picked (who you're talking to; POST changes it), POST /voice?v=&t= (that agent's own voice, none to go back to the
 //   default; without t, everyone's), POST /send (server-sent events), /prompt?t= (what an agent that needs you is asking), POST /answer
-//   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /computers (your other computers, by name and address) and,
+//   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /skills?t= (the skills and commands you can call
+//   there), POST /command {terminal, action, name, args} (stop it, or type /compact, /clear, /exit or a skill: commands.mjs), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
 // Files you send (files.mjs): POST /upload?name=&type= with the file as the body (100 MB at most), then their ids in POST /send's
 // `files`. GET /file?id= gives one back (&thumb=1: its picture), in parts too (Range), for a video. Each file the server hands
@@ -31,6 +32,7 @@ import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
 import * as files from './files.mjs';
 import { promptIn, answerIn } from './prompts.mjs';
+import { skillsFor, commandIn } from './commands.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
@@ -137,6 +139,17 @@ const routes = {
     if (!isTerminal(m?.terminal) || typeof m.id !== 'string' || !/^[0-9a-f]{12}$/.test(m.id) || !Array.isArray(m.answers) || !m.answers.length || m.answers.length > 10) return send(res, 400, 'text/plain', 'terminal, id and answers needed');
     const r = await answerIn(m.terminal, m.id, m.answers).catch(() => ({ code: 502, ok: false, why: "Couldn't reach it. Look at its terminal.", prompt: null }));
     send(res, r.code, 'application/json', JSON.stringify({ ok: r.ok, ...(r.why && { why: r.why }), prompt: r.prompt }));
+  },
+  // Session commands (commands.mjs): what you can call there, and stopping it or typing one of them.
+  'GET /skills': async (q, res) => {
+    if (!isTerminal(q('t'))) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'which terminal?' }));
+    try { json(res, { terminal: q('t'), ...(await skillsFor(q('t'))) }); } catch { send(res, 404, 'application/json', JSON.stringify({ ok: false, why: "Couldn't read that terminal. It may not be running anymore." })); }
+  },
+  'POST /command': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
+    if (!isTerminal(m?.terminal)) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'which terminal?' }));
+    const { code, ...r } = await commandIn(m.terminal, { action: m.action, name: m.name, args: m.args });
+    send(res, code, 'application/json', JSON.stringify(r));
   },
   'GET /screen/stream': (q, res, req) => (isTerminal(q('t')) ? stream.watch(q('t'), req, res) : send(res, 400, 'text/plain', 'which terminal?')),
   // Words, files, or both.

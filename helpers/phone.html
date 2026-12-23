@@ -20,12 +20,13 @@
   #who small { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font-size: 13px; white-space: nowrap; } #who small span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); } .dot.done, .dot.idle { background: var(--ok); } .dot.working { background: var(--blue); } .dot.blocked { background: var(--yel); } .dot.error { background: #ff8b94; }
 
-  /* Talk bubbles, yours on the right, theirs on the left. A new one is thrown (`.roped`): the rope runs round and settles,
-     and the moment it's drawn, or once it's no longer active if that's later, it fades into a filled bubble. What's already there is filled. */
+  /* Talk bubbles, yours on the right, theirs on the left. A new one you said, or its answer, is thrown (`.roped`): the rope runs round and settles,
+     and the moment it's drawn, or once it's no longer active if that's later, it fades into a filled bubble. What you typed, and its
+     answer, come in filled, and so does what's already there. Yours: graphite; its rope is yellow while you talk (`.mine`), gray once sent, like the reply's. */
   #feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 10px calc(20px + env(safe-area-inset-right)) 26px calc(20px + env(safe-area-inset-left)); -webkit-overflow-scrolling: touch; -webkit-mask: linear-gradient(transparent, #000 26px); mask: linear-gradient(transparent, #000 26px); }
   #feed::-webkit-scrollbar, #panel::-webkit-scrollbar { width: 0; } #feed > :first-child { margin-top: auto !important; }
   #feed :is(.you, .reply) { position: relative; flex: none; max-width: 82%; margin-top: 22px; padding: 10px 17px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; isolation: isolate; transition: opacity .3s; }
-  #feed .you { align-self: flex-end; --rope: var(--yel); --fill: #312b1b; } #feed .reply { align-self: flex-start; --rope: var(--gray); --fill: var(--card); } #feed .old { opacity: .6; } #feed.instant > * { transition: none !important; }
+  #feed .you { align-self: flex-end; --rope: var(--gray); --fill: #2a2d36; } #feed .you.mine { --rope: var(--yel); } #feed .reply { align-self: flex-start; --rope: var(--gray); --fill: var(--card); } #feed.instant > * { transition: none !important; }
   /* the filled bubble: the rope's own shape with its tail filled (`fillPath`), behind the words */
   .back { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: var(--fill); stroke: var(--fill); stroke-width: 3.5; stroke-linejoin: round; opacity: 1; transition: opacity .3s ease; }
   :is(.roped, .mine, .wait) > .back { opacity: 0; } .you .back { transform: scaleX(-1); }
@@ -65,6 +66,8 @@
   @keyframes wave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
   .mine [contenteditable] { display: block; min-height: 1.38em; outline: 0; -webkit-user-select: text; user-select: text; caret-color: var(--yel); } #feed .edit .rope path { stroke-dasharray: .018 .014; }
 
+  #feed .status { flex: none; align-self: flex-end; margin: 4px 6px 0 0; color: var(--dim); font-size: 12px; line-height: 16px; } #feed .status .again-send { position: relative; color: #ff8b94; font-weight: 600; font-size: 12px; } #feed .status .again-send::after { content: ''; position: absolute; inset: -14px -10px; }
+  #line.empty { min-height: 0; } #line { transition: min-height .2s ease; }      /* idle: no hint, and its room folds away */
   #line { flex: none; min-height: 22px; padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)); text-align: center; font-size: 13px; line-height: 18px; color: var(--dim); } #hint { position: relative; cursor: default; } #hint:not(:disabled) { cursor: pointer; } #hint:not(:disabled)::after { content: ''; position: absolute; inset: -12px -24px; }
   #hint:disabled { color: inherit; } #hint b { color: var(--yel); font-weight: 500; } #hint.bad { color: #ff8b94; }
   footer { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 6px calc(16px + env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); } .keys footer { padding-bottom: 8px; }
@@ -90,7 +93,7 @@
   #dropzone .plus { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--yel); color: var(--ink); } #dropzone svg { width: 30px; height: 30px; }
   .play { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(15,17,22,.7); display: grid; place-items: center; pointer-events: none; } .play svg { width: 20px; height: 20px; } .sq .play { width: 34px; height: 34px; margin: -17px 0 0 -17px; } .sq .play svg { width: 14px; height: 14px; }
   /* What you sent with your words, as in a text: photos and videos bare, other files as cards, then your words close under them. */
-  #feed .sent { flex: none; align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; margin-top: 22px; transition: opacity .3s; } #feed .sent.old { opacity: .6; } #feed .sent > .you { margin-top: 6px; max-width: 100%; }
+  #feed .sent { flex: none; align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; margin-top: 22px; transition: opacity .3s; } #feed .sent > .you { margin-top: 6px; max-width: 100%; }
   .media { display: grid; gap: 4px; width: 260px; max-width: 100%; border-radius: 20px; overflow: hidden; } .media.n1 { width: 220px; } .media.n2, .media.n3 { grid-template-columns: 1fr 1fr; }
   .tile { position: relative; display: block; width: 100%; height: 150px; border-radius: 6px; overflow: hidden; background: linear-gradient(#2a3350, #12151d); } .media.n1 .tile { height: auto; aspect-ratio: var(--ar, 4 / 3); max-height: 320px; } .media.n3 .tile { height: 128px; } .media.n3 .tile:last-child:nth-child(odd) { grid-column: span 2; }
   .tile img { display: block; width: 100%; height: 100%; object-fit: cover; } .dur { position: absolute; right: 10px; bottom: 8px; font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
@@ -121,6 +124,15 @@
   .pick { position: sticky; bottom: -1px; display: flex; gap: 10px; padding-top: 14px; background: #14171e; } .pick .side { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* An agent that needs you: a card under the conversation (another agent: a pill under the header), and its answers in the sheet. */
+  /* It works on after it answered you: a card in the same place, blue, with what it's doing and Peek. Done: a green check, then it fades and folds away. */
+  #work { flex: none; padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)); } #work:empty { display: none; }
+  .workcard { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; margin: 8px 0 4px; padding: 0 4px 0 14px; border-radius: 14px; background: var(--card); border: 1px solid rgba(122,162,255,.22); color: #eef0f5; font-size: 14px; text-align: left; overflow: hidden; }
+  .workcard .dot { background: var(--blue); animation: pulse 1.2s ease-in-out infinite; } @keyframes pulse { 50% { opacity: .3; transform: scale(.75); } }
+  .workcard .q { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+  .workcard .peek { position: relative; flex: none; padding: 0 10px; line-height: 36px; color: #9db9ff; font-weight: 600; } .workcard .peek::after { content: ''; position: absolute; inset: -4px 0; }
+  .workcard.fin { border-color: rgba(62,207,142,.3); cursor: default; padding-right: 14px; } .workcard.fin .peek { display: none; } .workcard b { flex: none; color: var(--ok); font-weight: 600; }
+  .workcard svg { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--ok); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .workcard.fading { opacity: 0; transition: opacity .3s ease; } .workcard.folding { opacity: 0; height: 0 !important; min-height: 0; margin: 0; padding-top: 0; padding-bottom: 0; border-width: 0; transition: height .25s ease, margin .25s ease, padding .25s ease, border-width .25s ease; }
   #needs { flex: none; padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)); } #needs:empty { display: none; }
   .askcard { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 12px 12px 12px 16px; border-radius: 18px; background: var(--card); border: 1px solid rgba(255,201,60,.38); } .askcard > div { flex: 1; min-width: 0; }
   .cap { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--yel); font-weight: 600; margin-bottom: 2px; } .askcard .q { font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -154,6 +166,7 @@
   .sheetbar .go { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--yel); color: var(--ink); display: grid; place-items: center; } .sheetbar .go svg { width: 19px; height: 19px; }
 
   #peek { position: fixed; inset: 0; z-index: 3; background: var(--bg); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transform: translateY(24px); transition: opacity .2s, visibility .2s, transform .25s cubic-bezier(.2,.9,.3,1); } #peek.on { opacity: 1; visibility: visible; transform: none; }
+  .row.red b { color: #ff8b94; } .cmd { font: 600 15px ui-monospace, Menlo, monospace; } #q { width: 100%; height: 44px; margin: 0 0 12px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--card); color: #fff; font: 16px -apple-system, system-ui; outline: 0; -webkit-user-select: text; user-select: text; } #q::placeholder { color: var(--dim); }
   .from { margin: 0 4px 14px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; } h1 + .from { margin-top: -10px; } button.from { display: block; min-height: 44px; padding: 0; text-align: left; } .rows + .from { margin: 16px 0 0; text-align: center; }
   #peekhead { display: flex; align-items: center; gap: 10px; flex: none; padding: calc(10px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 6px calc(20px + env(safe-area-inset-left)); } #peekwho { min-width: 0; font: 650 18px/1.2 ui-rounded, system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #peekhead small { flex: 1; color: var(--dim); font-size: 13px; }
   #stream { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px calc(20px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
@@ -174,6 +187,7 @@
 <div id="pill" role="status" hidden></div>
 <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
 <div id="needs" role="status"></div>
+<div id="work" role="status"></div>
 <div id="line" role="status"><button id="hint" disabled></button></div>
 <footer>
   <button id="add" aria-label="Add photos or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input id="file" type="file" multiple accept="*/*" hidden>
@@ -238,9 +252,9 @@ __SYNC__
     body.classList.toggle('live', talking); body.classList.toggle('taken', !!mode); body.classList.toggle('offline', reach === false); body.classList.toggle('arrow', mode === 'edit' || (!mode && typed));
     // Red as long as you talk, whatever else is going on. The arrow, for words you typed or fix, is always on yellow.
     lasso($('orb'), talking ? 'listen' : mode === 'edit' || (!mode && typed) ? 'idle' : mode || (busy && !busy.out) ? 'sent' : waiting ? 'talk' : busy ? 'work' : 'idle'); $('orb').setAttribute('aria-label', mode || typed ? 'Send' : 'Talk'); mouth();
-    const [text, act] = mode ? [{ hold: deaf || 'Let go to send', listen: deaf || 'Tap again to send, or tap your words to fix them', end: 'Sending…', edit: noted || 'Fix your words, then send' }[mode]] : noted ? [noted] : trouble ? [trouble]
-      : waiting ? ['Reading out loud. Tap to stop', 'stop'] : skipped ? ['A reply couldn’t play. Tap to hear it', 'replay'] : n ? [`${n} helper${n > 1 ? 's' : ''} still working ›`, 'helpers'] : tray.length && !$('t').value.trim() ? ['Tap to send, or hold to talk'] : [$('feed').children.length < 5 && !typed ? 'Tap to talk, or hold' : ''];
-    if ($('hint').textContent !== text) $('hint').textContent = text; $('hint').dataset.act = act ?? ''; $('hint').disabled = !act; $('hint').hidden = !text;
+    const [text, act] = mode ? [{ hold: deaf || 'Let go to send', listen: deaf || 'Tap again to send, or tap your words to fix them', end: '', edit: noted || 'Fix your words, then send' }[mode]] : noted ? [noted] : trouble ? [trouble]
+      : waiting ? ['Reading out loud. Tap to stop', 'stop'] : skipped ? ['A reply couldn’t play. Tap to hear it', 'replay'] : n ? [`${n} helper${n > 1 ? 's' : ''} still working ›`, 'helpers'] : tray.length && !$('t').value.trim() ? ['Tap to send, or hold to talk'] : [''];      // idle: nothing, and the line folds away
+    if ($('hint').textContent !== text) $('hint').textContent = text; $('hint').dataset.act = act ?? ''; $('hint').disabled = !act; $('hint').hidden = !text; $('line').classList.toggle('empty', !text);
     $('hint').classList.toggle('bad', !!trouble && text === trouble);      // the connection's trouble, in red
   }
   // A few words under the conversation, for a while.
@@ -316,10 +330,11 @@ __SYNC__
   };
   // The rope goes round again when the words get more room, or less. Not when it's only being thrown.
   const round = new ResizeObserver((all) => { for (const { target: d } of all) { const z = `${d.offsetWidth} ${d.offsetHeight}`; if (d.growing) continue; if (d.isConnected && d.offsetWidth && d.z !== z) { d.z = z; d.classList.remove('thrown'); ropes(d); } } });
-  const add = (cls, html, still) => {
+  // `plain`: new, but filled from the start (what you typed, and its answer)
+  const add = (cls, html, still, plain) => {
     const d = document.createElement('div'); d.className = cls; d.innerHTML = html; $('feed').insertBefore(d, live);
     if (/^(you|reply|reply left)$/.test(cls)) { d.setAttribute('role', 'article'); d.setAttribute('aria-label', cls === 'you' ? 'You' : dest?.name ?? 'Agent'); }      // who said it, for VoiceOver
-    if (/^(you|reply)/.test(cls)) { if (!still && cls !== 'you mine') roped(d); ropes(d); d.z = `${d.offsetWidth} ${d.offsetHeight}`; round.observe(d); }
+    if (/^(you|reply)/.test(cls)) { if (!still && !plain && cls !== 'you mine') roped(d); ropes(d); d.z = `${d.offsetWidth} ${d.offsetHeight}`; round.observe(d); }
     dim(still); bottom(still ? 'instant' : 'smooth'); return d;
   };
   // `now`: for what was already there (the conversation shown, its history): dimmed at once, not faded
@@ -328,6 +343,14 @@ __SYNC__
     all.forEach((e, i) => e.classList.toggle('old', i < all.length - 3));
     if (now) { clearTimeout(dim.t); dim.t = setTimeout(() => f.classList.remove('instant'), 100); }
   };
+  // How your newest words are doing, under them on the right, as in Messages: Sending…, Delivered, Read (it thinks or uses a
+  // tool); Not delivered, with a red Try again. Only the newest has one; the dots come below it; gone once the answer comes.
+  function deliv(mine, text, retry) {
+    document.querySelectorAll('#feed .status').forEach((x) => x.remove()); if (!text || !mine?.isConnected) return;
+    const p = document.createElement('p'); p.className = 'status'; p.setAttribute('role', 'status'); p.textContent = text;
+    if (retry) { p.classList.add('bad'); p.append(' · '); const b = p.appendChild(document.createElement('button')); b.type = 'button'; b.className = 'again-send'; b.textContent = 'Try again'; b.onclick = retry; }
+    mine.after(p);
+  }
   // Three dots while it works on an answer.
   let dots = null;
   const wait = (on) => { if (on && !dots) dots = add('reply wait', '<span class="dots" role="img" aria-label="Working on it"><i></i><i></i><i></i></span>'); else if (!on) { dots?.remove(); dots = null; } };
@@ -362,7 +385,8 @@ __SYNC__
 
   // ---- Who you're talking to -----------------------------------------------------------------------------------
   // dest: the agent you're talking to, {terminal, name}.
-  let agents = [], computer = '', reach = null, dest = stored('dest'), doing = '', running = [];      // doing: its status now; running: the helpers and commands it started
+  let agents = [], computer = '', reach = null, dest = stored('dest'), doing = '', running = [];
+  let work = '', workLine = '', workTimer = 0, lastDo = '', quietUntil = 0;      // the working card (below): '' | busy | done | fading | folding; lastDo: its last tool, in a line      // doing: its status now; running: the helpers and commands it started
   const WORD = { working: 'Working', blocked: 'Needs you', done: 'Done', idle: 'Ready', error: 'Stopped' };
   // Pure: how long ago, short.
   const ago = (ms, now = Date.now()) => { const m = Math.floor((now - ms) / 60000); return !ms || m < 1 ? '' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
@@ -372,7 +396,7 @@ __SYNC__
   // active first, and the computer whose agent was active last first.
   const byMachine = (list) => by([...list].sort((a, b) => (b.active ?? b.since ?? 0) - (a.active ?? a.since ?? 0)), (x) => x.machine || 'This Mac');
   const by = (list, f) => { const m = new Map(); for (const x of list) m.set(f(x), [...(m.get(f(x)) ?? []), x]); return [...m]; };
-  const statusNow = () => (busy ? 'working' : doing || agents.find(isDest)?.status || '');
+  const statusNow = () => (busy || work === 'busy' ? 'working' : work ? 'done' : doing || agents.find(isDest)?.status || '');      // the working card is newer than the list
   // Who, and how it's doing, and where.
   const drawWho = () => {
     const s = statusNow(), line = dest && [reach === false ? 'Offline' : WORD[s], placeOf(dest)].filter(Boolean).join(' · ');
@@ -405,13 +429,49 @@ __SYNC__
     herd: () => '<h1>Open agents</h1>' + served(true) + (agents.length ? '' : `<p class="none">${reach === null ? 'Connecting…' : reach ? 'No agents running. Start one in Rex or Herdr on your computer.' : esc(trouble || 'Offline')}</p>`)
       + byMachine(agents).map(([place, all]) => `<h2>${esc(place)}</h2>` + `<div class="rows">${all.map((x) => row(`data-t="${esc(x.terminal)}"${isDest(x) ? ' aria-current="true"' : ''}`, x.name, small(x.last || x.app), [WORD[isDest(x) ? statusNow() : x.status], ago(x.since)].filter(Boolean).join(' · '), isDest(x) ? 'sel' : '', `<i class="dot ${esc(x.status ?? '')}"></i>`)).join('')}</div>`).join(''),
     settings: () => `<h1>Settings</h1><div class="rows">${toggle('back', 'Talk back', 'Read replies out loud.', back)}${toggle('fill', 'Say “still working on it”', 'A few words during long waits.', fillOn)}${toggle('sounds', 'Sounds', 'Play a short sound when it starts listening, sends and answers.', cuesOn)}</div>`
-      + (dest ? `<h2>${esc(dest.name)}</h2><div class="rows">${row('data-go="voice"', 'Voice', '', `${own() || 'Default'} ›`)}${row('data-go="session"', 'Open the session', small('Everything it’s doing, live.', true), '›')}</div>` : '')
+      + (dest ? `<h2>${esc(dest.name)}</h2><div class="rows">${row('data-go="voice"', 'Voice', '', `${own() || 'Default'} ›`)}${row('data-go="session"', 'Open the session', small('Everything it’s doing, live.', true), '›')}</div>` : '') + sessionRows()
       + (running.length ? `<h2>Working in the background</h2><div class="rows">${running.map((x, i) => row(`data-helper="${i}"`, x.text, small(x.kind === 'agent' ? 'Helper' : 'Command'), x.done ? 'Done ›' : 'Working ›')).join('')}</div>` : '') + fromList(),
     ask: () => askPage(),
+    skills: () => `<h1><button data-go="settings" aria-label="Back to settings">‹</button>Run a skill</h1><input id="q" placeholder="Search skills" autocomplete="off" aria-label="Search skills" value="${esc(skillQ)}"><div class="rows" id="sk">${skillRows()}</div>`,
     voice: () => `<h1><button data-go="settings" aria-label="Back to settings">‹</button>Voice</h1><div class="rows">${voices.map((v) => row(`data-try="${esc(v.name)}"`, v.name, small(v.about), v.name === trying ? '' : v.name === own() ? 'This agent' : v.name === general ? 'Default' : '', v.name === (trying || own() || general) ? 'sel' : '')).join('')}</div>`
       + (own() ? `<div class="rows" style="margin-top:14px">${row('data-use="general"', 'Back to the default voice', small(general))}</div>` : '')
       + `<div class="pick">${dest ? `<button class="side" data-use="one">Use for ${esc(dest.name)}</button>` : ''}<button class="side" data-use="all">Use for everyone</button></div>`,
   };
+  // ---- This session: stop it, compact or clear its chat, run one of its skills, or end it (POST /command, GET /skills) ----
+  // Claude Code's only. Stop presses Escape (two Ctrl-Cs would quit it); the others type /compact, /clear, /<skill> or /exit.
+  // A computer whose Yo Lasso is older has neither: its "not found" hides them. What happened is said in the line below.
+  let skills = {}, skillQ = '', cmdsOld = false;      // skills: terminal -> [{name, description}], or 'asking'
+  const isClaude = () => /claude/i.test(agents.find(isDest)?.app ?? '');
+  const sessionRows = () => (!dest || !isClaude() ? '' : cmdsOld ? '<p class="from" style="margin-top:14px">Update Yo Lasso on your computer to stop, compact or run skills from here.</p>' : !skills[dest.terminal] || skills[dest.terminal] === 'asking' ? '' : `<h2>This session</h2><div class="rows">${row('data-cmd="stop"', 'Stop', small('Interrupt what it’s doing.', true))}${row('data-cmd="compact"', 'Compact', small('Shrink the chat so far to free up room.', true))}`
+    + `${row('data-cmd="clear"', 'New chat', small('Start fresh; the old chat is cleared.', true))}${row('data-go="skills"', 'Run a skill…', '', '›')}${row('data-cmd="exit"', 'End session', small('Stop the agent and close its terminal.', true), '', 'red')}</div>`);
+  const skillRows = () => { const all = skills[dest?.terminal]; if (!Array.isArray(all)) return `<p class="none">${all === 'failed' ? 'Couldn’t read its skills.' : 'Looking for its skills…'}</p>`;
+    const f = skillQ.trim().toLowerCase(), hits = all.filter((x) => `${x.name} ${x.description}`.toLowerCase().includes(f));
+    return hits.map((x) => row(`data-skill="${esc(x.name)}"`, '', small(x.description)).replace('<b></b>', `<b class="cmd">/${esc(x.name)}</b>`)).join('') || '<p class="none">No skill matches.</p>'; };
+  async function loadSkills(t) {
+    if (!t || cmdsOld || skills[t] === 'asking' || Array.isArray(skills[t])) return; skills[t] = 'asking';
+    try {
+      const r = await call(api(`/skills?t=${encodeURIComponent(t)}`), { signal: AbortSignal.timeout(15000) });
+      if (r.status === 404 && (await r.clone().text()) === 'not found') { cmdsOld = true; delete skills[t]; } else skills[t] = r.ok ? (await r.json()).skills ?? [] : 'failed';
+    } catch { skills[t] = 'failed'; }
+    if (sheet === 'skills') { panelHtml = ''; drawPanel(); } else drawPanel();
+  }
+  async function command(action, name = '') {
+    const a = dest; if (!a) return; const who = a.name;
+    if (action === 'exit' && !confirm(`End ${who}?\n\nIt stops the agent and closes its terminal. You can’t undo this.`)) return;
+    if (action === 'clear' && !confirm(`Start a new chat with ${who}?\n\nThe chat so far is cleared from its context.`)) return;
+    closeSheet();
+    try {
+      const r = await call(api('/command'), { method: 'POST', body: JSON.stringify({ terminal: a.terminal, action, ...(name && { name }) }), signal: AbortSignal.timeout(15000) });
+      if (r.status === 404 && (await r.clone().text()) === 'not found') { cmdsOld = true; return note('Update Yo Lasso on your computer to use commands.', 4000); }
+      const m = await r.json().catch(() => ({}));
+      if (!r.ok || !m.ok) return note(m.why || 'That didn’t go. Look at its terminal.', 4000);
+      note(action === 'stop' ? `Stopped ${who}` : action === 'exit' ? `Ended ${who}` : `Sent ${m.sent || '/' + action} to ${who}`, 2500);
+      if (action === 'skill' && dest?.terminal === a.terminal) { add('you', esc(m.sent || '/' + name), false, true); bottom(); }      // what you ran, as if typed: then the working card shows its work
+      setTimeout(lookIn, 1500);
+    } catch { note('Couldn’t reach your computer.', 4000); }
+  }
+  $('panel').addEventListener('input', (e) => { if (e.target.id !== 'q') return; skillQ = e.target.value; $('sk').innerHTML = skillRows(); panelHtml = PAGES[sheet](); });
+
   function drawPanel() {
     if (!sheet) return; const html = PAGES[sheet]();
     $('panel').classList.toggle('asking', sheet === 'ask');
@@ -421,11 +481,12 @@ __SYNC__
   let watching;
   const openSheet = (which) => {
     if (!sheet) from = document.activeElement; if (sheet === 'voice') hush(); sheet = which; behind(true); trying = ''; panelHtml = ''; drawPanel(); paint();
-    $('panel').scrollTop = 0; $('panel').setAttribute('aria-label', { herd: 'Open agents', settings: 'Settings', voice: 'Voice', ask: 'Answer' }[which]); $('sheet').classList.add('on'); $('panel').focus({ preventScroll: true });
+    $('panel').scrollTop = 0; $('panel').setAttribute('aria-label', { herd: 'Open agents', settings: 'Settings', skills: 'Run a skill', voice: 'Voice', ask: 'Answer' }[which]); $('sheet').classList.add('on'); $('panel').focus({ preventScroll: true });
     clearInterval(watching); loadAgents(); loadComputers(); watching = setInterval(() => { loadAgents(); loadComputers(); }, 5000);
+    if (which === 'settings' || which === 'skills') loadSkills(dest?.terminal); if (which === 'skills') { skillQ = ''; panelHtml = ''; drawPanel(); }
   };
   // While a sheet or the session is open, the page behind it can't be reached, also not by VoiceOver.
-  const behind = (off) => { for (const e of document.querySelectorAll('header, #pill, #feed, #needs, #line, footer')) e.inert = off; $('sheet').inert = $('peek').classList.contains('on'); };
+  const behind = (off) => { for (const e of document.querySelectorAll('header, #pill, #feed, #needs, #work, #line, footer')) e.inert = off; $('sheet').inert = $('peek').classList.contains('on'); };
   const closeSheet = () => { if (!sheet) return; clearInterval(watching); if (sheet === 'ask') { askAt = null; drawNeeds(); } if (sheet === 'voice') hush(); sheet = ''; $('sheet').classList.remove('on'); behind(false); paint(); if (from !== $('t')) from?.focus?.({ preventScroll: true }); from = null; };
   function setBack(on) {
     back = on; localStorage.setItem('speak', on ? '1' : '0'); $('back').setAttribute('aria-checked', on); if (on) loadFillers(); else hush();
@@ -444,6 +505,8 @@ __SYNC__
       const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); if (on && (d.set !== 'sounds' || mixes())) unlock(); if (d.set === 'back') setBack(on); else if (d.set === 'sounds') setCues(on); else setFill(on);
       panelHtml = PAGES[sheet]();      // it's already drawn, and slides
     } else if (d.go === 'session') { closeSheet(); look(); } else if (d.go) { openSheet(d.go); if (d.at) $(d.at)?.scrollIntoView({ block: 'start' }); }
+    else if (d.cmd) command(d.cmd);
+    else if (d.skill) command('skill', d.skill);
     else if (d.pc) { if (d.pc !== 'here') goTo(computers[+d.pc]); }
     else if (d.helper) { const x = running[d.helper]; if (x?.kind === 'agent') { closeSheet(); look(x); } else if (x) alert(x.detail || x.text); }
     else if (d.try) { trying = d.try; drawPanel(); if (!busy) { unlock(); hush(); speak(`Howdy, I'm ${d.try}. All the tests passed, and nothing needs you.`, '', d.try); } }
@@ -467,7 +530,7 @@ __SYNC__
     if (!newest || newest === PAGE || document.body.dataset.s !== 'idle' || $('t').value || tray.length || selecting() || sessionStorage.getItem('tried') === newest) return;
     sessionStorage.setItem('tried', newest); location.reload();
   };
-  const setDest = (a) => { if (a?.terminal !== dest?.terminal) { doing = ''; running = []; seen = { id: '', at: 0 }; } dest = a && { terminal: a.terminal, name: a.name, machine: a.machine, space: a.space }; store('dest', dest ?? null); };
+  const setDest = (a) => { if (a?.terminal !== dest?.terminal) { doing = ''; running = []; seen = { id: '', at: 0 }; lastDo = ''; workGone(); } dest = a && { terminal: a.terminal, name: a.name, machine: a.machine, space: a.space }; store('dest', dest ?? null); };
   // Your computer and your phone are always on the same agent: choosing here tells the computer, and the page follows it.
   let picks = 0;
   const choose = async (a) => { const n = ++picks; setDest(a); nowVoice = own() || general; drawWho(); drawPanel(); try { await call(api('/picked'), { method: 'POST', body: JSON.stringify(dest) }); } catch {} if (n === picks) picks++; };
@@ -536,13 +599,46 @@ __SYNC__
     try {
       const r = await call(api(`/watch?t=${t}&at=${seen.at}&id=${seen.id}`), { signal: AbortSignal.timeout(9000) }), w = r.ok ? await r.json() : null;
       if (dest?.terminal === t) {
-        if (w) { seen = { id: w.id, at: w.at }; doing = w.status ?? ''; running = w.running ?? []; } else { doing = ''; running = []; }
-        if (!busy && !mode && feedOf === t) wait(doing === 'working');      // it's working on something, also after the page was opened again
+        if (w) { seen = { id: w.id, at: w.at }; doing = w.status ?? ''; running = w.running ?? []; for (const i of w.items ?? []) lastDo = i.kind === 'do' ? doLine(i.text) : i.kind === 'you' ? '' : lastDo; } else { doing = ''; running = []; }
+        // It's working on something, also after the page was opened again: on its answer to you (the dots), or on after it (the card).
+        const bg = running.filter((r) => !r.done), on = doing === 'working' || bg.length > 0, line = doing === 'working' ? lastDo : bg.length === 1 ? bg[0].text : bg.length ? `${bg.length} things running in the background` : '';
+        if (!busy && !mode && feedOf === t && Date.now() >= quietUntil) {      // an answer just ended: what it said a moment ago is from before
+          if (on && replied()) { wait(false); setWork(true, line); }
+          else if (doing === 'working') { workGone(); wait(true); } else { wait(false); setWork(false); }
+        } else if (busy && work === 'busy' && feedOf === t && on) setWork(true, line);      // up already when you sent more: it stays, below your words and the dots, and goes on
         drawWho(); paint(); if (sheet === 'settings') drawPanel(); needsCheck();
       }
     } catch { offline(); }
     asking = false;
   }
+  // ---- It works on after it answered you ----------------------------------------------------------------------------
+  // Its status, or what it started in the background (/watch's `running`), says it's still at it, and its answer is the last thing
+  // here: the working card, with what it did last in a line (its last tool), and Peek (Open the session). It never starts with the dots;
+  // one that's up stays up when you send more, below your words and the dots, and goes on. When it stops: a green check and Done for 1.5 s, then it fades (.3 s) and folds away.
+  // "Bash: Run the tests\nnpm test" -> "Run the tests"; "Read\n/a/b/View.elm" -> "Read View.elm"
+  function doLine(text) { const [head, what = ''] = String(text).split('\n'), i = head.indexOf(': '), w = what.trim(); return i > 0 ? head.slice(i + 2) : w ? `${head} ${/^[~/]/.test(w) ? w.split('/').pop() : w}` : head; }
+  function replied() { return [...$('feed').children].filter((e) => e.matches('.you, .reply, .sent') && !e.matches('.wait')).at(-1)?.matches('.reply') ?? false; }
+  function drawWork() {
+    const box = $('work'); let c = box.firstElementChild;
+    if (!work) { box.innerHTML = ''; return; }
+    if (!c || (work === 'busy' && c.classList.contains('fin'))) {
+      box.innerHTML = '<button class="workcard" type="button"><i class="dot"></i><span class="q"></span><span class="peek">Peek</span></button>'; c = box.firstElementChild;
+    }
+    if (work === 'busy') { c.querySelector('.q').textContent = workLine || 'Working…'; c.setAttribute('aria-label', `${dest?.name ?? 'It'} is working${workLine ? ': ' + workLine : '.'} Tap to peek`); return; }      // nothing says what: Working…
+    if (!c.classList.contains('fin')) { c.classList.add('fin'); c.disabled = true; c.querySelector('.dot').outerHTML = '<svg viewBox="0 0 16 16"><path d="M3 8.5l3.5 3.5L13 4.5"/></svg><b>Done</b>'; c.querySelector('.q').textContent = 'Finished in the background'; c.setAttribute('aria-label', 'Done, finished in the background'); }
+    if (work === 'fading') c.classList.add('fading');
+    if (work === 'folding') { c.style.height = c.offsetHeight + 'px'; c.offsetHeight; c.classList.add('folding'); }
+  }
+  function setWork(on, line) {
+    if (on) { clearTimeout(workTimer); workLine = line; work = 'busy'; drawWork(); drawWho(); return; }
+    if (work !== 'busy') return;
+    const next = (w, ms, then) => { workTimer = setTimeout(() => { work = w; drawWork(); drawWho(); then?.(); }, ms); };
+    work = 'done'; drawWork(); drawWho(); next('fading', 1500, () => next('folding', 300, () => next('', 260)));
+  }
+  function workGone() { clearTimeout(workTimer); if (work) { work = ''; drawWork(); } }
+  $('work').onclick = (e) => { if (e.target.closest('.workcard:not(.fin)')) look(); };
+  setInterval(() => { if (work === 'busy' && !dest?.machine) lookIn(); }, 2000);      // a closer eye while it shows
+
   // Is the computer still there? Without an answer for a while, that shows at once: Offline, and a grey button.
   const offline = () => { if (reach === false) return; reach = false; trouble = OFF; drawWho(); paint(); };
   const ping = async () => { if (document.hidden || !KEY) return; try { if (!(await fetch('/ping', { cache: 'no-store', signal: AbortSignal.timeout(4000) })).ok) throw 0; if (trouble && reach === false) loadAgents(); } catch { offline(); } };
@@ -894,7 +990,7 @@ __SYNC__
     if (mode) return; unlock(); const stop = saying === reply; hush(); if (stop) return paint();
     saying = reply; speaking(reply, true); speak(text, feedOf, '', () => reply);
   }
-  const addReply = (text, still, cls = 'reply') => { const d = copier(speaker(add(cls, md(text), still), text, again), text); d.raw = text; if (!still) bottom('smooth'); return d; };
+  const addReply = (text, still, cls = 'reply', plain) => { const d = copier(speaker(add(cls, md(text), still, plain), text, again), text); d.raw = text; if (!still) bottom('smooth'); return d; };
 
   // ---- The conversation -------------------------------------------------------------------------------------------
   // The same one on every device: what you said in conversation mode, and its short answers, from the agent's own log.
@@ -945,16 +1041,18 @@ __SYNC__
   // ---- Sending ------------------------------------------------------------------------------------------------
   // busy: the AbortController of the message being answered.
   // `files`: already up (Try again). Without them, what's in the box goes along, once it's all up.
-  async function send(words, files = null) {
+  // `spoken`: said with the talk button. Then your words and the answer are thrown in a rope (the answer grows out of its
+  // dots); typed, they come in filled, and the answer simply takes the dots' place.
+  async function send(words, files = null, spoken = false) {
     words = words.trim(); if (!words && !tray.length && !files?.length) return;
     const away = () => { toBox(words); cue('error'); return note(reach === null ? 'Connecting… Your words are in the box.' : !dest && reach ? 'No agent to talk to. Your words are in the box.' : `${trouble || OFF} Your words are in the box.`); };
     if (!dest || reach !== true) return away();
     if (!files && tray.length) { files = await gather(words); if (!files) return; if (!dest || reach !== true) return away(); }
     files ??= [];
     unselect(); note(''); $('feed').querySelector('.quiet')?.remove();
-    busy?.abort(); if (feedOf && feedOf !== dest.terminal) wait(false); hush(); if (feedOf && feedOf !== dest.terminal) show();      // still working on an earlier one: its dots stay, and your words go below them
+    busy?.abort(); if (feedOf && feedOf !== dest.terminal) wait(false); hush(); if (feedOf && feedOf !== dest.terminal) show();      // still working on an earlier one: its dots stay, last, and your words go above them (you, you, dots)
     const me = busy = new AbortController(), to = dest.terminal;
-    cue('send'); const mine = files.length ? addSent(words, files, false, dest.name, Date.now()) : add('you', linked(words, esc)); mark(mine, 'you', words, true, files); light(); answer = null; let out = false, elsewhere = false, moved = false;
+    cue('send'); const mine = files.length ? addSent(words, files, false, dest.name, Date.now(), !spoken) : add('you', linked(words, esc), false, !spoken); if (dots?.isConnected) { dots.before(mine); dots.first ??= mine; } mark(mine, 'you', words, true, files); deliv(mine, 'Sending…'); light(); answer = null; let out = false, elsewhere = false, moved = false;
     let lastSound = Date.now(), nFill = 0, talkBack = null;
     const fill = (kind, after) => {
       const list = fillers[nowVoice]?.[kind];
@@ -962,20 +1060,20 @@ __SYNC__
       lastSound = Date.now(); sound(list[nFill++ % list.length], voiceGen);
     };
     const on = {
-      sent: () => { out = me.out = true; wait(true); paint(); },
+      sent: () => { out = me.out = true; deliv(mine, 'Delivered'); wait(true); paint(); },
       elsewhere: () => { elsewhere = true; },      // you've since talked on another device: only that one speaks
       queued: () => { wait(true); note('Up next, after what it’s doing now', 5000); fill('queued', 0); },
-      thinking: () => { wait(true); fill('still', 12000); },
-      tool: () => { wait(true); fill('still', 12000); },
+      thinking: () => { deliv(mine, 'Read'); wait(true); fill('still', 12000); },
+      tool: () => { deliv(mine, 'Read'); wait(true); fill('still', 12000); },
       text: (e) => {
         if (!e.text) return; const aloud = back && ctx && !mode && !elsewhere; lastSound = Date.now();
-        const from = dots?.isConnected ? { next: dots.nextElementSibling, w: dots.offsetWidth, h: dots.offsetHeight } : null; wait(false);      // its dots: the answer takes their place
+        deliv(); const from = dots?.isConnected ? { next: dots.first?.isConnected ? dots.first : dots.nextElementSibling, w: dots.offsetWidth, h: dots.offsetHeight } : null; wait(false);      // its dots: the answer takes their place
         if (from && from.next === live) from.next = null;
         $('feed').querySelectorAll('.err.lost').forEach((x) => x.remove()); if (still()) note('New reply', 60000);      // held back while you select
         calm(() => {
           if (feedOf !== to) return; const was = answer?.isConnected && answer.classList.contains('roped') ? answer.born : 0; answer?.remove();
-          answer = mark(addReply(e.text, !!was), 'say', e.text, true); if (was) roped(answer, was, false);      // a later one in its place keeps the rope, not thrown again
-          else if (from) { if (from.next?.parentNode === $('feed')) $('feed').insertBefore(answer, from.next); growOut(answer, from.w, from.h); bottom('smooth'); }      // out of its dots, where they were (above what you sent meanwhile)
+          answer = mark(addReply(e.text, !!was, 'reply', !spoken), 'say', e.text, true); if (was) roped(answer, was, false);      // a later one in its place keeps the rope, not thrown again
+          else if (from) { if (from.next?.parentNode === $('feed')) $('feed').insertBefore(answer, from.next); if (spoken) growOut(answer, from.w, from.h); bottom('smooth'); }      // out of its dots, where they were (above what you sent meanwhile)
           light(aloud && !saying ? answer : null);      // to be read out: active until it starts
         });
         if (aloud) speak(e.text, to, '', () => (answer?.raw === e.text ? answer : null));
@@ -988,7 +1086,7 @@ __SYNC__
         if (e.what === 'conversation') { talkBack = e.to; if (moved) setBack(e.to); }
       },
       done: () => { if (!mode && !elsewhere && dest?.terminal === to) cue('reply'); },      // only in the conversation you're in, and not while you talk
-      error: (e) => { wait(false); cue('error'); if (!out) delete mine.k; calm(() => failed(add('err', linked(e.text || 'Something went wrong', esc)), out ? null : mine, words, files)); },      // it never left: not in the log
+      error: (e) => { wait(false); cue('error'); deliv(); if (!out) delete mine.k; calm(() => failed(add('err', linked(e.text || 'Something went wrong', esc)), out ? null : mine, words, files, spoken)); },      // it never left: not in the log
     };
     paint(); drawWho();
     try {
@@ -1005,10 +1103,10 @@ __SYNC__
         }
       }
     } catch (e) {
-      if (busy === me) { cue('error'); if (!out) delete mine.k; calm(() => failed(add(out ? 'err lost' : 'err', esc(e === 403 ? GONE : typeof e === 'string' ? e : out ? 'Lost the connection to your computer. The answer will be here when it’s back.' : 'Lost the connection to your computer, so that may not have been sent.')), out || e === 403 ? null : mine, words, files)); }
+      if (busy === me) { cue('error'); deliv(); if (!out) delete mine.k; calm(() => failed(add(out ? 'err lost' : 'err', esc(e === 403 ? GONE : typeof e === 'string' ? e : out ? 'Lost the connection to your computer. The answer will be here when it’s back.' : 'Lost the connection to your computer, so that may not have been sent.')), out || e === 403 ? null : mine, words, files, spoken)); }
     }
     if (busy !== me) return;   // you started talking again
-    busy = null; wait(false); doing = ''; paint(); drawWho(); lookIn();
+    busy = null; wait(false); document.querySelectorAll('#feed .status:not(.bad)').forEach((x) => x.remove()); doing = ''; paint();      // not delivered stays, with its Try again drawWho(); lookIn(); quietUntil = Date.now() + 1500; setTimeout(lookIn, 1600);
     const g = voiceGen; await queue;
     if (!busy) light(null);      // answered, and read out if it was: the rope fades
     if (talkBack !== null && talkBack !== back) { setBack(talkBack); drawPanel(); }
@@ -1017,9 +1115,9 @@ __SYNC__
   }
 
   // What didn't go out: its words stay, and Try again sends them once more, in their place.
-  function failed(err, mine, words, files = []) {
-    if (!mine) return err; const b = document.createElement('button'); b.className = 'retry'; b.textContent = 'Try again'; b.setAttribute('aria-label', `Try sending “${(words || files.map((f) => f.name).join(', ')).slice(0, 60)}” again`);
-    b.onclick = () => { if (busy || mode) return; err.remove(); mine.remove(); dim(); send(words, files); }; err.append(b); return err;
+  function failed(err, mine, words, files = [], spoken = false) {
+    if (!mine) return err; deliv(mine, 'Not delivered', () => err.querySelector('.retry')?.click()); const b = document.createElement('button'); b.className = 'retry'; b.textContent = 'Try again'; b.setAttribute('aria-label', `Try sending “${(words || files.map((f) => f.name).join(', ')).slice(0, 60)}” again`);
+    b.onclick = () => { if (busy || mode) return; err.remove(); mine.remove(); dim(); send(words, files, spoken); }; err.append(b); return err;
   }
   // Words that can't go anywhere now go to the box, after what's there: they're yours to send later.
   const toBox = (w = mode === 'edit' ? $mine()?.innerText : words) => {
@@ -1085,7 +1183,7 @@ __SYNC__
       if (me.audio && !me.heard) deafTurns++; else if (me.heard) deafTurns = 0; const why = me.blocked || (deafTurns >= 2 && !w ? DEAF : '');
       if (mode === 'edit') return;
       if (w && !me.done) { fix(); if (why) cue('error'); return note(`${why} Your words are here.`); }      // it stopped, not you: nothing is lost, or sent
-      clear(); if (w) send(w); else if (me.refused) { cue('error'); showRefused(me.why); } else { cue(why ? 'error' : 'back'); note(why || "I didn't hear anything. Tap to try again."); }
+      clear(); if (w) send(w, null, true); else if (me.refused) { cue('error'); showRefused(me.why); } else { cue(why ? 'error' : 'back'); note(why || "I didn't hear anything. Tap to try again."); }
     };
     me.open = () => {
       if (turn !== me) return;
@@ -1127,7 +1225,7 @@ __SYNC__
   // The button: start, or send what's there.
   function go() {
     if (mode === 'listen' || mode === 'hold') finish();
-    else if (mode === 'edit') { const w = $mine().innerText.trim(); quit(); clear(); if (w) send(w); }
+    else if (mode === 'edit') { const w = $mine().innerText.trim(); quit(); clear(); if (w) send(w, null, true); }
     else if ($('t').value.trim() || tray.length) $('type').requestSubmit(); else if (!mode) listen('listen');
   }
   // With files in the box and no words, a tap sends them, and holding says something with them.
@@ -1246,7 +1344,7 @@ __SYNC__
   // In the conversation: photos and videos side by side or in a grid, other files as cards, then your words, then a short line.
   // A file has `src` and `thumb` (the computer's), or `open` and `pic` (this phone's own copy, for what you just sent).
   const count = (files) => { const n = (k) => files.filter((f) => (k === 'file' ? !['image', 'video'].includes(f.kind) : f.kind === k)).length; return [['image', 'photo'], ['video', 'video'], ['file', 'file']].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}${n(k) > 1 ? 's' : ''}`).join(', '); };
-  function addSent(text, files, still, to = '', at = 0) {
+  function addSent(text, files, still, to = '', at = 0, plain = false) {
     const d = document.createElement('div'), media = files.filter((f) => f.kind === 'image' || f.kind === 'video'), docs = files.filter((f) => !media.includes(f));
     Object.assign(d, { className: 'sent', media, to, at, words: text }); d.setAttribute('role', 'article'); d.setAttribute('aria-label', 'You');
     d.innerHTML = (media.length ? `<div class="media n${Math.min(media.length, 3)}">${media.map((f, i) => `<button class="tile" type="button" data-v="${i}" aria-label="${f.kind === 'video' ? `Play video${f.duration ? ', ' + clock(f.duration) : ''}` : `Open photo${media.length > 1 ? ' ' + (i + 1) : ''}`}">${f.pic || f.thumb ? `<img alt="" src="${esc(f.pic ?? api(f.thumb))}">` : ''}${f.kind === 'video' ? `<span class="play">${PLAY}</span><span class="dur">${clock(f.duration)}</span>` : ''}</button>`).join('')}</div>` : '')
@@ -1262,7 +1360,7 @@ __SYNC__
     });
     d.onclick = (e) => { const t = e.target.closest('[data-v]'), c = e.target.closest('[data-f]'); if (t) view(d, +t.dataset.v); else if (c && !c.disabled) openFile(docs[+c.dataset.f]); };
     $('feed').insertBefore(d, live);
-    const b = d.querySelector('.you'); if (b) { if (!still) roped(b); ropes(b); b.z = `${b.offsetWidth} ${b.offsetHeight}`; round.observe(b); }
+    const b = d.querySelector('.you'); if (b) { if (!still && !plain) roped(b); ropes(b); b.z = `${b.offsetWidth} ${b.offsetHeight}`; round.observe(b); }
     dim(still); bottom(still ? 'instant' : 'smooth'); return d;
   }
   // A file that isn't a photo or video opens on its own, the way the phone shows it.
