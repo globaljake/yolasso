@@ -1,5 +1,5 @@
 // Checks the conversation in the Mac app (Talk.swift) with a made-up bar, voice, microphone and agents: no window, no sound.
-//   swiftc -swift-version 5 -parse-as-library checks/conversation.swift Sources/YoLasso/{Talk,Sounds}.swift -o .build/check-conversation && .build/check-conversation
+//   swiftc -swift-version 5 -parse-as-library checks/conversation.swift Sources/YoLasso/{Talk,Sounds,Gesture}.swift -o .build/check-conversation && .build/check-conversation
 import AppKit
 
 struct NSSound { init?(named: String) { nil }; func play() {}; static func beep() {} }
@@ -7,12 +7,28 @@ func log(_: String) {}
 // Nothing here may ask for a permission.
 func AXIsProcessTrusted() -> Bool { true }
 enum AVCaptureDevice { enum Status { case authorized, notDetermined }; enum Kind { case audio }; static func authorizationStatus(for _: Kind) -> Status { .authorized }; static func requestAccess(for _: Kind, completionHandler _: @escaping (Bool) -> Void) {} }
-struct Agent { var terminal: String, name: String; var app: String? = nil, machine: String? = nil, space: String? = nil; var hello: String? = nil }
+struct Agent { var terminal: String, name: String; var app: String? = nil, machine: String? = nil, space: String? = nil; var hello: String? = nil; var status: String? = nil; var place: String { space ?? "" } }
 struct Key { let title = "key", rawValue = "key" }
 enum Settings { static var talkBack = true, fill = false, sounds = true, last: String? = "mac"; static let key = Key() }
 enum Paths { static let node = "node"; static func helper(_ p: String) -> String { p }; static func model() -> String? { nil } }
-@MainActor final class Keys { var down = {}, up = {}, shortcut = {}, escape = {}; func start() {}; func restart() {}; func escape(on _: Bool) {} }
-@MainActor final class Ears { var on = false, quiet = -1.0, done: (String) -> Void = { _ in }, failed: (String) -> Void = { _ in }; func load(_: String?) {}; func cancel() { on = false }; func finish(_ f: @escaping (String) -> Void) { on = false; done = f }; func start(file _: URL?, quiet: Double, heard _: @escaping () -> Void, words _: @escaping (String) -> Void, failed: @escaping (String) -> Void) { on = true; self.quiet = quiet; self.failed = failed } }
+// The talk key, through the real Gesture, on a made-up clock. down(): a press held long enough to talk.
+@MainActor final class Keys {
+  var gesture: (Gesture.Out) -> Void = { _ in }, escape = {}, busy: () -> Bool = { false }
+  private var g = Gesture(), clock = 1000.0
+  func start() {}; func restart() {}; func escape(on _: Bool) {}; func reset() { g.reset(down: false) }
+  private func say(_ o: [Gesture.Out]) { o.forEach(gesture) }
+  func press() { clock += 1; say(g.down(clock, busy: busy())) }      // only down, before it's anything
+  func down() { press(); if let d = g.deadline { clock = d; say(g.tick(clock)) } }
+  func up() { clock += 0.05; say(g.up(clock)) }
+  func shortcut() { say(g.other()) }
+  func tapOnly() { press(); up() }      // pressed and let go: what it is waits for the double-tap time
+  func wait() { if let d = g.deadline { clock = d; say(g.tick(clock)) } }
+  func tap() { tapOnly(); wait() }
+  func doubleTap() { tapOnly(); clock += 0.05; say(g.down(clock, busy: busy())); up() }
+}
+@MainActor final class Ears { var on = false, quiet = -1.0, done: (String) -> Void = { _ in }, failed: (String) -> Void = { _ in }; func load(_: String?) {}; func cancel() { on = false }; func finish(_ f: @escaping (String) -> Void) { on = false; done = f }; var starts = 0, hushed = 0.0, words: (String) -> Void = { _ in }
+  func start(file _: URL? = nil, quiet: Double, heard _: @escaping () -> Void, words: @escaping (String) -> Void, failed: @escaping (String) -> Void, level _: @escaping (Float) -> Void = { _ in }) { on = true; starts += 1; self.quiet = quiet; self.failed = failed; self.words = words }
+  func hush(_ s: Double) { hushed = s } }
 @MainActor final class Agents {
   var changed: () -> Void = {}, list = [Agent(terminal: "t1", name: "trading", hello: "Trading."), Agent(terminal: "t12", name: "notes", hello: "Notes.")]
   lazy var target: Agent? = list[0]
@@ -34,9 +50,10 @@ enum Voice {
 @MainActor final class Bar {
   var message: ([String: Any]) -> Void = { _ in }, swipedAway = {}, hasKeyboard = false, menuOpen = false, mouseOver = false, opened = false, up = false, did: [String] = []
   var dropped: ([URL]) -> Void = { _ in }, dragging = false, last: [String: [String: Any]] = [:]      // last: what each ui call was given last
-  func ui(_ fn: String, _ a: Any? = nil) { let d = a as? [String: Any]; did.append(fn + (d?["of"].map { " \($0)" } ?? "")); if let d { last[fn] = d } }
+  var lostKeyboard = {}, keyboard: [Bool] = [], lastArg: [String: Any] = [:]
+  func ui(_ fn: String, _ a: Any? = nil) { let d = a as? [String: Any]; did.append(fn + (d?["of"].map { " \($0)" } ?? "")); if let d { last[fn] = d }; if let a { lastArg[fn] = a } }
   var typed = ""; func value(_ got: @escaping (String) -> Void) { got(typed) }
-  var selected = ""; func unselect() { selected = ""; did.append("unselect") }; func show() { up = true }; func hide() { up = false; opened = false }; func shrink() { opened = false; did.append("shrink") }; func listening(_: Bool) {}; func takeKeyboard() {}; func giveKeyboardBack() {}; func open(_: NSMenu, right _: Double, bottom _: Double) {}
+  var selected = ""; func unselect() { selected = ""; did.append("unselect") }; func show() { up = true }; func hide() { up = false; opened = false }; func shrink() { opened = false; did.append("shrink") }; func listening(_: Bool) {}; func takeKeyboard() { keyboard.append(true); hasKeyboard = true }; func giveKeyboardBack() { keyboard.append(false); hasKeyboard = false }; func open(_: NSMenu, right _: Double, bottom _: Double) {}
 }
 
 @main @MainActor struct Check {
@@ -48,7 +65,7 @@ enum Voice {
   static var speech: [String]? { Run.running("voice").map { Array($0.args.dropFirst()) } }
   // A bar with a question sent to trading, whose chat it shows.
   static func start() -> Talk {
-    Run.all = []; Settings.last = "mac"; let t = Talk(); t.openToType(); Run.running("follow")?.say(chat("a")); t.bar.message(["submit": "hi"]); t.bar.did = []; return t
+    Run.all = []; Settings.last = "mac"; let t = Talk(); t.openToType(); Run.running("follow")?.say(chat("a")); t.bar.message(["submit": "hi"]); t.bar.lostKeyboard(); t.bar.did = []; return t      // typed, then went back to your app
   }
   static func answer(_ t: Talk) { let b = Run.running("bridge.mjs")!; b.say(["ev": "text", "text": "Hello."]); b.say(["ev": "done"]); b.end() }
 
@@ -182,6 +199,48 @@ enum Voice {
     t.bar.message(["submit": "and?"]); t.bar.did = []; worker?.say(["working": false, "doing": ""]); expect(!t.bar.did.contains("work"), "not while a reply is on its way")
     answer(t); expect(t.bar.did.contains("work") && t.bar.last["work"]?["working"] as? Bool == false, "then the newest")
     t.choose(t.agents.list[1]); expect(worker?.on == false && t.bar.last["work"]?["gone"] as? Bool == true, "another agent: the card goes, and so does its follower")
+    // ---- the talk key's gestures (Gesture.swift): hold talks, a tap types, a double tap talks hands-free ----
+    played = []
+    t = start(); answer(t); Run.running("voice")?.end(); t.close(); t.listenForKeys(); t.bar.keyboard = []; played = []
+    t.keys.press(); expect(t.ears.on && !t.bar.up && played.isEmpty, "the press opens the microphone at once, unseen and unheard")
+    t.keys.wait(); expect(t.bar.up && played == [.start] && t.ears.hushed == Sounds.length, "held: the bar and the start sound, and that sound is heard as silence")
+    t.keys.up(); t.bar.typed = "held"; t.ears.done("held"); expect(Run.running("bridge.mjs")?.args[2] == "held", "let go: it sends")
+    t = start(); answer(t); Run.running("voice")?.end(); t.close(); t.listenForKeys(); t.bar.keyboard = []; played = []
+    t.keys.press(); t.ears.words("hel"); t.keys.wait(); expect(t.bar.last["words"] == nil && (t.bar.did.last { $0.hasPrefix("words") } != nil), "words heard before it was sure are shown once it is")
+    t.keys.up(); t.ears.done("hello"); t.bar.did = []
+    t = start(); answer(t); Run.running("voice")?.end(); t.close(); t.listenForKeys(); t.bar.keyboard = []; played = []; t.bar.did = []
+    t.keys.tapOnly(); expect(t.bar.up && t.bar.did.contains("type") && t.bar.keyboard == [true] && played.isEmpty, "a tap opens the bar for typing at once, with the keyboard, quietly")
+    expect(t.ears.on, "the microphone stays warm a moment, for a second press"); t.keys.wait(); expect(!t.ears.on && t.bar.hasKeyboard, "then it's dropped, and the bar stays open")
+    expect(Run.all.contains { $0.on && $0.args == ["quick.mjs", "skills", "t1"] }, "and asks for its skills, for /")
+    expect((t.bar.last["agents"]?["list"] as? [[String: Any]])?.count == 2 && t.bar.last["agents"]?["current"] as? String == "t1", "and gives it the agents, for @")
+    t.bar.message(["submit": "typed it"]); expect(Run.running("bridge.mjs")?.args[2] == "typed it" && t.bar.keyboard == [true], "Enter sends, and it keeps the keyboard for more")
+    answer(t); Run.running("voice")?.end()
+    t.keys.down(); expect(t.ears.on && t.bar.hasKeyboard, "holding while typing talks, the bar stays yours"); t.keys.up(); t.bar.typed = "more"; t.ears.done("more"); expect(Run.running("bridge.mjs")?.args[2] == "more", "and sends"); answer(t); Run.running("voice")?.end()
+    t.keys.tap(); expect(!t.bar.up && t.bar.keyboard.last == false && t.bar.did.contains("untype"), "another tap closes it, and the keyboard goes back")
+    t.keys.tap(); expect(t.bar.up && t.bar.hasKeyboard, "and opens it again"); t.bar.message(["escape": true]); expect(!t.bar.up && !t.bar.hasKeyboard, "Esc closes it")
+    t.keys.tap(); t.bar.lostKeyboard(); expect(!t.bar.up && !t.bar.hasKeyboard, "so does a click somewhere else")
+    t.keys.tap(); t.bar.message(["submit": "slow one"]); t.bar.message(["escape": true]); expect(t.bar.up && Run.running("bridge.mjs") != nil && !t.bar.hasKeyboard, "closed while a reply is on its way: it stays in sight"); answer(t); Run.running("voice")?.end()
+    t.bar.did = []; t.keys.tap(); t.bar.message(["command": ["action": "skill", "name": "tldr", "args": "x"]])
+    expect(Run.all.last { $0.args.contains("command") }?.args == ["quick.mjs", "command", "t1", #"{"action":"skill","args":"x","name":"tldr"}"#] || Run.all.last { $0.args.contains("command") }?.args.prefix(3) == ["quick.mjs", "command", "t1"], "a / command goes through quick.mjs, not as a message")
+    Run.all.last { $0.args.contains("command") }!.say(["ok": true, "sent": "/tldr x"]); Run.all.last { $0.args.contains("command") }!.end(); expect(t.bar.last["note"]?["text"] as? String == "Sent /tldr x", "and says it went")
+    t.bar.message(["pick": "t12"]); expect(t.agents.target?.name == "notes", "@ picks another agent"); expect(Run.all.contains { $0.on && $0.args == ["quick.mjs", "skills", "t12"] }, "and the / list follows it")
+    t.agents.list[1].status = "blocked"; t.agents.target = t.agents.list[1]; t.agents.changed(); t.bar.message(["escape": true]); t.keys.tap()
+    let p = Run.all.last { $0.args == ["quick.mjs", "prompt", "t12"] }; expect(p != nil, "it needs you: what it asks is read")
+    p?.say(["ok": true, "kind": "choice", "id": "q1", "questions": [["question": "Push?", "options": [["label": "Yes"], ["label": "No"]]]]]); p?.end(); expect(t.bar.last["ask"]?["id"] as? String == "q1", "and shown")
+    t.bar.message(["answer": ["id": "q1", "answers": [["pick": 1]]]]); let a = Run.all.last { $0.args.contains("answer") }; expect(a?.args == ["quick.mjs", "answer", "t12", "q1", #"[{"pick":1}]"#], "an answer goes as the phone's does: \(a?.args ?? [])")
+    a?.say(["ok": true, "prompt": ["kind": "none"]]); a?.end(); expect(t.bar.last["ask"]?["kind"] as? String == "none" && t.bar.last["note"]?["text"] as? String == "Answered", "and it's gone")
+    t.agents.list[1].status = nil; t.agents.pick(t.agents.list[0]); t.close()
+    // Hands-free: a double tap. One more press sends; Esc drops it.
+    t = start(); answer(t); Run.running("voice")?.end(); t.close(); t.listenForKeys(); played = []; t.bar.did = []
+    t.ears.starts = 0; t.keys.doubleTap(); expect(t.ears.on && t.ears.starts == 1 && t.bar.lastArg["handsFree"] as? Bool == true && played == [.start], "a double tap talks hands-free, with the microphone of the first press, and the bar says so")
+    expect(t.bar.hasKeyboard && t.bar.did.contains("type"), "the bar the first tap opened is the one that listens")
+    t.keys.wait(); expect(t.ears.on, "it keeps listening")
+    t.keys.shortcut(); expect(t.ears.on, "a shortcut later doesn't stop it")
+    t.keys.tapOnly(); expect(!t.ears.on, "one more press ends it"); t.bar.typed = "free"; t.ears.done("free"); expect(Run.running("bridge.mjs")?.args[2] == "free" && t.bar.lastArg["handsFree"] as? Bool == false, "and sends"); t.bar.did = []; t.keys.wait(); expect(!t.bar.did.contains("type") && !t.bar.did.contains("untype"), "that press isn't a tap")
+    answer(t); Run.running("voice")?.end(); t.close(); played = []
+    t.keys.doubleTap(); t.keys.escape(); expect(!t.ears.on && t.bar.up && played == [.start, .back] && Run.all.filter { $0.args.contains("bridge.mjs") && $0.on }.isEmpty, "Esc drops it without sending, and you can type")
+    t.bar.message(["escape": true]); expect(!t.bar.up, "Esc again closes it")
+    t.keys.press(); t.keys.shortcut(); expect(!t.ears.on && !t.bar.up, "a press that was a shortcut (Option-E) drops the microphone, nothing shows")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

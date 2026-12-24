@@ -7,6 +7,7 @@ final class Ears: @unchecked Sendable {
   private let q = DispatchQueue(label: "lasso.ears", qos: .userInteractive)
   private var model: OpaquePointer?, session: OpaquePointer?     // q only
   private var active = 0, shown = ""                             // q only
+  private var hushUntil = Date.distantPast, leveled = Date.distantPast      // q only: sound until then is silence; the level last told
   private var mic: AVAudioEngine?                                // q only
   private var turn = 0                                           // main only
 
@@ -30,24 +31,32 @@ final class Ears: @unchecked Sendable {
 
   // `file` plays a 16 kHz wav in place of the microphone (for tests). The first `quiet` seconds from now are left out: the
   // start sound (Sounds.swift) is playing then, and isn't words.
+  // `level`: how loud it is now, 0 to 1, about 20 times a second.
   @MainActor func start(file: URL? = nil, quiet: Double = 0, heard: @escaping @MainActor () -> Void, words: @escaping @MainActor (String) -> Void,
-                        failed: @escaping @MainActor (String) -> Void) {
+                        failed: @escaping @MainActor (String) -> Void, level: @escaping @MainActor (Float) -> Void = { _ in }) {
     turn += 1
     let me = turn
     let until = Date() + quiet
     let main: @Sendable (@escaping @MainActor () -> Void) -> Void = { f in DispatchQueue.main.async { MainActor.assumeIsolated { if self.turn == me { f() } } } }
     q.async { [self] in
       closeMic()
-      active = me; shown = ""
+      active = me; shown = ""; hushUntil = .distantPast
       guard let session else { return main { failed("The speech model isn't loaded") } }
       transcribe_stream_reset(session)
       let status = transcribe_stream_begin(session, nil, nil)
       guard status == TRANSCRIBE_OK else { return main { failed("Speech to text: " + self.text(status)) } }
       let take: ([Float]) -> Void = { [self] pcm in
-        if Date() < until { return }
+        let at = Date()
+        if at < until { return }
         q.async { [self] in
           guard active == me, !pcm.isEmpty else { return }
-          let s = transcribe_stream_feed(session, pcm, Int32(pcm.count), nil)
+          let sound = at < hushUntil ? [Float](repeating: 0, count: pcm.count) : pcm
+          if at.timeIntervalSince(leveled) > 0.05 {
+            leveled = at
+            let rms = (sound.reduce(0) { $0 + $1 * $1 } / Float(sound.count)).squareRoot(), v = min(1, max(0, (20 * log10(max(rms, 1e-5)) + 55) / 40))      // -55 dB..-15 dB
+            main { level(v) }
+          }
+          let s = transcribe_stream_feed(session, sound, Int32(sound.count), nil)
           if s != TRANSCRIBE_OK { active = 0; closeMic(); return main { failed("Speech to text: " + self.text(s)) } }
           let now = current()
           if now != shown { shown = now; main { words(now) } }
@@ -73,6 +82,10 @@ final class Ears: @unchecked Sendable {
       DispatchQueue.main.async { MainActor.assumeIsolated { if self.turn == me { done(out) } } }
     }
   }
+
+  // What it hears for the next `secs` seconds is taken as silence (the start sound, played once a press turns out to be a
+  // hold, after the microphone was already open). Silence, not left out, so the words around it stay where they were.
+  @MainActor func hush(_ secs: Double) { let until = Date() + secs; q.async { [self] in hushUntil = until } }
 
   @MainActor func cancel() {
     turn += 1

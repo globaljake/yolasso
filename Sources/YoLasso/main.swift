@@ -45,7 +45,7 @@ app.run()
       let landed = Update.landed()
       if Settings.ready, model.state == .ready {
         talk.listenForKeys()
-        if let landed { update.say(back: landed == "back"); settings.open(.about) } else if !atLogin { settings.openAgain() }
+        if let landed { update.say(back: landed == "back"); settings.open(.about) } else if !atLogin, !CommandLine.arguments.contains("--no-window") { settings.openAgain() }      // --no-window: (re)started by a script, as at login
       } else { setup.open() }
       update.start(); ChatPage.start()
       if Settings.phone { phone.start() } else { phone.learnNet() }      // the check on your other computers' links needs this Mac's network

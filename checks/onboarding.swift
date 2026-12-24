@@ -2,7 +2,7 @@
 // on them, and their codes. The computers are pretend: what computers.mjs would say is said by the check, and nothing is run.
 // The window is never on the screen. With a folder after it, it also puts a picture of each screen there.
 //   cp Resources/{setup.html,look.css,look.js} .build/
-//   swiftc -swift-version 5 -parse-as-library checks/onboarding.swift Sources/YoLasso/{Setup,Look,Keys,Phone,Computers,Sounds}.swift -o .build/check-onboarding && .build/check-onboarding [folder]
+//   swiftc -swift-version 5 -parse-as-library checks/onboarding.swift Sources/YoLasso/{Setup,Look,Keys,Gesture,Phone,Computers,Sounds}.swift -o .build/check-onboarding && .build/check-onboarding [folder]
 import AppKit
 import WebKit
 

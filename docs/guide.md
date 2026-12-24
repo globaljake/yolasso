@@ -43,8 +43,17 @@ session stands: in Claude Code, type `/yolasso-converse`.
 
 Then hold your key, talk, and let go. Everything else is in **Settings…**, in the lasso icon in your menu bar.
 
+Your talk key does three things:
+
+- **Hold** it to talk. Letting go sends.
+- **Tap it twice** to talk hands-free. The bar says **Hands-free** and shows how loud you are. Tap the key once more to send, or
+  press Esc to drop what you said.
+- **Tap it once** to type. The bar opens with the cursor in it and the agent's last messages below, and the app you were in stays
+  in front. Enter sends. Type `/` for the agent's skills and commands, and `@` to switch to another agent. When the agent needs
+  you, answer with 1–9, or the arrows and Enter, or type your answer. Esc, another tap, or a click somewhere else closes it.
+
 Or click the lasso in the bar to talk, and again to send. Click the agent's name to switch to another one, and the little speaker
-after a reply to hear it again. To type instead, choose **Open convo** in the lasso menu.
+after a reply to hear it again. You can also choose **Open convo** in the lasso menu to type.
 The circle's color says what's going on: yellow is ready, red is listening, green is sending, blue is working, and purple is speaking.
 Click a link to open it, and right-click a message to copy it. In an open conversation you can also select words and press ⌘C.
 

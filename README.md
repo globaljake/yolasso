@@ -43,7 +43,7 @@ The same conversation is on your iPhone, so you can step away from your desk and
 1. Download **Yo-Lasso.zip** from the [latest release](https://github.com/globaljake/yolasso/releases/latest) and open it.
 2. Drag **Yo Lasso** into **Applications** and open it. Setup downloads a speech model (731 MB), asks for the microphone and
    Accessibility, and lets you pick your talk key and a voice.
-3. Hold your talk key, talk, and let go.
+3. Hold your talk key, talk, and let go. Tap it twice to talk hands-free, and tap once more to send. Tap it once to type.
 
 **You need** an Apple silicon Mac with macOS 15 or later, and Rex or Herdr with an agent running.
 

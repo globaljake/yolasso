@@ -24,12 +24,14 @@ enum TalkKey: String, CaseIterable {
   var note: String { self == .fn ? "macOS may also use Fn. Set “Press 🌐 key to” to “Do Nothing” in Keyboard settings." : "" }
 }
 
-// The talk key: down, up, or "never mind" when it turns out to be part of a shortcut such as Command-C.
-// Needs Accessibility. Other keys are only noticed while the talk key is held, and which key it was is never looked at.
+// The talk key, as Gesture says, and Esc while you talk. Needs Accessibility. Other keys are only noticed while the talk key
+// is held, and which key it was is never looked at.
 @MainActor final class Keys {
-  var down: () -> Void = {}, up: () -> Void = {}, shortcut: () -> Void = {}, escape: () -> Void = {}
+  var gesture: (Gesture.Out) -> Void = { _ in }, escape: () -> Void = {}
+  var busy: () -> Bool = { false }      // already talking: a press sends
   private var key: TalkKey { Settings.key }
-  private var held = false, started = false, monitors: [Any] = [], esc: EventHotKeyRef?
+  private var held = false, started = false, monitors: [Any] = [], esc: EventHotKeyRef?, g = Gesture(), timer: Timer?
+  var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
 
   func start() {
     restart()
@@ -50,11 +52,20 @@ enum TalkKey: String, CaseIterable {
   }
 
   func see(_ e: NSEvent) {
-    if KeyPick.busy { if held { held = false; shortcut() }; return }      // you're choosing a key, not talking
-    if e.type == .keyDown { if held { held = false; shortcut() }; return }
+    if KeyPick.busy { if held { held = false; out(g.other()) }; return }      // you're choosing a key, not talking
+    if e.type == .keyDown { if held { out(g.other()) }; return }
     guard e.keyCode == key.code else { return }
     let isDown = e.modifierFlags.rawValue & key.bit != 0
-    if isDown, !held { held = true; down() } else if !isDown, held { held = false; up() }
+    if isDown, !held { held = true; out(g.down(now(), busy: busy())) } else if !isDown, held { held = false; out(g.up(now())) }
+  }
+  func reset() { g.reset(down: held); timer?.invalidate(); timer = nil }
+  private func out(_ all: [Gesture.Out]) {
+    timer?.invalidate(); timer = nil
+    if let d = g.deadline {
+      let t = Timer(timeInterval: max(0, d - now()), repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.out(self.g.tick(self.now())) } }
+      RunLoop.main.add(t, forMode: .common); timer = t
+    }
+    all.forEach(gesture)
   }
 
   func escape(on: Bool) {

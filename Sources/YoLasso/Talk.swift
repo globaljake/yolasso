@@ -6,7 +6,10 @@ import AVFoundation
 @MainActor final class Talk {
   let bar = Bar(), ears = Ears(), keys = Keys(), agents = Agents()
   private var gen = 0, open = false, away = false, finishing = false, clicked = false      // clicked: you're talking by a click on the lasso, not the key
-  private var talking = false { didSet { if talking != oldValue { bar.listening(talking) } } }
+  private var talking = false { didSet { if talking != oldValue { bar.listening(talking); if !talking { handsFree = false } } } }
+  private var handsFree = false { didSet { if handsFree != oldValue { bar.ui("handsFree", handsFree) } } }      // a double tap: talking without holding
+  private var typing = false            // the bar is opened for typing, and has the keyboard
+  private var warm: (words: String, live: Bool)?      // the microphone is open for a press that may still turn out to be a tap
   private var filler: Run?
   private var bridge: Run? { didSet { goQuiet() } }
   private var speech: Run? { didSet { goQuiet(); if (speech == nil) != (oldValue == nil) { speaker() } } }
@@ -28,11 +31,13 @@ import AVFoundation
     ears.load(Paths.model())
     agents.changed = { [self] in
       bar.ui("who", ["name": agents.target?.name ?? "no agent"])
+      if typing { showAgents() }
       if open || followed != nil { follow() }      // you may have picked another one on your phone
     }
     agents.refresh()
     bar.swipedAway = { [self] in log("swiped away"); close() }
     bar.dropped = { [self] in attach($0) }
+    bar.lostKeyboard = { [self] in if typing { closeTyping() } }      // a click somewhere else
     bar.message = { [self] b in
       if b["close"] != nil { close() }
       if b["opened"] != nil { watchOpen() }
@@ -46,6 +51,9 @@ import AVFoundation
       if b["talkBack"] != nil { talkBack(!Settings.talkBack) }      // the speaker in the bar
       if let text = b["again"] as? String { again(text) }
       if let words = b["submit"] as? String, !words.isEmpty || !files.isEmpty, !talking { send(words) }
+      if let t = b["pick"] as? String, let a = agents.list.first(where: { $0.terminal == t }) { choose(a) }      // the @ list
+      if let c = b["command"] as? [String: Any] { command(c) }      // the / list
+      if let a = b["answer"] as? [String: Any], let id = a["id"] as? String, let ans = a["answers"] as? [[String: Any]] { answer(id, ans) }
       if let id = b["unattach"] as? String { files.removeAll { $0["id"] as? String == id }; showFiles() }
       if b["sendFiles"] != nil, !talking, !files.isEmpty { bar.value { [self] typed in send(typed.trimmingCharacters(in: .whitespacesAndNewlines)) } }      // with anything you typed
     }
@@ -66,8 +74,8 @@ import AVFoundation
   }
 
   func listenForKeys() {
-    keys.down = { [self] in press() }; keys.up = { [self] in release() }
-    keys.shortcut = { [self] in neverMind() }; keys.escape = { [self] in escape() }
+    keys.gesture = { [self] in key($0) }; keys.escape = { [self] in escape() }
+    keys.busy = { [self] in talking && !finishing }
     keys.start()
     log("started: key \(Settings.key.rawValue), accessibility \(AXIsProcessTrusted()), microphone \(AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)")
     if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { AVCaptureDevice.requestAccess(for: .audio) { ok in log("microphone allowed: \(ok)") } }
@@ -101,12 +109,46 @@ import AVFoundation
     Sounds.play(.start)
     ears.start(file: demo, quiet: demo == nil && Settings.sounds ? Sounds.length : 0, heard: { [self] in bar.ui("live"); log("listening") },
                words: { [self] w in if g == gen { bar.ui("words", w) } },
-               failed: { [self] why in
-                 guard g == gen else { return }
-                 log("ears: \(why)"); talking = false; finishing = false; keys.escape(on: false); Sounds.play(.error)
-                 bar.ui("idle"); bar.ui("event", ["ev": "error", "text": why])
-               })
+               failed: { [self] why in if g == gen { deafened(why) } },
+               level: { [self] v in if g == gen, talking { bar.ui("level", v) } })
   }
+  private func deafened(_ why: String) {
+    log("ears: \(why)"); talking = false; finishing = false; keys.escape(on: false); Sounds.play(.error)
+    bar.ui("idle"); bar.ui("event", ["ev": "error", "text": why])
+  }
+
+  // ---- the talk key (Gesture.swift): hold to talk, tap twice for hands-free, tap once to type ----
+
+  private func key(_ o: Gesture.Out) {
+    switch o {
+    case .warm: warmUp()
+    case .talk: if warm != nil { talkNow() } else { press() }
+    case .handsFree: if warm != nil { talkNow() } else { press() }; if talking { clicked = true; handsFree = true }      // clicked: not held, so a shortcut doesn't undo it
+    case .send: release()
+    case .cancel: if warm != nil { cool() } else { neverMind() }
+    case .tap: if typing { closeTyping() } else if !talking, tryOut == nil { openToType(warm: true) }      // at once; a second press soon after makes it listen
+    }
+  }
+  // The microphone opens at the press, unheard and unseen, so a hold doesn't wait for it. A tap drops what it heard.
+  private func warmUp() {
+    guard !talking, !deaf, demo == nil, warm == nil else { return }
+    warm = ("", false)
+    ears.start(quiet: 0, heard: { [self] in if warm != nil { warm?.live = true } else if talking { bar.ui("live") } },
+               words: { [self] w in if warm != nil { warm?.words = w } else if talking { bar.ui("words", w) } },
+               failed: { [self] why in if warm != nil { warm = nil; log("ears, warm: \(why)") } else if talking { deafened(why) } },
+               level: { [self] v in if talking { bar.ui("level", v) } })
+  }
+  private func cool() { guard warm != nil else { return }; warm = nil; ears.cancel() }
+  // It's talking after all: as press(), with the microphone already open. The start sound now, heard as silence.
+  private func talkNow() {
+    guard let w = warm else { return }
+    warm = nil; gen += 1
+    talking = true; finishing = false; clicked = false; wasFresh = !open; pressed = Date()
+    appear(); keys.escape(on: true)
+    Sounds.play(.start); if Settings.sounds { ears.hush(Sounds.length) }
+    if w.live { bar.ui("live") }; if !w.words.isEmpty { bar.ui("words", w.words) }
+  }
+  private var typeInfo: [String: Any] { ["key": Settings.key.title, "name": agents.target?.name ?? ""] }
   private var wasFresh = false, pressed = Date.distantPast
 
   func release() {
@@ -131,13 +173,64 @@ import AVFoundation
     if wasFresh { close() } else { cancel() }
   }
   private func cancel() {
-    gen += 1; if talking { ears.cancel(); Sounds.play(.back) }
+    gen += 1; if talking { ears.cancel(); Sounds.play(.back) }; keys.reset()
     talking = false; finishing = false; keys.escape(on: false); bar.ui("idle", ["stopped": true])
   }
-  // Esc closes the bar, but not an open conversation: there it drops what you were saying.
-  private func escape() { if !bar.selected.isEmpty { bar.unselect() } else if bar.opened { cancel(); bar.giveKeyboardBack() } else { close() } }
+  // Esc closes the bar, but not an open conversation: there it drops what you were saying. Typing, it drops your words, then closes.
+  private func escape() {
+    if !bar.selected.isEmpty { bar.unselect() } else if typing, talking { cancel() } else if typing { closeTyping() }
+    else if bar.opened { cancel(); bar.giveKeyboardBack() } else { close() }
+  }
 
-  func openToType() { gen += 1; appear(); bar.ui("type"); bar.takeKeyboard() }
+  // ---- the bar opened for typing: it has the keyboard, and your app stays in front ----
+
+  func openToType(warm keep: Bool = false) {
+    if !keep { cool() }; gen += 1; appear(); typing = true; bar.ui("type", typeInfo); bar.takeKeyboard()
+    showAgents(); quickFor = nil; lookQuick()
+  }
+  // Esc, a tap of the talk key, or a click somewhere else. A reply on its way stays in sight, and the bar fades as always.
+  func closeTyping() {
+    guard typing else { return }
+    typing = false; bar.ui("untype"); bar.giveKeyboardBack()
+    if bridge == nil, !talking, files.isEmpty { close() } else { bar.ui("rest", 2000) }
+  }
+  // The @ list: every agent, how it's doing, and where.
+  private func showAgents() {
+    bar.ui("agents", ["current": agents.target?.terminal ?? "", "list": agents.list.map { ["terminal": $0.terminal, "name": $0.name, "status": $0.status ?? "", "place": $0.place] }])
+    if agents.target?.terminal != quickFor { lookQuick() }
+  }
+  // The / list for the agent you're with, and what it's asking you, if anything (helpers/quick.mjs, as the phone's /skills and /prompt).
+  private var quickFor: String?, skills: [String: [[String: Any]]] = [:]
+  private func lookQuick() {
+    guard typing, let a = agents.target else { return }
+    let t = a.terminal; quickFor = t
+    if let l = skills[t] { bar.ui("skills", ["of": t, "list": l]) }
+    quick(["skills", t]) { [self] r in let l = r["skills"] as? [[String: Any]] ?? []; skills[t] = l; if quickFor == t { bar.ui("skills", ["of": t, "list": l]) } }
+    if a.status == "blocked" { quick(["prompt", t]) { [self] r in if quickFor == t { bar.ui("ask", r) } } } else { bar.ui("ask", ["kind": "none"]) }
+  }
+  private func quick(_ args: [String], _ got: @escaping ([String: Any]) -> Void) {
+    var out = ""
+    _ = Run(Paths.node, [Paths.helper("quick.mjs")] + args, line: { out += $0 }, ended: { _ in
+      got((try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any] ?? ["ok": false, "why": "No answer from the agent"])
+    })
+  }
+  private func json(_ v: Any) -> String { (try? JSONSerialization.data(withJSONObject: v)).map { String(decoding: $0, as: UTF8.self) } ?? "{}" }
+  // Stop, /compact, /clear or a skill, typed into the agent's terminal.
+  private func command(_ c: [String: Any]) {
+    guard let t = agents.target?.terminal else { return }
+    quick(["command", t, json(c)]) { [self] r in
+      bar.ui("note", r["ok"] as? Bool == true ? ["text": (c["action"] as? String == "stop" ? "Stopped" : "Sent \(r["sent"] as? String ?? "")")] : ["text": r["why"] as? String ?? "That didn't go", "bad": true])
+    }
+  }
+  // Your answer to what it's asking: [{pick}] or [{text}].
+  private func answer(_ id: String, _ answers: [[String: Any]]) {
+    guard let t = agents.target?.terminal else { return }
+    Sounds.play(.send)
+    quick(["answer", t, id, json(answers)]) { [self] r in
+      if r["ok"] as? Bool == true { bar.ui("ask", r["prompt"] as? [String: Any] ?? ["kind": "none"]); bar.ui("note", ["text": "Answered"]) }
+      else { Sounds.play(.error); bar.ui("note", ["text": r["why"] as? String ?? "That didn't go", "bad": true]); if let p = r["prompt"] as? [String: Any] { bar.ui("ask", p) } }
+    }
+  }
 
   // ---- the agent ----
 
@@ -154,7 +247,7 @@ import AVFoundation
     if let shown, !shown.hasPrefix(to.terminal + " ") { bar.ui("reset"); self.shown = nil }      // you were moved, and cut in before the bar followed
     shown = shown ?? to.terminal + " "
     let sending = files; files = []; showFiles()
-    bar.ui("you", ["text": words, "of": shown!, "files": sending]); bar.giveKeyboardBack()
+    bar.ui("you", ["text": words, "of": shown!, "files": sending]); if !typing { bar.giveKeyboardBack() }      // typing: you may say more
     if demo != nil { return }
     log("send to \(to.terminal), \(words.count) characters, \(sending.count) files")
     Settings.last = "mac"; follow()
@@ -322,7 +415,8 @@ import AVFoundation
 
   // Ends the conversation; the next press starts a new one.
   func close() {
-    gen += 1
+    gen += 1; cool(); keys.reset()
+    if typing { typing = false; bar.ui("untype"); bar.giveKeyboardBack() }
     if talking { ears.cancel(); Sounds.play(.back) }
     talking = false; finishing = false
     stopSpeech(); bridge?.stop(); bridge = nil

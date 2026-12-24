@@ -1,7 +1,7 @@
 // Checks the Settings window (SettingsWindow.swift) with made-up settings, voices and agents. Nothing is on the screen, and nothing
 // of this Mac's is looked at or changed. With a folder after it, it also puts a picture of each part there.
 //   cp Resources/{settings.html,look.css,look.js} .build/
-//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Phone,Computers,Sounds,Update}.swift -o .build/check-settings && .build/check-settings [folder]
+//   swiftc -swift-version 5 -parse-as-library checks/settings.swift Sources/YoLasso/{SettingsWindow,Look,Voices,Keys,Gesture,Phone,Computers,Sounds,Update}.swift -o .build/check-settings && .build/check-settings [folder]
 import AppKit
 import WebKit
 
@@ -216,7 +216,10 @@ enum Voice {
   }
   static func choosing(_ s: SettingsWindow, _ talk: Talk) {
     // The talk key itself, listening before and after the one that chooses.
-    let keys = Keys(); var heard: [String] = []; keys.down = { heard.append("down") }; keys.up = { heard.append("up") }; keys.shortcut = { heard.append("never mind") }
+    let keys = Keys(); var heard: [String] = [], clock = 0.0
+    // Each look at the clock a second later: every press is a hold, so it says down and up (Gesture.swift; checks/talkkey.swift has the timing).
+    keys.now = { clock += 1; return clock }
+    keys.gesture = { o in switch o { case .warm: heard.append("down"); case .send: heard.append("up"); case .cancel: heard.append("never mind"); default: break } }
     func listen() -> Any { NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { e in MainActor.assumeIsolated { keys.see(e) }; return e }! }
     func tap(_ k: TalkKey) { press(k.code, k.bit); wait(0.05); press(k.code); wait(0.05) }
     var first = listen(); tap(.rightOption); expect(heard == ["down", "up"], "the talk key listens: \(heard)")

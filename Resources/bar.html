@@ -106,6 +106,45 @@
   .workcard .q { flex: 1; min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .workcard.fin { border-color: rgba(62,207,142,.4); } .workcard.fin .cap { color: var(--ok); } .workcard.fin .cap svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   .workcard.fading { opacity: 0; transition: opacity .3s ease; } .workcard.folding { opacity: 0; height: 0 !important; padding-top: 0; padding-bottom: 0; border-width: 0; transition: height .25s ease, padding .25s ease, border-width .25s ease; }
+  /* Opened for typing (a tap of the talk key), Spotlight's way: the pill grows down into a panel, its top line where it was. The
+     last few messages, the / and @ lists, what it's asking you, and a status line. Each part is one element with one class. */
+  #card { transition: opacity .18s ease-out, transform .22s cubic-bezier(.2,1.3,.4,1), border-color .15s, box-shadow .15s; }
+  .typing #card { border-color: rgba(255,201,60,.35); box-shadow: 0 0 0 3px rgba(255,201,60,.08), 0 14px 40px rgba(0,0,0,.5); animation: pop .16s cubic-bezier(.2,1.3,.4,1); }
+  @keyframes pop { from { transform: scale(.985); } }
+  .typing #t { caret-color: var(--yel); }
+  #esc { display: none; flex: none; font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; line-height: 17px; white-space: nowrap; }
+  .typing #esc { display: inline; }
+  /* Listening: held, or hands-free (a double tap): red, with how loud you are, and a lock while it's hands-free. */
+  .listening #card { border-color: rgba(255,77,90,.45); box-shadow: 0 0 0 3px rgba(255,77,90,.1), 0 14px 40px rgba(0,0,0,.5); }
+  .listening #t::placeholder { color: #fff; }
+  .listening #tb, .listening #esc { display: none !important; }
+  #hf, #meter { display: none; flex: none; } .handsfree #hf { display: inline-flex; } .listening #meter { display: inline-flex; }
+  #hf { align-items: center; gap: 4px; padding: 1px 7px 1px 5px; border-radius: 10px; background: rgba(255,77,90,.16); color: #ff8f97; font-size: 11px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+  #hf svg { width: 11px; height: 11px; }
+  #meter { align-items: center; gap: 2px; height: 20px; } #meter i { width: 3px; height: 3px; border-radius: 2px; background: #ff4d5a; transition: height .06s linear; }
+  #lhint { display: none; padding: 0 16px 9px 47px; font-size: 11px; color: var(--dim); } .listening #lhint { display: block; } #lhint b { color: #c7ccd8; font-weight: 500; }
+  #menu, #ask, #status, #keys, #note { display: none; } .typing #menu.on, .typing #ask.on, .typing #status.on, .typing #note.on { display: block; } .typing #keys { display: flex; }
+  .typing.menu #feed, .typing.menu #ask, .typing.menu #status, .typing.menu #work, .typing #work, .typing.listening #keys { display: none !important; }
+  .typing #feed > .past { display: none; } .typing #feed > .dim { opacity: .5; } .typing #feed { max-height: 380px; overflow-y: auto; cursor: inherit; } .typing #feed::-webkit-scrollbar { width: 0; }
+  #menu { padding: 0 8px 8px; max-height: 280px; overflow-y: auto; } #menu::-webkit-scrollbar { width: 0; }
+  #menu .h { font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; padding: 4px 10px 3px; }
+  .it { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 10px; font-size: 13.5px; cursor: pointer; } .it.sel { background: rgba(122,162,255,.2); }
+  .it .ic { width: 16px; text-align: center; color: var(--dim); flex: none; font-size: 12px; }
+  .it .nm { font-weight: 500; white-space: nowrap; } .it .nm mark { background: none; color: var(--yel); } .it .ds { color: var(--dim); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .it .tag { margin-left: auto; flex: none; font-size: 10.5px; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; } .it.cur .tag { color: var(--blue); border-color: rgba(122,162,255,.4); }
+  .it .tag:empty { display: none; } .none { color: var(--dim); padding: 6px 10px; font-size: 13px; }
+  .st { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--gray); } .st.working { background: var(--blue); } .st.blocked { background: var(--yel); } .st.done, .st.idle { background: var(--ok); }
+  .it .st { margin: 0 4px; } .typing #who { display: flex; align-items: center; gap: 6px; }
+  #ask { margin: 0 14px 10px; padding: 9px 8px 7px; border-radius: 14px; background: var(--card); border: 1px solid rgba(255,201,60,.38); font-size: 13.5px; }
+  #ask .q { font-size: 14px; margin: 0 5px 6px; } #ask .q small { display: block; color: var(--yel); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  #ask .opt { display: flex; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 8px; cursor: pointer; } #ask .opt.sel { background: rgba(255,201,60,.14); }
+  #ask .n { width: 19px; height: 19px; border-radius: 6px; display: grid; place-items: center; font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,.08); color: var(--dim); flex: none; }
+  #ask .opt.sel .n { background: var(--yel); color: #15171e; } #ask .d { color: var(--dim); font-size: 12px; margin-left: auto; } #ask .hint { color: var(--dim); font-size: 11px; margin: 4px 6px 0; }
+  #status { padding: 0 10px 10px; }
+  #status .workcard .cap i { animation: none; } #status .workcard.busy .cap i { animation: pulse 1.2s ease-in-out infinite; }
+  .workcard.needs { border-color: rgba(255,201,60,.45); } .workcard.needs .cap { color: var(--yel); }
+  #note { margin: -4px 16px 8px; font-size: 12px; color: var(--dim); } #note.bad { color: #ff8b94; }
+  #keys { gap: 12px; padding: 0 16px 9px; font-size: 11px; color: var(--dim); } #keys b { color: #c7ccd8; font-weight: 500; } #keys .r { margin-left: auto; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style></head>
 <body>
@@ -113,12 +152,21 @@
   <div id="row">
     <div id="dot" aria-hidden="true"></div>
     <input id="t" placeholder="One moment…" autofocus>
+    <span id="hf" aria-label="Hands-free"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2" y="5.2" width="8" height="5.8" rx="1.3"/><path d="M3.8 5.4V3.9a2.2 2.2 0 0 1 4.4 0v1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>hands-free</span>
+    <span id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span id="esc">esc</span>
     <button id="tb" role="switch" aria-checked="true" aria-label="Talk back on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" stroke-width="1.2"/><g class="waves"><path d="M10.5 5.8a3 3 0 0 1 0 4.4"/><path d="M12.3 4a5.5 5.5 0 0 1 0 8"/></g><path class="slash" d="M10.5 5.5l4 5M14.5 5.5l-4 5"/></svg></button>
     <div id="who" role="button" aria-haspopup="menu" aria-label="Switch agent"></div>
   </div>
   <div id="tray"><div class="files"></div><div class="line"><span class="hint"></span><button id="go" aria-label="Send them now"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12V2M2.5 6.5 7 2l4.5 4.5"/></svg></button></div></div>
+  <div id="lhint"></div>
+  <div id="menu" role="listbox"></div>
+  <div id="note" role="status"></div>
   <div id="feed"></div>
+  <div id="ask"></div>
   <div id="work" role="status"></div>
+  <div id="status"></div>
+  <div id="keys"></div>
   <div id="drop"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v9M5 7.5 9 11.5l4-4M3 13v2h12v-2"/></svg>Drop to send with your next words</div>
 </div>
 <div id="x" aria-hidden="true"><svg viewBox="0 0 8 8"><path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
@@ -138,10 +186,11 @@ __SYNC__
     const f = $('feed'), all = [...f.children], you = all.findLastIndex((e) => e.matches('.you')), say = all.findLastIndex((e) => e.matches('.reply')), hot = all.findIndex((e) => e.matches('.wait, .reply.roped'));
     const from = you < 0 ? say : hot >= 0 && hot < you ? hot : you;
     f.classList.toggle('on', all.length > 0);
-    all.forEach((e, i) => { e.classList.toggle('past', i < from); e.classList.toggle('mid', i > from && i < say && !e.matches('.you')); });
+    if (typing) all.forEach((e, i) => { e.classList.toggle('past', i < all.length - 3); e.classList.toggle('dim', all.length >= 3 && i === all.length - 3); e.classList.remove('mid'); });      // typing: the last three
+    else all.forEach((e, i) => { e.classList.toggle('past', i < from); e.classList.toggle('mid', i > from && i < say && !e.matches('.you')); });
     for (const e of all) if (!e.matches('.err') && !e.growing && e.offsetWidth && e.size !== `${e.offsetWidth} ${e.offsetHeight}`) { if (e.size) e.classList.remove('thrown'); e.size = `${e.offsetWidth} ${e.offsetHeight}`; ropes(e); }      // thrown once: not again when it only grows
     f.classList.remove('cut'); f.classList.toggle('cut', f.scrollHeight > f.clientHeight + 1);
-    if (!isOpen) f.scrollTop = 0; else if (low) f.scrollTop = f.scrollHeight;
+    if (typing) f.scrollTop = f.scrollHeight; else if (!isOpen) f.scrollTop = 0; else if (low) f.scrollTop = f.scrollHeight;
   };
   const resize = () => requestAnimationFrame(() => { layout(); post({ h: $('card').offsetHeight }); });
   // The open conversation becomes the glance again, and the bar's window goes along with it.
@@ -313,7 +362,7 @@ __SYNC__
   // What's there: clickable, words, or something to drag the bar by.
   const what = (x, y) => {
     const e = document.elementFromPoint(x, y), at = (s) => e?.closest(s);
-    return at('#dot, #who, #tb, .again, .copy, a, #tray button') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
+    return at('#dot, #who, #tb, .again, .copy, a, #tray button, #menu .it, #ask .opt') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
   };
 
   // Going quiet: after `ms` ask the app to put the bar away. It may say "not yet" (mouse on it, still talking),
@@ -327,7 +376,7 @@ __SYNC__
   const rest = (ms) => { wake(); restTimer = setTimeout(() => post({ rest: true, focused: document.hasFocus() }), ms); };
   const editable = (on) => { $('t').readOnly = !on; post({ editable: on }); };      // only then a click on it may take the keyboard
   const ready = () => { wake(); typed = $('t').value.trim(); editable(true); say('listen', 'One moment…'); $('t').focus(); resize(); };
-  const closed = () => { $('t').value = ''; editable(false); long(); };
+  const closed = () => { $('t').value = ''; if (typing) { draft = ''; $('t').focus(); } else editable(false); long(); };
   const long = () => $('t').classList.toggle('long', $('t').scrollLeft > 0);
   $('t').addEventListener('scroll', long); $('t').addEventListener('input', long);
 
@@ -347,16 +396,16 @@ __SYNC__
     shrink() { shrink(); rest(8000); },      // left alone for a while
     reset() { unselect(); of = answer = dots = null; light(); workGone(); lastWork = null; $('feed').innerHTML = ''; $('t').value = ''; ready(); },
     // {working, doing} (helpers/working.mjs), or {gone}: another agent. Not while a reply to you is on its way: the app holds it till then.
-    work(m) { if (m.gone) { lastWork = null; return workGone(); } lastWork = m; if (Date.now() >= quietUntil) applyWork(m); },
+    work(m) { if (m.gone) { lastWork = null; showStatus(); return workGone(); } lastWork = m; showStatus(); if (Date.now() >= quietUntil) applyWork(m); },
     listen() { if ($('t').readOnly) $('t').value = ''; ready(); },   // keep words not sent yet: new ones go after them
     words(w) {        // what you have said so far, after anything you had typed
       spoke = true; const t = $('t'); t.value = [typed, w].filter(Boolean).join(' '); t.scrollLeft = t.scrollWidth; long();
     },
     type() { say('idle', 'Type a message, then Enter'); },
     live() { $('t').placeholder = 'Listening…'; },
-    idle(m) { closed(); say('idle', m?.stopped ? HINT : m?.tap ?? "Didn't catch that"); rest(m?.tap ? 4000 : 2500); },
+    idle(m) { closed(); say('idle', m?.stopped ? HINT : m?.tap ?? "Didn't catch that"); if (typing) unsaid(); rest(m?.tap ? 4000 : 2500); },
     you(m) { unselect(); wake(); lastReply = ''; closed(); of ??= m.of; answer = null; light(); sentSpoken = spoke; spoke = false; mine = add('you', m.text, !sentSpoken, m.files); if (dots?.isConnected) dots.before(mine); mine = mark(mine, 'you', m.text, true, m.files);      // the dots stay last: you, you, dots
-    say('sent', 'Sending…'); resize(); },
+    say('sent', 'Sending…'); if (typing) unsaid(); resize(); },
     news(m) { wake(); closed(); lastReply = m.text; resize(); },   // said by the agent on its own; `chat` has shown it
     // The conversation in the agent's log, with what you said on your phone. `of`: its terminal and which chat.
     chat(m) {
@@ -370,6 +419,21 @@ __SYNC__
     speaking() { wake(); say('talk', 'Speaking…'); const was = [...lit]; light(); was.forEach(fade); },      // it's read out: its rope fades now (or once it's drawn)
     spoken() { say('idle', HINT); rest(8000); },
     value() { return $('t').value; },
+    // ---- the talk key: hands-free (a double tap), and how loud you are while it listens ----
+    listening(on) { document.body.classList.toggle('listening', on); if (!on) ui.level(0); lhint(); resize(); },
+    handsFree(on) { document.body.classList.toggle('handsfree', on); lhint(); resize(); },
+    level(v) { [...$('meter').children].forEach((b, i) => { const shape = 1 - Math.abs(i - 3) / 4.5; b.style.height = `${(3 + 15 * Math.min(1, v) * shape).toFixed(1)}px`; }); },
+    // ---- opened for typing (Talk.swift's openToType): {key, name} ----
+    type(m) {
+      typing = true; document.body.classList.add('typing'); wake(); editable(true); keyName = m?.key || keyName; who = m?.name ?? who;
+      say('idle', ''); unsaid(); if (draft && !$('t').value) $('t').value = draft;
+      $('t').focus(); showKeys(); showStatus(); showAsk(); resize();
+    },
+    untype() { typing = false; draft = $('t').value; $('t').value = ''; menu = null; document.body.classList.remove('typing', 'menu'); editable(false); say('idle', HINT); showStatus(); resize(); },
+    agents(m) { agentList = m.list; current = m.current; const a = agentList.find((x) => x.terminal === current); if (a) { who = a.name; if (typing && !$('t').readOnly) unsaid(); } if (menu) showMenu(); showStatus(); },
+    skills(m) { if (m.of === current || !current) { skillList = m.list; if (menu) showMenu(); } },
+    ask(m) { ask = m && m.kind !== 'none' ? m : null; askSel = 0; showAsk(); showStatus(); resize(); },
+    note(m) { const n = $('note'); n.textContent = m.text; n.classList.toggle('bad', !!m.bad); n.classList.add('on'); clearTimeout(n.t); n.t = setTimeout(() => { n.classList.remove('on'); resize(); }, 4000); resize(); },
     // The files you dropped, waiting for your words: {files, hint, note}. A note is what went wrong with one.
     files(m) {
       hasFiles = m.files.length > 0; $('tray').classList.toggle('on', hasFiles || !!m.note); $('go').hidden = !hasFiles;
@@ -384,7 +448,7 @@ __SYNC__
     event(e) {
       wake();
       // While you're already talking again, the top line is yours: only the conversation below updates.
-      const now = (dot, txt) => { if ($('t').readOnly) say(dot, txt); };
+      const now = (dot, txt) => { if ($('t').readOnly) say(dot, txt); else if (typing) lasso($('dot'), dot); };
       switch (e.ev) {
         case 'sent': mine = null; now('sent', 'Sent'); calm(() => wait(true)); break;
         case 'interrupted': now('sent', 'Interrupted, sending'); break;
@@ -457,9 +521,115 @@ __SYNC__
     else post({ swipe: 'move', x: sw.x, y: sw.y });
   }, { passive: false });
   window.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;      // an input method is still putting the word together
+    if (typing && typed2(e)) return;
     if (e.key === 'Enter' && !$('t').readOnly && ($('t').value.trim() || hasFiles)) { e.preventDefault(); spoke = false; post({ submit: $('t').value.trim() }); }
     if (e.key === 'Escape') { e.preventDefault(); post({ escape: true }); }
   });
+
+  // ---- opened for typing: / lists the skills and commands, @ the agents, both fuzzy; a question is answered with 1–9, ↑↓ ↵ or words ----
+  let typing = false, draft = '', keyName = '', who = '', agentList = [], current = '', skillList = [], menu = null, ask = null, askSel = 0;
+  const talkKey = () => keyName || HINT.replace(/^Hold (.+) to talk$/, '$1');
+  const lhint = () => { $('lhint').innerHTML = document.body.classList.contains('handsfree') ? `Hands-free · <b>tap ${esc(talkKey())}</b> to send · <b>esc</b> to cancel` : 'Listening · <b>let go</b> to send · <b>esc</b> to cancel'; };
+  const unsaid = () => { $('t').placeholder = who ? `Message ${who}…` : 'Type a message'; };
+  const ACTIONS = [{ name: 'stop', description: 'Stop it (Escape)', action: 'stop' }, { name: 'compact', description: 'Summarise and free context', action: 'compact' }, { name: 'clear', description: 'Start a fresh conversation', action: 'clear' }];
+  const STATUS = { working: 'Working', blocked: 'Needs you', idle: 'Ready', done: 'Done' };
+  // The letters in order; runs and word starts count more. -> {score, hl} or null.
+  const fuzzy = (q, s) => {
+    if (!q) return { score: 0, hl: esc(s) };
+    q = q.toLowerCase(); let i = 0, score = 0, last = -2, out = '';
+    for (let j = 0; j < s.length; j++) {
+      if (i < q.length && s[j].toLowerCase() === q[i]) { score += (j === last + 1 ? 5 : 1) + (j === 0 || /[-\s/:_.]/.test(s[j - 1]) ? 3 : 0); last = j; i++; out += `<mark>${esc(s[j])}</mark>`; } else out += esc(s[j]);
+    }
+    return i === q.length ? { score, hl: out } : null;
+  };
+  const rank = (q, list, name) => list.map((x) => ({ x, m: fuzzy(q, name(x)) })).filter((r) => r.m).sort((a, b) => b.m.score - a.m.score);
+  const showKeys = () => {
+    $('keys').innerHTML = menu ? `<span><b>↑↓</b> choose</span><span><b>↵</b> ${menu.kind === '@' ? 'switch' : 'use'}</span><span><b>esc</b> back</span>`
+      : `<span><b>↵</b> send</span><span><b>/</b> commands</span><span><b>@</b> agent</span><span class="r">hold <b>${esc(talkKey())}</b> talk · <b>2×</b> hands-free</span>`;
+  };
+  const showStatus = () => {
+    const a = agentList.find((x) => x.terminal === current), st = ask ? 'blocked' : lastWork?.working ? 'working' : a?.status || '';
+    const line = st === 'working' ? lastWork?.doing || '' : st === 'blocked' ? (ask?.summary || '') : '';
+    const kind = st === 'working' ? 'busy' : st === 'blocked' ? 'needs' : 'fin';
+    $('status').classList.toggle('on', !!st); $('status').innerHTML = st ? `<div class="workcard ${kind}"><span class="cap"><i></i>${esc(STATUS[st] || st)}</span><span class="q">${esc(line)}</span></div>` : '';
+    const w = $('who'); if (typing && a) w.innerHTML = `<span class="st ${st}"></span>${esc(a.name)}`; else if (a) w.textContent = a.name;
+  };
+  // What it's asking: one question with its answers to pick, else what it says and where to answer it.
+  const answerable = () => ask && ['permission', 'trust', 'choice'].includes(ask.kind) && ask.questions?.length === 1 && !ask.questions[0].many;
+  const byWords = () => answerable() && (ask.kind === 'permission' || ask.questions[0].options.some((o) => o.other));
+  const showAsk = () => {
+    const box = $('ask'); box.classList.toggle('on', !!ask && typing); if (!ask) return (box.innerHTML = '');
+    if (!answerable()) { box.innerHTML = `<div class="q"><small>Needs you</small>${esc(ask.summary || 'It needs you')}</div><div class="hint">Answer it in the chat window or its terminal</div>`; return; }
+    const q = ask.questions[0];
+    box.innerHTML = `<div class="q"><small>Needs you</small>${esc(q.question || ask.title || ask.summary || '')}</div>` + q.options.map((o, i) => `<div class="opt ${i === askSel ? 'sel' : ''}" data-i="${i}"><span class="n">${i + 1}</span><span>${esc(o.label)}</span>${o.description ? `<span class="d">${esc(o.description)}</span>` : ''}</div>`).join('')
+      + `<div class="hint">1–${q.options.length} or ↑↓ then ↵${byWords() ? ' · or type an answer' : ''}</div>`;
+  };
+  const pickAsk = (i) => {
+    const o = ask.questions[0].options[i]; if (!o) return;
+    if (o.other) { askSel = i; showAsk(); $('t').placeholder = 'Type your answer…'; return $('t').focus(); }
+    post({ answer: { id: ask.id, answers: [{ pick: i + 1 }] } });
+  };
+  // The list under the box: what you're typing after / at the start, or after @.
+  const findMenu = () => {
+    const t = $('t'), v = t.value.slice(0, t.selectionEnd); let m, next = null;
+    if ((m = v.match(/^\/(\S*)$/))) next = { kind: '/', q: m[1], start: 0 };
+    else if ((m = v.match(/(^|\s)@(\S*)$/))) next = { kind: '@', q: m[2], start: v.length - m[2].length - 1 };
+    if (next) next.sel = menu?.kind === next.kind ? menu.sel : 0;
+    menu = next; showMenu();
+  };
+  const showMenu = () => {
+    document.body.classList.toggle('menu', !!menu); $('menu').classList.toggle('on', !!menu); showKeys();
+    if (!menu) { $('menu').innerHTML = ''; return resize(); }
+    menu.rows = menu.kind === '/'
+      ? rank(menu.q, [...ACTIONS.map((a) => ({ ...a, tag: 'command' })), ...skillList.map((s) => ({ ...s, tag: s.source === 'plugin' ? 'plugin' : 'skill' }))], (x) => x.name)
+        .map(({ x, m }) => ({ x, html: `<span class="ic">${x.tag === 'command' ? '/' : '✦'}</span><span class="nm">/${m.hl}</span><span class="ds">${esc(x.description || '')}</span><span class="tag">${x.tag}</span>` }))
+      : rank(menu.q, agentList, (a) => a.name)
+        .map(({ x, m }) => ({ x, cur: x.terminal === current, html: `<span class="st ${x.status}"></span><span class="nm">${m.hl}</span><span class="ds">${esc(STATUS[x.status] || x.status || '')}</span><span class="tag">${x.terminal === current ? 'current' : esc(x.place || '')}</span>` }));
+    menu.sel = Math.min(menu.sel, Math.max(0, menu.rows.length - 1));
+    $('menu').innerHTML = `<div class="h">${menu.kind === '/' ? 'Skills and commands' : 'Switch agent'}</div>`
+      + (menu.rows.length ? menu.rows.map((r, i) => `<div class="it ${i === menu.sel ? 'sel' : ''} ${r.cur ? 'cur' : ''}" data-i="${i}" role="option">${r.html}</div>`).join('') : '<div class="none">No match</div>');
+    $('menu').querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); resize();
+  };
+  const pick = (i) => {
+    const r = menu?.rows[i]; if (!r) return; const t = $('t');
+    if (menu.kind === '@') { t.value = (t.value.slice(0, menu.start) + t.value.slice(t.selectionEnd)).trimEnd(); post({ pick: r.x.terminal }); }
+    else if (r.x.action === 'stop') { t.value = ''; post({ command: { action: 'stop' } }); }
+    else t.value = `/${r.x.name} `;
+    menu = null; showMenu(); t.focus();
+  };
+  // A line that's a command: /stop, /compact …, /clear, or one of its skills. Anything else is a message.
+  const commandOf = (v) => {
+    const m = v.match(/^\/(\S+)(?:\s+([\s\S]*))?$/); if (!m) return null;
+    const a = ACTIONS.find((x) => x.name === m[1]); if (a) return { action: a.action, args: m[2] ?? '' };
+    return skillList.some((s) => s.name === m[1]) ? { action: 'skill', name: m[1], args: m[2] ?? '' } : null;
+  };
+  // A key while typing. true: it's been dealt with.
+  const typed2 = (e) => {
+    const t = $('t'), v = t.value.trim(), stop = () => { e.preventDefault(); return true; };
+    if (menu) {
+      const n = menu.rows?.length || 0;
+      if (e.key === 'ArrowDown') { menu.sel = (menu.sel + 1) % Math.max(n, 1); showMenu(); return stop(); }
+      if (e.key === 'ArrowUp') { menu.sel = (menu.sel - 1 + n) % Math.max(n, 1); showMenu(); return stop(); }
+      if ((e.key === 'Enter' || e.key === 'Tab') && n) { pick(menu.sel); return stop(); }
+      if (e.key === 'Escape') { menu = null; showMenu(); return stop(); }      // the first Esc leaves the list; the next closes
+    }
+    if (answerable() && !v && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const n = ask.questions[0].options.length;
+      if (/^[1-9]$/.test(e.key) && +e.key <= n) { pickAsk(+e.key - 1); return stop(); }
+      if (e.key === 'ArrowDown') { askSel = (askSel + 1) % n; showAsk(); return stop(); }
+      if (e.key === 'ArrowUp') { askSel = (askSel - 1 + n) % n; showAsk(); return stop(); }
+      if (e.key === 'Enter') { pickAsk(askSel); return stop(); }
+    }
+    if (e.key === 'Enter' && v && !hasFiles) {
+      const c = commandOf(v); if (c) { t.value = ''; draft = ''; post({ command: c }); return stop(); }
+      if (byWords()) { t.value = ''; draft = ''; post({ answer: { id: ask.id, answers: [{ text: v }] } }); return stop(); }
+    }
+    return false;
+  };
+  $('t').addEventListener('input', () => { if (typing) findMenu(); });
+  $('menu').addEventListener('mousedown', (e) => { const r = e.target.closest('.it'); e.preventDefault(); if (r) pick(+r.dataset.i); });
+  $('ask').addEventListener('mousedown', (e) => { const o = e.target.closest('.opt'); e.preventDefault(); if (o) pickAsk(+o.dataset.i); });
   say('idle', 'One moment…'); resize();
   ui.speaker({ on: INIT.talkBack !== false });
 </script>

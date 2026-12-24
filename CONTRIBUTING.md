@@ -24,6 +24,8 @@ Found a problem or have an idea? [Open an issue](https://github.com/globaljake/y
 - `helpers/prompts.mjs` reads what an agent that needs you is asking from its terminal (a question, a permission, trusting a folder),
   and turns your answer from the phone into key presses. `helpers/commands.mjs` stops an agent (Escape) or types `/compact`, `/clear`,
   `/exit` or one of its skills, and lists the skills and commands it has.
+- `helpers/quick.mjs` does the same for the Mac bar opened for typing (a tap of the talk key): the `/` list, commands, and
+  answering a question, also with the phone companion app off. What the talk key's presses mean is `Gesture.swift`.
 - `helpers/voices.mjs` knows who speaks in which voice (and `catalog.json` the voices there are), `history.mjs` who you talked to.
 - `helpers/voice.mjs` reads replies aloud with [Phonon](https://huggingface.co/gradium/phonon-31m-en), and `helpers/skill` is the
   small skill for talking with you. Claude Code is sent `/yolasso-converse` with your words; other agents can use the skill too, and get a short

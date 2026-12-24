@@ -124,6 +124,7 @@ enum Drop {
 @MainActor final class Bar: NSObject, WKScriptMessageHandler {
   var message: ([String: Any]) -> Void = { _ in }, swipedAway: () -> Void = {}
   var dropped: ([URL]) -> Void = { _ in }      // files you dropped on it
+  var lostKeyboard: () -> Void = {}            // another window took the keyboard: a click somewhere else
   private(set) var dragging = false            // files are being dragged over it: it stays, and says what a drop does
   private(set) var visible = false
   var hasKeyboard: Bool { panel.isKeyWindow }
@@ -169,7 +170,7 @@ enum Drop {
     panel.copy = { [weak self] in self?.copySelected() ?? false }
     panel.lent = { [weak self] in self?.borrowed ?? false }
     panel.giveBack = { [weak self] in self?.select(""); self?.ui("forget") }
-    panel.resigned = { [weak self] in if self?.selected.isEmpty == false { self?.unselect(); self?.borrowed = false; self?.selected = "" } }
+    panel.resigned = { [weak self] in if self?.selected.isEmpty == false { self?.unselect(); self?.borrowed = false; self?.selected = "" }; self?.lostKeyboard() }
     panel.dropped = { [weak self] p, moved in
       guard let self else { return }
       if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) } else { place() }
@@ -280,7 +281,7 @@ enum Drop {
     guard now != spots else { return }
     spots = now; x.isHidden = !(over || opened); ui("over", ["bar": now[0], "lasso": now[1], "x": now[2]])
   }
-  func listening(_ on: Bool) { lasso.name = on ? "Send" : "Talk" }
+  func listening(_ on: Bool) { lasso.name = on ? "Send" : "Talk"; ui("listening", on) }
   // A menu under a spot in the page, its right edge there. Waits until it's closed; the bar stays meanwhile.
   private(set) var menuOpen = false
   func open(_ m: NSMenu, right: Double, bottom: Double) {

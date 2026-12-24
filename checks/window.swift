@@ -45,7 +45,7 @@ final class Dragged: NSObject, NSDraggingInfo {
     expect(click(200, 20, 1) == [], "the rest of the top line does nothing"); expect(click(430, 22, 1) == ["agents"], "the name opens its menu")
     expect(!panel.canBecomeKey && !panel.isKeyWindow, "none of that takes the keyboard")
     bar.ui("listen"); wait(0.3); _ = click(28, 22, 1); expect(!panel.canBecomeKey, "nor does the lasso while you talk"); bar.ui("idle"); wait(0.3)
-    let lasso = panel.contentView!.subviews.first { $0.accessibilityLabel() == "Talk" }!; expect(lasso.accessibilityRole() == .button && lasso.toolTip == "Talk", "the lasso is a button with a tooltip"); bar.listening(true); expect(lasso.accessibilityLabel() == "Send", "that says what a click does")
+    let lasso = panel.contentView!.subviews.first { $0.accessibilityLabel() == "Talk" }!; expect(lasso.accessibilityRole() == .button && lasso.toolTip == "Talk", "the lasso is a button with a tooltip"); bar.listening(true); expect(lasso.accessibilityLabel() == "Send", "that says what a click does"); bar.listening(false)
     bar.look(nil); expect(x().isHidden, "gone when the mouse is")
     // The speaker by the name, the same switch as in the lasso menu and Settings (Talk.talkBack; checks/conversation.swift): on, reading out loud, and off.
     let tbJS = "(() => { const b = document.getElementById('tb'), r = b.getBoundingClientRect(); return [b.className, b.getAttribute('aria-label'), b.getAttribute('aria-checked'), getComputedStyle(b).color, getComputedStyle(b.querySelector('.slash')).opacity, String(r.x + r.width / 2 - 24), String(r.y + r.height / 2 - 24)] })()"
