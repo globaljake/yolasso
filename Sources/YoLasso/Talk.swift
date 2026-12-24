@@ -196,7 +196,7 @@ import AVFoundation
   }
   // The @ list: every agent, how it's doing, and where.
   private func showAgents() {
-    bar.ui("agents", ["current": agents.target?.terminal ?? "", "list": agents.list.map { ["terminal": $0.terminal, "name": $0.name, "status": $0.status ?? "", "place": $0.place] }])
+    bar.ui("agents", ["current": agents.target?.terminal ?? "", "list": agents.list.map { ["terminal": $0.terminal, "name": $0.name, "status": $0.status ?? "", "place": $0.place, "app": $0.app ?? "", "machine": $0.machine ?? ""] }])
     if agents.target?.terminal != quickFor { lookQuick() }
   }
   // The / list for the agent you're with, and what it's asking you, if anything (helpers/quick.mjs, as the phone's /skills and /prompt).

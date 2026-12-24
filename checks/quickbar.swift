@@ -30,7 +30,7 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     let last = { (k: String) in got.last { $0[k] != nil }?[k] }
     let shot = { (name: String) in
       guard CommandLine.arguments.count > 1 else { return }; var done = false; panel.alphaValue = 1; defer { panel.alphaValue = 0 }      // off the screen still, but drawn
-      _ = js("document.getElementById('card').style.animation = 'none'; document.getElementById('card').style.transition = 'none'; 1"); wait(0.6)
+      _ = js("document.getElementById('card').style.animation = 'none'; document.getElementById('card').style.transition = 'none'; document.querySelectorAll('.thrown').forEach((e) => e.classList.remove('thrown')); 1"); wait(0.6)      // a rope as it ends up: no frames are drawn off the screen
       bar.picture { i in if let t = i?.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[1] + "/quickbar-\(name).png")) }; done = true }
       while !done { wait(0.05) }
     }
@@ -40,15 +40,44 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     bar.ui("type", ["key": "Right Option", "name": "trading"]); bar.takeKeyboard(); wait(0.4)
     expect(js("document.getElementById('t').readOnly ? 0 : 1") == "1" && js("document.activeElement.id") == "t", "opened: the cursor is in the field")
     expect(js("document.getElementById('t').placeholder") == "Message trading…", "it says who to")
-    expect(js("[...document.querySelectorAll('#feed > *')].filter((e) => e.offsetParent !== null).length") == "3", "the last three messages: \(js("[...document.querySelectorAll('#feed > *')].filter((e) => e.offsetParent !== null).map((e) => e.textContent).join('|')"))")
+    expect(js("[...document.querySelectorAll('#feed > :is(.you, .reply)')].filter((e) => e.offsetParent !== null).length") == "8", "all of the conversation, to scroll: \(js("[...document.querySelectorAll('#feed > *')].filter((e) => e.offsetParent !== null).map((e) => e.textContent).join('|')"))")
+    expect(js("[...document.querySelectorAll('#feed > *')].every((e) => getComputedStyle(e).opacity === '1') ? 1 : 0") == "1", "none of it faded")
+    expect(js("(() => { const f = document.getElementById('feed'); return f.scrollHeight - f.scrollTop - f.clientHeight < 2 ? 1 : 0 })()") == "1", "scrolled to its end")
     expect(shown("#keys") && js("document.getElementById('keys').textContent").contains("Right Option"), "and what the keys do")
     // Whether it really becomes key needs the app to have been in front once, which a check mustn't do on your screen: that it may.
     expect(panel.canBecomeKey && panel.styleMask.contains(.nonactivatingPanel), "the panel may take the keyboard, and doesn't bring the app forward")
     bar.ui("agents", ["current": "t1", "list": [["terminal": "t1", "name": "trading", "status": "idle", "place": ""], ["terminal": "t12", "name": "notes", "status": "working", "place": "server"], ["terminal": "t13", "name": "yolasso-phone", "status": "blocked", "place": ""]]])
     bar.ui("skills", ["of": "t1", "list": [["name": "tldr", "description": "A brief", "source": "user"], ["name": "ste", "description": "Plain words", "source": "user"]]])
-    expect(shown("#status") && js("document.getElementById('status').textContent") == "Ready", "the status line: \(js("document.getElementById('status').textContent"))")
+    expect(!shown("#status"), "ready: no status line, as on the phone: \(js("document.getElementById('status').textContent"))")
     bar.ui("work", ["working": true, "doing": "Run the checks"]); expect(js("document.querySelector('#status .cap').textContent + ' · ' + document.querySelector('#status .q').textContent") == "Working · Run the checks", "working, and on what")
-    shot("typing"); bar.ui("work", ["working": false, "doing": ""])
+    shot("typing"); bar.ui("work", ["working": false, "doing": ""]); wait(0.1)
+    expect(js("document.querySelector('#status .cap')?.textContent") == "Done", "it stopped: Done for a moment")
+    wait(2.1); expect(!shown("#status"), "then it fades and goes")
+
+    // the phone's look: times after 15 minutes, a command as a line, your reaction as a badge, how your words are doing
+    let now = Date().timeIntervalSince1970 * 1000, min = 60000.0
+    bar.ui("chat", ["of": "t1 b", "items": [
+      ["kind": "you", "text": "What's on the calendar today?", "at": now - 95 * min], ["kind": "say", "text": "Two meetings: standup at ten and a review at three.", "at": now - 95 * min + 4000],
+      ["kind": "you", "text": "Push the bundle when the checks pass", "at": now - 60 * min], ["kind": "say", "text": "Will do. Running them now.", "at": now - 60 * min + 5000],
+      ["kind": "command", "text": "/compact", "at": now - 58 * min], ["kind": "you", "text": "👍 to \"Will do. Running them now.\": Yes, go ahead.", "at": now - 57 * min],
+      ["kind": "say", "text": "Thanks.", "at": now - 57 * min + 3000], ["kind": "you", "text": "Is it live?", "at": now - 20 * min],
+      ["kind": "say", "text": "Yes, it's live. Version 20261224 went out a minute ago.", "at": now - 20 * min + 4000]]]); wait(0.4); wait(0.4)
+    expect(js("document.querySelectorAll('#feed > .stamp').length") == "3", "a time over the first, and after each 15 minutes: \(js("[...document.querySelectorAll('#feed > .stamp')].map((e) => e.textContent).join('|')"))")
+    expect(js("document.querySelector('#feed > .sysline')?.textContent") == "You sent /compact", "a command is a line")
+    expect(js("[...document.querySelectorAll('#feed > .you')].filter((e) => e.offsetParent !== null).some((e) => e.textContent.includes(' to \"')) ? 1 : 0") == "0", "your reaction's words aren't shown")
+    expect(js("[...document.querySelectorAll('#feed > .reply')].find((e) => e.querySelector('.tapback'))?.textContent.startsWith('Will do') ? 1 : 0") == "1", "its badge is on the message")
+    expect(js("document.querySelectorAll('#feed .rope').length && [...document.querySelectorAll('#feed > :is(.you, .reply)')].some((e) => e.classList.contains('roped')) ? 1 : 0") == "0", "no rope on any of them")
+    bar.ui("you", ["text": "Did the phone get it?", "of": "t1 b", "files": []]); wait(0.15)
+    expect(js("document.querySelector('#feed > .dlv')?.textContent") == "Sending…", "under your words: Sending…")
+    bar.ui("event", ["ev": "sent"]); wait(0.15); expect(js("document.querySelector('#feed > .dlv')?.textContent") == "Delivered", "then Delivered")
+    bar.ui("event", ["ev": "queued"]); wait(0.15); expect(js("document.querySelector('#feed > .dlv')?.textContent") == "Up next", "or Up next")
+    bar.ui("event", ["ev": "thinking"]); wait(0.15); expect(js("document.querySelector('#feed > .dlv')?.textContent") == "Read", "and Read once it's on it")
+    expect(js("document.querySelector('#feed > .wait.roped') && document.querySelector('#feed > .dlv').nextElementSibling === document.querySelector('#feed > .wait') ? 1 : 0") == "1", "the dots in their rope, after it")
+    shot("chat")
+    bar.ui("event", ["ev": "text", "text": ""]); wait(0.15)
+    expect(js("document.querySelector('#feed > .wait') ? 1 : 0") == "0" && js("document.querySelector('#feed > :is(.you, .reply):last-of-type').textContent") == "Did the phone get it?", "nothing new: no bubble")
+    bar.ui("event", ["ev": "text", "text": "Yes, it has it."]); bar.ui("event", ["ev": "done"]); wait(0.15)
+    expect(js("document.querySelector('#feed > .dlv') ? 1 : 0") == "0" && js("document.querySelector('#feed > .reply:last-of-type').textContent").hasPrefix("Yes, it has it."), "its answer: filled, and the status goes")
 
     // /
     type("/"); expect(shown("#menu") && js("document.querySelectorAll('#menu .it').length") == "5", "/ lists the commands and skills")

@@ -245,14 +245,15 @@ export async function talk(terminal, id = '', at = 0) {
   return { id: c.id, ...(c.was && { was: c.was }), at: c.at, items: items.slice(-60), said: c.ask || unmark((items.findLast(answer) ?? c.items.findLast(answer))?.text ?? '').trim() };
 }
 // For the Mac app, a line of JSON each time it changes, until the app is gone: {id, said, chat: the end of that conversation,
-// news: what the agent said since the last line in turns of its own}. Your files are in `files`: the bar shows them by id.
+// news: what the agent said since the last line in turns of its own}. Your files are in `files`: the bar shows them by id. A command
+// you sent (`kind: 'command'`, its text as typed) is a line of its own there, as on the phone; `at`: when it was said (ms).
 async function follow(terminal) {
   let id, at, heard;
   for (; process.ppid !== 1; await new Promise((r) => setTimeout(r, machineOf(terminal) ? 2000 : 1500))) {
     const r = await talk(terminal, id, at).catch(() => null); if (!r) continue;
     if (r.items && (r.id || id !== '')) {
       const late = r.items.filter((i) => i.late), news = id === r.id || id === '' || r.was === id ? late.filter((i) => !heard.has(i.id)) : [];
-      console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.filter((i) => i.kind !== 'command').slice(-20).map(({ kind, text, files }) => ({ kind, text, ...(files && { files }) })), news: news.map((i) => i.text) }));
+      console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files, at }) => ({ kind, text, ...(files && { files }), ...(at > 0 && { at }) })), news: news.map((i) => i.text) }));
       heard = new Set(late.map((i) => i.id));
     }
     ({ id, at } = r);

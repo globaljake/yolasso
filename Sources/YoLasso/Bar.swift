@@ -142,7 +142,12 @@ enum Drop {
   private let panel: Panel, page: Page
   private var height = 46.0, swipe: Swipe?
 
-  private let width = 460.0, margin = 12.0
+  // Concept A, the Spotlight bar: at rest a pill 470 wide at the top centre of the screen, 92 under the menu bar; opened for
+  // typing (`wide`) it grows to 640 about its middle, with a taller top line (56; the lasso's middle moves with it).
+  private let width = 470.0, openWidth = 640.0, margin = 12.0, below = 92.0
+  private var wide = false
+  private var shown: Double { wide ? openWidth : width }
+  private var rowHeight: Double { wide ? 56 : 44 }
   private let pad = 24.0      // clear space around the card for its shadow (same number in bar.html)
   private var lasso: Spot!, x: Spot!, editable = false, nameWidth = 0.0
   var mouse: () -> CGPoint { get { panel.mouse } set { panel.mouse = newValue } }
@@ -166,16 +171,16 @@ enum Drop {
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
     panel.allowsToolTipsWhenApplicationIsInactive = true
     panel.grabs = { [weak self] p in self.map { $0.swipe == nil && $0.card.contains(p) && ($0.x.isHidden || !$0.x.has(p)) } ?? false }
-    panel.asks = { [weak self] p in self.map { $0.opened && p.y < $0.card.maxY - 45 } ?? false }
+    panel.asks = { [weak self] p in self.map { $0.opened && p.y < $0.card.maxY - $0.rowHeight - 1 } ?? false }
     panel.copy = { [weak self] in self?.copySelected() ?? false }
     panel.lent = { [weak self] in self?.borrowed ?? false }
     panel.giveBack = { [weak self] in self?.select(""); self?.ui("forget") }
     panel.resigned = { [weak self] in if self?.selected.isEmpty == false { self?.unselect(); self?.borrowed = false; self?.selected = "" }; self?.lostKeyboard() }
     panel.dropped = { [weak self] p, moved in
       guard let self else { return }
-      if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) } else { place() }
+      if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad + (shown - width) / 2, y: top - panel.frame.maxY + pad) } else { place() }
       // A click on words you can edit: then you want to type.
-      if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - 44, p.x > card.minX + 45, p.x < card.maxX - nameWidth { takeKeyboard() }
+      if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - rowHeight, p.x > card.minX + 45, p.x < card.maxX - nameWidth { takeKeyboard() }
     }
     let first = ["hint": "Hold \(Settings.key.title) to talk", "talkBack": Settings.talkBack] as [String: Any]
     let html = (try? String(contentsOf: Bundle.main.url(forResource: "bar", withExtension: "html")!, encoding: .utf8)) ?? ""
@@ -215,7 +220,18 @@ enum Drop {
   static func json(_ v: Any) -> String {
     (try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed])).map { String(decoding: $0, as: UTF8.self) } ?? "null"
   }
-  func ui(_ fn: String, _ arg: Any? = nil) { page.evaluateJavaScript("ui.\(fn)(\(arg.map(Bar.json) ?? ""))") }
+  func ui(_ fn: String, _ arg: Any? = nil) {
+    if fn == "type" || fn == "untype" { widen(fn == "type") }
+    page.evaluateJavaScript("ui.\(fn)(\(arg.map(Bar.json) ?? ""))")
+  }
+  // Opened for typing: wider, about its middle, and the lasso where the taller top line draws it (bar.html `.typing #row`).
+  private func widen(_ on: Bool) {
+    guard wide != on else { return }
+    wide = on; place()
+    let c = on ? 12.0 + 17 : 7.0 + 15, y = on ? 28.0 : 22      // the lasso's middle in the card: padding + half its size; half the line
+    let size = lasso.frame.width, at = pad + 1 + c - size / 2, top = pad + 1 + y - size / 2
+    lasso.setFrameOrigin(.init(x: at, y: page.isFlipped ? top : page.bounds.height - top - size))
+  }
   func value(_ got: @escaping (String) -> Void) { page.evaluateJavaScript("ui.value()") { v, _ in got(v as? String ?? "") } }
   func picture(_ got: @escaping (NSImage?) -> Void) { page.takeSnapshot(with: nil) { i, _ in got(i) } }
 
@@ -225,12 +241,15 @@ enum Drop {
   private func place() {
     guard swipe == nil, let screen = NSScreen.screens.first else { return }   // mid-swipe it is off its spot; it lands at the new size
     let h = min(max(44, height), 620), v = screen.visibleFrame
-    if panel.grab != nil { return panel.setFrame(.init(x: panel.frame.minX, y: panel.frame.maxY - h - 2 * pad, width: width + 2 * pad, height: h + 2 * pad), display: true) }      // it's in your hand
-    let p = Settings.pos.flatMap(seen) ?? CGPoint(x: v.maxX - width - margin, y: top - v.maxY + margin)
+    if panel.grab != nil { return panel.setFrame(.init(x: panel.frame.minX, y: panel.frame.maxY - h - 2 * pad, width: shown + 2 * pad, height: h + 2 * pad), display: true) }      // it's in your hand
+    let p = Settings.pos.flatMap(seen) ?? CGPoint(x: v.midX - width / 2, y: top - v.maxY + below)
     // Low on the screen a conversation goes up a little, instead of off the bottom.
     var y = top - p.y - h
     if h > 44, let s = NSScreen.screens.first(where: { $0.frame.contains(.init(x: p.x + width / 2, y: top - p.y - 1)) }) { y = max(y, min(top - p.y - 44, s.visibleFrame.minY + margin)) }
-    panel.setFrame(.init(x: p.x - pad, y: y - pad, width: width + 2 * pad, height: h + 2 * pad), display: true)
+    // Wider while it's open, about the same middle, and still on its screen.
+    var x = p.x - (shown - width) / 2
+    if wide, let s = NSScreen.screens.first(where: { $0.frame.contains(.init(x: p.x + width / 2, y: top - p.y - 1)) })?.visibleFrame { x = min(max(x, s.minX + margin), max(s.minX + margin, s.maxX - shown - margin)) }
+    panel.setFrame(.init(x: x - pad, y: y - pad, width: shown + 2 * pad, height: h + 2 * pad), display: true)
   }
   // Where you put it, unless that's on a screen that's gone: enough of its top line has to be in sight to grab it. It's back there with the screen.
   var screens = { NSScreen.screens.map(\.frame) }

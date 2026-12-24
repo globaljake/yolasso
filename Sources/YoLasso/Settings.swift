@@ -24,10 +24,11 @@ enum Settings {
   static var fill: Bool { get { value("fill") as? Bool ?? false } set { store.set(newValue, forKey: "fill") } }      // "still working on it"
   static var awake: Bool { get { value("awake") as? Bool ?? false } set { store.set(newValue, forKey: "awake") } }
   static var phone: Bool { get { value("phone") as? Bool ?? false } set { store.set(newValue, forKey: "phone") } }
-  // Top-left corner of the card, measured from the top left of the main screen.
+  // Top-left corner of the card at rest, measured from the top left of the main screen. Since 0.8.5 the bar starts at the top centre
+  // (concept A): a new name, so a place kept from before goes once.
   static var pos: CGPoint? {
-    get { (value("pos") as? [String: Double]).flatMap { d in d["x"].flatMap { x in d["y"].map { CGPoint(x: x, y: $0) } } } }
-    set { store.set(newValue.map { ["x": $0.x, "y": $0.y] }, forKey: "pos") }
+    get { (value("barPos") as? [String: Double]).flatMap { d in d["x"].flatMap { x in d["y"].map { CGPoint(x: x, y: $0) } } } }
+    set { store.set(newValue.map { ["x": $0.x, "y": $0.y] }, forKey: "barPos") }
   }
   static var key: TalkKey {
     get { TalkKey(rawValue: store.string(forKey: "key") ?? "") ?? .rightOption }
