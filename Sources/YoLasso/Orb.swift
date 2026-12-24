@@ -233,10 +233,11 @@ enum GlowLook {
     let now = ProcessInfo.processInfo.systemUptime, dt = heardAt == 0 ? 0.05 : min(0.2, max(0, now - heardAt)); heardAt = now
     lv += (Double(min(1, max(0, v))) - lv) * (1 - exp(-dt / GlowLook.smoothing)); draw(quick: true)      // as slowly as the glow
   }
-  // The concept's sizes: 14 px at rest (55 %, all of it when you point at it), 40 while an agent works or needs you, 52 with the card up.
+  // The playground's rest dot whatever the agent is doing (0.8.13): 14 px, 18 when you point at it; 55 % when all is quiet, whole and
+  // blue while it works, whole and yellow when it needs you. 52 only with the card up or while you talk, swelling 10 % with your voice.
   private func draw(quick: Bool = false) {
     let busy = status != "idle"
-    size = up || live ? OrbDot.big : busy ? 40 : hover ? 18 : 14
+    size = up || live ? OrbDot.big : hover ? 18 : 14
     let color = live ? (locked ? Hue.yellow : Hue.red) : status == "working" ? Hue.blue : Hue.yellow
     let scale = live ? 1 + lv * 0.1 : 1      // only 10 % with your voice (0.8.9)
     CATransaction.begin(); CATransaction.setAnimationDuration(quick ? 0.06 : 0.3); CATransaction.setDisableActions(stillMotion && !quick)
