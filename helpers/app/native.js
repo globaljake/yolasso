@@ -44,7 +44,7 @@ export async function boot() {
 // storage too, by the same name as in a browser. At boot the app's saved value wins; the page's is the fallback (an older
 // build, or the first boot on a newer one). The demo keeps nothing, as in the app.
 // `replies` (Settings › Notifications › An agent replies) came with no build at all: the page alone keeps it.
-const PAGE_KEPT = ['reactions', 'replies'];
+const PAGE_KEPT = ['reactions', 'replies', 'quick'];
 let demo = false;
 function pageKept(key) {
   try { const v = localStorage.getItem('yl.' + key); return v === null ? null : JSON.parse(v); } catch { return null; }

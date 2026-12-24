@@ -56,6 +56,9 @@ tag. The app reads the tag and acts on it, so there's nothing to look up or run.
   British. Men: Easton and Miles. Also: Harper, Juniper. They can add more, so pass on any name they say; the app knows if it's there.
 - **Talk back** (reading replies out loud): `[lasso: talk back off]`, or `on`.
 - **"Still working on it" during long waits**: `[lasso: updates on]`, or `off`.
+- **Where they are**, only when the answer needs it ("where am I", what's near): reply with only `[lasso: location]`. Their phone
+  sends it as the next message, and you answer from that.
+- **Sharing their location when you ask**: `[lasso: location on]`, or `off`.
 
 Anything else, like the talk key or the phone's link, they change in the app's settings on their computer: Settings, in the lasso menu.
 

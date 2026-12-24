@@ -5,7 +5,7 @@
 //   hc label t1p voice.name="Trading"     (voice.name= removes it)
 // In Rex it's the name you gave the pane. Without one: the name it was started with, then its conversation title, then its folder.
 import path from 'node:path';
-import { NOTE, FROM_APP, isFromApp, unmark, isAloud, commandOf, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, atOf, TAIL } from './chats.mjs';
+import { NOTE, FROM_APP, isFromApp, fromApp, unmark, isAloud, commandOf, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, atOf, TAIL } from './chats.mjs';
 import { placeFor } from './places.mjs';
 import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 import { seen } from './voices.mjs';
@@ -139,7 +139,7 @@ export const stateWith = (t, c, ask, done = answeredIn(t.address)) => {
 // at the end, so words typed in the terminal that mention the command stay outside.
 const LATE_COMMAND = /\s+\/(?:start-)?(?:yo)?lasso-converse(?=\s*(?:\(Attached: |$))/;
 const yours = (c) => {
-  if (isFromApp(c)) return [{ kind: 'app', text: '' }];
+  if (isFromApp(c)) return [fromApp(c)];
   if (typeof c === 'string' && !c.includes('<command-') && LATE_COMMAND.test(c)) c = c.replace(LATE_COMMAND, '').replace(/^/, '/yolasso-converse ');
   const aloud = isAloud(c), { text: said, files } = attachedIn(c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(NOTE, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' '));
   const text = aloud ? said.trim().replace(/^\/(start-)?(yo)?lasso-converse\b\s*/, '') || (files.length ? '' : 'Catch me up') : said.trim();
@@ -234,7 +234,7 @@ async function watchOther(t, from, id) {
 // `said` is what you hear when you're moved to it: its question if it's waiting on one, or else the conversation's last answer.
 // Without a conversation yet, it's the last thing the agent said at all.
 const MOST = 8 * 1024 * 1024, talks = new Map();      // terminal -> {id, at, items, ask, changed, ends, read, looked, turn, next}
-const KEPT = ['you', 'say', 'end', 'app', 'command', 'answer', 'recap'];
+const KEPT = ['you', 'say', 'end', 'app', 'location', 'command', 'answer', 'recap'];
 async function catchUp(terminal, c) {
   if (!c.id || Date.now() - c.looked > (machineOf(terminal) ? 10000 : 4000)) {
     const t = await getTerminal(terminal), claude = appOf(t) === 'claude-code', chat = claude ? await claudeIn(t) : await chatOf(t);
@@ -252,7 +252,7 @@ async function catchUp(terminal, c) {
   const { at, items } = await c.read(c.at), all = items.filter((i) => KEPT.includes(i.kind));
   const asked = c.ask; for (const i of items) if (i.ask || i.kind !== 'do') c.ask = i.ask ?? '';      // answered, or it went on
   c.ends ||= all.some((i) => i.kind === 'end');
-  if (!c.at || c.ask !== asked || all.some((i) => i.kind === 'end' || i.kind === 'command' || i.kind === 'answer' || i.kind === 'recap' || i.aloud || (i.kind === 'say' && !c.ends))) c.changed = at;
+  if (!c.at || c.ask !== asked || all.some((i) => i.kind === 'end' || i.kind === 'command' || i.kind === 'location' || i.kind === 'answer' || i.kind === 'recap' || i.aloud || (i.kind === 'say' && !c.ends))) c.changed = at;
   const had = new Set(c.items.map((i) => i.id).filter(Boolean));      // a new file can start with copies of the old one's lines
   c.at = at; c.items = [...c.items, ...all.filter((i) => !i.id || !had.has(i.id))].slice(-4000);
 }

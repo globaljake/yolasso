@@ -14,7 +14,7 @@ const helper = (f) => new URL(`../helpers/${f}`, import.meta.url).pathname, slee
 // The pretend `hc`. There's no list of agents while the file `broken` is there.
 const HC = `import fs from 'node:fs'; import { spawn } from 'node:child_process';
 const [cmd, t, said] = process.argv.slice(2), chat = (t) => ${JSON.stringify(at('.claude/projects/p/'))} + 'chat-' + t + '.jsonl', add = (...l) => fs.appendFileSync(chat(t), l.map((e) => JSON.stringify(e) + '\\n').join(''));
-const SAYS = { 'move me': 'Moving you. [lasso: agent notes]', 'two tags': 'Moving you, with Ethan.\\n\\n[lasso: voice Ethan for notes]\\n[lasso: agent notes]', 'about tags': '[lasso: agents] is a tag.', slow: 'At last.' };
+const SAYS = { 'where am i': '[lasso: location]', 'move me': 'Moving you. [lasso: agent notes]', 'two tags': 'Moving you, with Ethan.\\n\\n[lasso: voice Ethan for notes]\\n[lasso: agent notes]', 'about tags': '[lasso: agents] is a tag.', slow: 'At last.' };
 if (cmd === 'ls') { if (fs.existsSync(${JSON.stringify(at('broken'))})) process.exit(1); console.log(JSON.stringify({ terminals: ['t1', 't2'].map((address) => ({ address, state: 'live' })) })); }
 if (cmd === 'get' && t === 't9') { const f = ${JSON.stringify(at('t9'))}, n = fs.existsSync(f) ? +fs.readFileSync(f, 'utf8') : 0; fs.writeFileSync(f, String(n + 1)); console.log(JSON.stringify({ address: t, state: 'live', name: 'crush', cwd: '/x', status: { app: 'crush', state: n < 4 || (n > 6 && n < 12) ? 'working' : 'idle' }, status_ms: 1, foreground: { pid: 9 } })); process.exit(0); }
 if (cmd === 'send' && t === 't9') process.exit(0);
@@ -94,6 +94,19 @@ try {
   { const both = await send('two tags'); assert.deepEqual(both.map((e) => e.ev), ['sent', 'switch', 'text', 'done', 'end']); assert.equal(both[1].to.terminal, 't2'); assert.match(both[1].to.hello, /voice called Ethan.*Notes\.$/);
     assert.equal(JSON.parse((await ask('GET', `/picked?${k}`)).body).picked.terminal, 't2'); await ask('POST', `/picked?${k}`, JSON.stringify({ terminal: 't1', name: 'trading' })); }
   fs.writeFileSync(at('broken'), ''); assert.match(said(await send('move me')).join(), /^Moving you\. Sorry/); fs.rmSync(at('broken'));
+  // Where you are: the phone that can say so is asked (location), its POST /location goes to that agent alone, and the answer
+  // follows. Only while it's asked. Without `location` (the Mac's chat, an older phone) the agent hears so at once.
+  const chatOf1 = () => fs.readFileSync(at('.claude/projects/p/chat-t1.jsonl'), 'utf8');
+  assert.equal((await ask('POST', `/location?${k}`, JSON.stringify({ terminal: 't1', text: 'x' }))).code, 409, 'not asked');
+  const located = await new Promise((ok) => { const got = []; let b = ''; const r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: `/send?${k}` }, (res) => {
+    res.setEncoding('utf8').on('data', async (c) => { b += c; let i; while ((i = b.indexOf('\n\n')) >= 0) { const e = JSON.parse(b.slice(6, i)); b = b.slice(i + 2); got.push(e);
+      if (e.ev === 'location') { assert.equal(e.agent, 'trading'); assert.equal((await ask('POST', `/location?${k}`, JSON.stringify({ terminal: 't2', text: 'elsewhere' }))).code, 409, 'another agent'); assert.equal((await ask('POST', `/location?${k}`, JSON.stringify({ terminal: 't1', text: '1 Main St · within 20 m · 1:52 PM' }))).code, 200); } } }).on('end', () => ok(got));
+  }); r.end(JSON.stringify({ terminal: 't1', words: 'where am i', speak: true, from: '1', location: true })); });
+  assert.deepEqual(located.map((e) => e.ev), ['sent', 'location', 'text', 'done', 'end']); assert.deepEqual(said(located), ['Hello.']);
+  assert.match(chatOf1(), /From the Yo Lasso app, not from the user\. \(Location: 1 Main St · within 20 m · 1:52 PM\)/); assert.doesNotMatch(chatOf1(), /elsewhere/);
+  const talked1 = JSON.parse((await ask('GET', `/talk?${k}&t=t1`)).body).items; assert.deepEqual(talked1.slice(-3).map((i) => i.kind), ['you', 'location', 'say']); assert.equal(talked1.at(-2).text, 'Location: 1 Main St · within 20 m · 1:52 PM');
+  const unlocated = await send('where am i'); assert.deepEqual(unlocated.map((e) => e.ev), ['sent', 'text', 'done', 'end']); assert.match(chatOf1(), /\(Location: not available from here, ask again in the Yo Lasso iPhone app\)/);
+
   // Only the device you used last speaks: the other one is told.
   const slow = send('slow', 'phone-a'); await sleep(700); fs.writeFileSync(at('data/last'), 'mac'); const got = (await slow).map((e) => e.ev); assert.ok(got.includes('elsewhere') && got.indexOf('elsewhere') < got.indexOf('text'), got.join()); assert.ok(!(await send('hi', 'mac')).some((e) => e.ev === 'elsewhere'));
   // The same conversation for whoever asks. Asking often at the same time is fine.

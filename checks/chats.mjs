@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { READ, ALOUD, NOTE, atOf, commandOf, appOf, statusOf, titleOf, likeliest, conversation, outsideOf, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
 import { entry, watchItems, inOrder, meant, find, listFor, followed, linesOf } from '../helpers/agents.mjs';
-import { buildMessage, hasRules, NEAR, FAR } from '../helpers/bridge.mjs';
+import { buildMessage, hasRules, NEAR, FAR, locationFor, NO_PHONE } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
 import { computers, placeOf, shape } from '../helpers/rex.mjs';
 import { isTerminal, machineOf } from '../helpers/terminals.mjs';
@@ -164,6 +164,17 @@ assert.deepEqual(tagsIn('[lasso: agents]'), [{ what: 'agents', to: '' }]);
 for (const on of ['on', 'off']) for (const name of ['talk back', 'Talk back', 'talkback', 'conversation']) assert.deepEqual(tagsIn(`Sure. [lasso: ${name} ${on}]`), [{ what: 'conversation', to: on }], name);
 assert.ok(ALOUD.length < 400 && ALOUD.includes('skills/yolasso-converse/SKILL.md')); assert.ok(buildMessage({ words: 'Hi', app: 'claude-code' }).includes('~/.claude/skills/yolasso-converse')); assert.equal(`x ${ALOUD.replace('.agents/', '.claude/')} y`.replace(NOTE, ''), 'x  y'); assert.equal(buildMessage({ words: 'Hi', skill: true }), '/yolasso-converse Hi'); assert.equal(buildMessage({ words: 'Hi' }), `Hi\n\n${ALOUD}`);
 assert.deepEqual(conversation([cmd('Who is there?'), says('Let me look. [lasso: agents]'), end, user(`\n\n<pasted_content id="1">\n${list}\n</pasted_content>`), says('Three of them.'), end, says('And news.'), end].flatMap((e) => (e.kind ? [e] : watchItems(e)))).map((i) => i.text), ['Who is there?', 'Three of them.', 'And news.']);
+
+// Where you are: the tag, the message the agent gets, and its line in the conversation.
+assert.deepEqual(tagsIn('[lasso: location]'), [{ what: 'location', to: '' }]); assert.deepEqual(tagsIn('Sure. [lasso: location off]'), [{ what: 'location', to: 'off' }]); assert.equal(unmark('Let me see. [lasso: location]'), 'Let me see.');
+assert.deepEqual(tagsIn('Use [lasso: location] for that.'), []);
+const here = locationFor('123 Main St, Springfield, IL · within 20 m · 1:52 PM'); assert.ok(here.startsWith('From the Yo Lasso app, not from the user. (Location: 123 Main St, Springfield, IL · within 20 m · 1:52 PM) '));
+assert.match(locationFor('Location: a (b)\nc'), /\(Location: a b c\)/); assert.match(locationFor(''), /\(Location: unavailable\)/); assert.match(locationFor(NO_PHONE), /ask again in the Yo Lasso iPhone app/);
+assert.deepEqual(watchItems(user(here)), [{ kind: 'location', text: 'Location: 123 Main St, Springfield, IL · within 20 m · 1:52 PM' }]);
+assert.deepEqual(watchItems(user(`From the Yo Lasso app, not from the user. The 3 agents they have`)), [{ kind: 'app', text: '' }]);
+assert.deepEqual(conversation([cmd('Where am I?'), says('[lasso: location]'), end, user(locationFor('not shared')), says('I can\'t see where you are.'), end].flatMap((e) => (e.kind ? [e] : watchItems(e)))).map((i) => `${i.kind}:${i.text}`),
+  ['you:Where am I?', 'location:Location: not shared', "say:I can't see where you are."]);
+assert.deepEqual(READ.pi({ type: 'message', message: { role: 'user', content: [{ type: 'text', text: locationFor('Main St') }] } }), [{ kind: 'location', text: 'Location: Main St' }]);
 
 // Rex's terminals, and addresses.
 const rexed = (over) => ({ id: 'block:01a291af-895c-7357-9848-cc5007357e5a', label: 'shell', session: 'work', size: { columns: 90 }, title: { title: '✳ Fix the login' }, program: { foreground: { pid: 7, cwd: '/a', argv0: 'claude' } }, status: { records: {} }, resume: {}, ...over });

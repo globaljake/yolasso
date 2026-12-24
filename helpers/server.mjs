@@ -12,7 +12,8 @@
 //   in ?v=), /picked (who you're talking to; POST changes it), POST /voice?v=&t= (that agent's own voice, none to go back to the
 //   default; without t, everyone's), POST /send (server-sent events), /prompt?t= (what an agent that needs you is asking), /last?t= (what it said last), POST /answer
 //   {terminal, id, answers} (your answer to it, as key presses: prompts.mjs), /events (statuses and questions as they change:
-//   server-sent events, POST too; ?wait= for one long poll: events.mjs), /skills?t= (the skills and commands you can call
+//   server-sent events, POST too; ?wait= for one long poll: events.mjs), POST /location {terminal, text} (where the phone is,
+//   when that agent asked: bridge.mjs), /skills?t= (the skills and commands you can call
 //   there), POST /command {terminal, action, name, args} (stop it, or type /compact, /clear, /exit or a skill: commands.mjs),
 //   GET/POST /push-target and POST /push-test (notifications on the phone: push.mjs), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
@@ -42,6 +43,7 @@ import { pick as pickBundle, webRoot } from './web-bundle.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
+const asking = new Map();      // terminal -> the bridge following it for a phone that can say where it is (POST /location)
 const [PORT, KEY_FILE] = process.argv.slice(2);
 
 const key = () => { try { return fs.readFileSync(KEY_FILE, 'utf8').trim(); } catch { return ''; } };
@@ -228,7 +230,10 @@ const routes = {
     if (!isTerminal(m?.terminal) || typeof m.words !== 'string' || (!m.words && !ids.length)) return send(res, 400, 'text/plain', 'terminal and words needed');
     const from = String(m.from ?? 'phone').slice(0, 60); let left = false; write(LAST, from);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
+    // `location`: the phone can say where it is (iPhone build 29 on), with POST /location while this follows.
+    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(m.location === true ? ['--location'] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
+    if (m.location === true) { asking.set(m.terminal, child); child.on('close', () => { if (asking.get(m.terminal) === child) asking.delete(m.terminal); }); }
+    child.stdin.on('error', () => {});
     let buf = '';
     child.stdout.setEncoding('utf8').on('data', (c) => {
       const lines = (buf + c).split('\n'); buf = lines.pop();
@@ -239,6 +244,14 @@ const routes = {
     // The phone went away (a notification's reply leaves as soon as it hears sent): stop following a little later, so the
     // bridge can still send your words again the plain way if the agent didn't know the skill. The agent keeps working.
     res.on('close', () => setTimeout(() => child.kill(), 20000).unref());
+  },
+  // The phone's answer to an agent's [lasso: location]: {terminal, text}, to the bridge following that agent for it (only that
+  // agent's, and only while it waits: bridge.mjs).
+  'POST /location': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
+    const child = isTerminal(m?.terminal) && typeof m.text === 'string' ? asking.get(m.terminal) : null;
+    if (!child || child.exitCode !== null) return send(res, 409, 'text/plain', 'not asked');
+    child.stdin.write(JSON.stringify({ location: m.text.slice(0, 400) }) + '\n'); send(res, 200, 'text/plain', 'ok');
   },
   // A file from the phone: saved, and what it is. Past 100 MB it stops reading and says so.
   'POST /upload': async (q, res, req) => {

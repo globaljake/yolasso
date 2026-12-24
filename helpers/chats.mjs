@@ -36,11 +36,20 @@ export const NOTE = /\(Your reply will be read aloud:[^)]*\)/g;
 // [lasso: agents] asks for the list of agents: the app sends it as a message of its own, which isn't something you said.
 export const FROM_APP = 'From the Yo Lasso app, not from the user.';
 export const isFromApp = (s) => s.replace(/^\s*<pasted_content[^>]*>/, '').trimStart().startsWith(FROM_APP);      // Claude Code marks long messages like that
+// The phone's answer to [lasso: location], as the app sends it (bridge.mjs locationFor): "(Location: 123 Main St, … · within 20 m
+// · 1:52 PM)", or "(Location: not shared)". Pure: what the app sent -> its line for the chat, {kind: 'location', text: "Location:
+// …"}, or {kind: 'app'} for anything else from the app (the list of agents), which isn't shown.
+export const LOCATION = /^\(Location: ([^)\n]{1,300})\)/;
+export const fromApp = (s) => {
+  const said = s.replace(/^\s*<pasted_content[^>]*>/, '').trimStart().slice(FROM_APP.length).trimStart().match(LOCATION);
+  return said ? { kind: 'location', text: `Location: ${said[1].trim()}` } : { kind: 'app', text: '' };
+};
 // Now and then an agent starts with it instead. Not when the sentence goes on ("[lasso: agents] lists them"), and one that ends
 // a list is an example: both are about the tag.
 const TAGS = /^(?:\s*\[[Ll]asso:[^\]\n]+\])+(?!\s*(?:[a-z,.;:)]|\[[Ll]asso:))\s*|(?<!(?:^|\n)[ \t]*(?:[-*•>]|\d+\.)[ \t]*)(?:\s*\[[Ll]asso:[^\]\n]+\])+\s*$/g;
 // Talk back was called conversation until 0.6: older skills still say that, and the phone page and the Mac app get it by that name.
-export const tagsIn = (s) => [...(s.match(TAGS) ?? []).join('').matchAll(/\[lasso:\s*(agents|agent|voice|conversation|talk[ -]?back|updates)\b([^\]]*)\]/gi)].map((m) => ({ what: m[1].toLowerCase().replace(/^talk.*/, 'conversation'), to: m[2].trim() })).filter((t) => t.to || t.what === 'agents');
+// [lasso: location] asks the phone where they are (bridge.mjs); [lasso: location on] / off is the phone's setting for that.
+export const tagsIn = (s) => [...(s.match(TAGS) ?? []).join('').matchAll(/\[lasso:\s*(agents|agent|voice|conversation|talk[ -]?back|updates|location)\b([^\]]*)\]/gi)].map((m) => ({ what: m[1].toLowerCase().replace(/^talk.*/, 'conversation'), to: m[2].trim() })).filter((t) => t.to || t.what === 'agents' || t.what === 'location');
 export const unmark = (s) => s.replace(TAGS, '');
 // When a line of a chat was written: {at: ms}, or nothing when it doesn't say. Every agent here writes an ISO `timestamp`.
 export const atOf = (e) => { const at = Date.parse(e?.timestamp ?? ''); return at > 0 ? { at } : {}; };
@@ -73,7 +82,7 @@ export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s) || wordsOf(s)
 // Something you said. `aloud`: through Yo Lasso. `files`: what you sent with it, from the "(Attached: …)" line, which isn't shown.
 const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
 const you = (c) => {
-  const r = raw(c); if (isFromApp(r)) return [{ kind: 'app', text: '' }];
+  const r = raw(c); if (isFromApp(r)) return [fromApp(r)];
   const { text: s, files } = attachedIn(r), words = wordsOf(s), sent = files.length ? { files } : {};
   if (words !== null) return [{ kind: 'you', text: words || (files.length ? '' : 'Catch me up'), aloud: true, ...sent }];
   const text = s.replace(NOTE, '').trim(); return text || files.length ? [{ kind: 'you', text, ...(isAloud(r) && { aloud: true }), ...sent }] : [];
@@ -159,6 +168,7 @@ export const conversation = (items, whole, lines = false) => {
     }
     else if (i.kind === 'recap') { if (lines && recapped && i.text) recapped.summary = i.text; }
     else if (i.kind === 'app') { answered = false; last = out.at(-1)?.kind === 'say' ? out.at(-1) : null; }      // it looked something up: the answer is still to come
+    else if (i.kind === 'location') { answered = false; last = null; out.push({ kind: 'location', text: i.text, ...at }); }      // the phone said where you are: a line, then the answer
     else if (i.kind === 'end' && last) { if (answered) out.push(last); answered = true; last = null; }
     else if (i.kind === 'say' && open) {
       const text = unmark(i.text);

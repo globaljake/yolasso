@@ -74,7 +74,7 @@
   .rows { border: 1px solid var(--line); border-radius: 18px; background: var(--card); overflow: hidden; } .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 11px 16px; text-align: left; } .row + .row { border-top: 1px solid var(--line); } .row:focus-visible { outline-offset: -3px; }
   .row > div { flex: 1; min-width: 0; } .row b { display: block; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; } .row small { display: block; color: var(--dim); font-size: 13.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row small.w { white-space: normal; }
   .row em { flex: none; max-width: 45%; font-style: normal; color: var(--dim); font-size: 13px; } .row.sel b { color: var(--yel); } .none { margin: 0 6px; color: var(--dim); font-size: 15px; }
-  .sw { flex: none; width: 48px; height: 29px; border-radius: 15px; background: #343a49; position: relative; transition: background .2s; } .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 23px; height: 23px; border-radius: 50%; background: #fff; transition: transform .2s; } [aria-checked=true] .sw { background: var(--yel); } [aria-checked=true] .sw::after { transform: translateX(19px); background: var(--ink); }
+  .sw { flex: none; width: 48px; height: 29px; border-radius: 15px; background: #343a49; position: relative; transition: background .2s; } .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 23px; height: 23px; border-radius: 50%; background: #fff; transition: transform .2s; } [aria-checked=true] .sw { background: var(--yel); } [aria-checked=true] .sw::after { transform: translateX(19px); background: var(--ink); } .row[aria-disabled=true] .sw { opacity: .35; }
   .side { min-width: 64px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); color: #eef0f5; font-size: 15px; }
   .pick { position: sticky; bottom: -1px; display: flex; gap: 10px; padding-top: 14px; background: #14171e; } .pick .side { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -204,6 +204,12 @@
   #feed .notice { flex: none; align-self: center; max-width: 100%; margin: 14px 20px 0; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; overflow-wrap: anywhere; }
   /* "You sent /compact", "You stopped notes": a line, not a bubble, as Messages has "… left the conversation" (src/SystemLine.elm) */
   #feed .sysline { flex: none; align-self: center; max-width: 100%; margin: 14px 8px 0; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #feed .sysline b { font-weight: 600; } #feed .sysline .args { opacity: .65; }
+  /* What went on in its terminal: "5 messages in the terminal", a line about it (two at most), and Catch me up. */
+  #feed .sysline.outside { white-space: normal; max-width: 88%; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  #feed .sysline.outside p { margin: 0; } #feed .sysline.outside .what { font-weight: 600; }
+  #feed .sysline.outside .about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #feed .sysline.outside .catchup { margin-top: 6px; padding: 4px 12px; border-radius: 13px; border: 0; background: rgba(255,255,255,.07); color: #c9cfdb; font: 600 12px/18px -apple-system, system-ui; }
+  #feed .sysline.outside .catchup:active { background: rgba(255,255,255,.14); }
   #type { position: relative; } #boxhint { position: absolute; inset: 0; padding: 10px 16px; font: 16px/22px -apple-system, system-ui; color: #98a1b3; white-space: pre; overflow: hidden; text-overflow: ellipsis; pointer-events: none; } #boxhint .as-typed { color: transparent; }      /* a skill's argument-hint after "/review " in the box */
   /* When things were said: a centred line over a message, as Messages (<yl-stamp>, web/look.js). */
   #feed .stamp { flex: none; display: block; align-self: center; max-width: 100%; margin: 22px 8px -8px; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -220,7 +226,7 @@
   /* How your newest words are doing, under them on the right, as in Messages (View.elm `status`): Sending…, Up next (it's busy), Delivered, Read;
      Not delivered with a red Try again. The dots come below it. */
   /* right edge just left of your bubble's tail (web/look.js `fillPath`: the tail leaves the bottom edge ≤ 41px in), as in Messages */
-  #feed .status { flex: none; align-self: flex-end; margin: 14px 42px 0 0; color: var(--dim); font-size: 12px; line-height: 16px; } #feed .status.bad { color: var(--dim); }
+  #feed .status { flex: none; align-self: flex-end; margin: 4px 42px 0 0; color: var(--dim); font-size: 12px; line-height: 16px; } #feed .status.bad { color: var(--dim); }
   #feed .status .again-send { position: relative; padding: 0; color: #ff8b94; font-size: 12px; font-weight: 600; } #feed .status .again-send::after { content: ''; position: absolute; inset: -14px -10px; }
   /* The working card (View.elm `workCard`): the agent goes on working after it answered you. One compact line (~38px) in
      the needs-you card's spot: a pulsing blue dot, what it's doing (cut with …), and Peek as small text; a thin border.
@@ -437,3 +443,6 @@
   .drop .go { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; background: var(--yel); color: var(--ink); font-weight: 600; font-size: 14px; }
   @media (prefers-reduced-transparency: reduce), (prefers-reduced-motion: reduce) { .drop { background: #262a36; -webkit-backdrop-filter: none; backdrop-filter: none; } }
   @media (prefers-reduced-motion: reduce) { .drop, .drop.out { animation: none !important; } .drop.out { opacity: 0; } }
+  /* the "@" agent list: the "/" list's look, a status dot first, the typed letters lit, the agent you're with marked */
+  #slash.at .row .dot { margin: 0 2px; } #slash.at mark { background: none; color: var(--yel); font-weight: 600; }
+  #slash.at .cmdname { font-family: inherit; font-size: 16px; } #slash.at .row.cur .kind { color: var(--blue); }
