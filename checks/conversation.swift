@@ -9,7 +9,7 @@ func AXIsProcessTrusted() -> Bool { true }
 enum AVCaptureDevice { enum Status { case authorized, notDetermined }; enum Kind { case audio }; static func authorizationStatus(for _: Kind) -> Status { .authorized }; static func requestAccess(for _: Kind, completionHandler _: @escaping (Bool) -> Void) {} }
 struct Agent { var terminal: String, name: String; var app: String? = nil, machine: String? = nil, space: String? = nil; var hello: String? = nil; var status: String? = nil; var place: String { space ?? "" } }
 struct Key { let title = "key", rawValue = "key" }
-enum Settings { static var talkBack = true, fill = false, sounds = true, hinted = false, last: String? = "mac"; static let key = Key() }
+enum Settings { static var talkBack = true, fill = false, sounds = true, hinted = false, last: String? = "mac", style = "spotlight"; static let key = Key() }
 enum Paths { static let node = "node"; static func helper(_ p: String) -> String { p }; static func model() -> String? { nil } }
 // The talk key, through the real Gesture, on a made-up clock. down(): a press held long enough to talk.
 @MainActor final class Keys {
@@ -54,7 +54,7 @@ enum Voice {
   var lostKeyboard = {}, keyboard: [Bool] = [], lastArg: [String: Any] = [:]
   func ui(_ fn: String, _ a: Any? = nil) { let d = a as? [String: Any]; did.append(fn + (d?["of"].map { " \($0)" } ?? "")); if let d { last[fn] = d }; if let a { lastArg[fn] = a } }
   var typed = ""; func value(_ got: @escaping (String) -> Void) { got(typed) }
-  var selected = ""; func unselect() { selected = ""; did.append("unselect") }; func show() { up = true }; func hide() { up = false; opened = false }; func shrink() { opened = false; did.append("shrink") }; func listening(_: Bool) {}; func takeKeyboard() { keyboard.append(true); hasKeyboard = true }; func giveKeyboardBack() { keyboard.append(false); hasKeyboard = false }; func open(_: NSMenu, right _: Double, bottom _: Double) {}
+  var selected = ""; func unselect() { selected = ""; did.append("unselect") }; func show() { up = true }; func hide() { up = false; opened = false }; func shrink() { opened = false; did.append("shrink") }; func listening(_: Bool) {}; var orbClicked = {}, style = "spotlight", status = ""; func handsFree(_ on: Bool) { ui("handsFree", on) }; func level(_ v: Float) { ui("level", v) }; func status(_ s: String) { status = s }; func keyChanged() {}; func takeKeyboard() { keyboard.append(true); hasKeyboard = true }; func giveKeyboardBack() { keyboard.append(false); hasKeyboard = false }; func open(_: NSMenu, right _: Double, bottom _: Double) {}
 }
 
 @main @MainActor struct Check {
@@ -260,6 +260,15 @@ enum Voice {
     do { Run.all = []; let t0 = Talk(); t0.agents.changed(); expect(Run.running("follow") != nil && !t0.bar.up, "it follows the agent from the start, so the bar opens with its messages at once") }
     do { t = start(); answer(t); Run.running("voice")?.end(); t.close(); t.listenForKeys(); t.bar.did = []; t.keys.tapOnly(); let opened = t.bar.did, up = t.bar.up; t.keys.wait()
       expect(up && opened.contains("type") && t.bar.did == opened && t.bar.up, "a tap opens it at once, and the end of the double-tap wait (280 ms) changes nothing on screen: \(t.bar.did)"); t.close() }
+    // The Orb's dot (0.8.8): how it is at rest, from how the agent works; a click on it is a tap of the talk key.
+    do { t = start(); answer(t); Run.running("voice")?.end(); t.close()
+      let w = { () -> Run? in Run.all.last { $0.on && $0.args == ["working.mjs", "t1"] } }
+      w()?.say(["working": true, "doing": "Run the checks"]); expect(t.bar.status == "working", "the dot: working")
+      w()?.say(["working": false, "doing": ""]); expect(t.bar.status == "idle", "then idle")
+      w()?.say(["working": false, "doing": "", "needs": true]); expect(t.bar.status == "needs", "it needs you")
+      w()?.say(["working": false, "doing": ""]); expect(t.bar.status == "idle", "answered elsewhere: idle again"); t.close()
+      t.bar.did = []; t.bar.orbClicked(); expect(t.bar.did.contains("type") && t.bar.hasKeyboard && t.bar.up, "a click on the dot opens it for typing")
+      t.bar.did = []; t.bar.orbClicked(); expect(t.bar.did.contains("untype"), "another closes it"); t.close() }
     // The first-run hint: only until you've talked to an agent from this Mac.
     Settings.hinted = false; t = start(); expect(Settings.hinted && (t.bar.lastArg["hint"] as? [String: Any])?["hint"] as? String == "", "talked once: the hint goes for good")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)

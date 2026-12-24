@@ -1,13 +1,13 @@
 // Checks the bar opened for typing (Resources/bar.html in Bar.swift, as a tap of the talk key opens it): the last messages, the
 // / and @ lists, answering a question with keys, words being put together by an input method, hands-free, and that the panel
 // takes the keyboard and hears when it's taken away. The window is far off the screen, and see-through.
-//   mkdir -p .build/q && cp Resources/bar.html .build/q/ && swiftc -swift-version 5 -parse-as-library checks/quickbar.swift Sources/YoLasso/Bar.swift -o .build/q/check && .build/q/check [folder]
+//   mkdir -p .build/q && cp Resources/{bar.html,menubar.png} .build/q/ && swiftc -swift-version 5 -parse-as-library checks/quickbar.swift Sources/YoLasso/{Bar,Orb}.swift -o .build/q/check && .build/q/check [folder]
 // With a folder after it, it also puts pictures there: typing, the / list, a question, hands-free.
 import AppKit
 import WebKit
 
 struct Key { let title = "Right Option" }
-enum Settings { static let key = Key(); static var talkBack = true, hinted = false, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
+enum Settings { static let key = Key(); static var talkBack = true, hinted = false, pos: CGPoint? = CGPoint(x: -30000, y: 100), style = "spotlight" }
 enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; static let data = NSTemporaryDirectory() + "yolasso-quickbar-\(getpid())" }
 
 @main @MainActor struct Check {
@@ -17,7 +17,7 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
   static func main() {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory)
     let bar = Bar(); bar.screens = { [NSRect(x: -40000, y: -40000, width: 80000, height: 80000)] }
-    let panel = NSApp.windows.first { $0 is NSPanel }!, web = panel.contentView as! WKWebView
+    let panel = NSApp.windows.first { $0 is NSPanel && $0.contentView is WKWebView }!, web = panel.contentView as! WKWebView
     var got: [[String: Any]] = [], lost = 0
     bar.message = { m in if m["h"] == nil, m["editable"] == nil, m["name"] == nil, m["rest"] == nil, m["drag"] == nil, m["still"] == nil, m["selected"] == nil { got.append(m) } }
     bar.lostKeyboard = { lost += 1 }
@@ -145,6 +145,84 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     bar.ui("chat", ["of": "t11 a", "items": [["kind": "outside", "text": "More", "messages": 2]]]); wait(0.3); got = []
     _ = js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })); 1"); wait(0.15)
     expect(last("submit") as? String == "Catch me up", "⌘↵ does it too, while it's there"); bar.ui("untype")
+
+    // ---- The Orb (0.8.8): the same page, gestures and data; the card at the bottom right above its dot, its line at the bottom and
+    // the rest above it. On a made-up screen far off this one. With a folder, a picture of each state as it looks on a screen.
+    let off = NSRect(x: -30000, y: -30000, width: 1440, height: 900); bar.corner = { off }; bar.glow.screens = { [off] }
+    var rests = 0; let told = bar.message; bar.message = { m in if m["rest"] != nil { rests += 1 }; told(m) }
+    let above = { (a: String, b: String) in js("(() => { const x = document.querySelector('\(a)').getBoundingClientRect(), y = document.querySelector('\(b)').getBoundingClientRect(); return x.height > 0 && x.bottom <= y.top + 1 ? 1 : 0 })()") == "1" }
+    let atBottom = { js("(() => { const c = document.getElementById('card').getBoundingClientRect(), r = document.getElementById('row').getBoundingClientRect(); return Math.abs(c.bottom - 1 - r.bottom) < 1.5 ? 1 : 0 })()") == "1" }
+    // What it looks like on a screen: a desktop, the glow's windows and the dot (as the window server has them), and the card.
+    typealias Grab = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    let grabber = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage").map { unsafeBitCast($0, to: Grab.self) }
+    let grab = { (w: NSWindow) -> CGImage? in grabber?(.null, 1 << 3, UInt32(w.windowNumber), 1 | 1 << 3)?.takeRetainedValue() }      // just that window, as drawn, at full resolution
+    let orbShot = { (name: String) in
+      guard CommandLine.arguments.count > 1 else { return }
+      _ = js("document.getElementById('card').style.animation = 'none'; document.getElementById('card').style.transition = 'none'; document.querySelectorAll('.thrown').forEach((e) => e.classList.remove('thrown')); 1"); wait(0.7)
+      var card: NSImage?, done = !bar.visible; if bar.visible { bar.picture { card = $0; done = true } }; while !done { wait(0.05) }
+      let pic = NSImage(size: off.size); pic.lockFocus(); let all = NSRect(origin: .zero, size: off.size)
+      NSGradient(colors: [NSColor(srgbRed: 0.08, green: 0.1, blue: 0.18, alpha: 1), NSColor(srgbRed: 0.04, green: 0.05, blue: 0.09, alpha: 1)])!.draw(in: all, angle: -70)
+      for (x, y, r, c) in [(430.0, 90.0, 700.0, NSColor(srgbRed: 0.23, green: 0.16, blue: 0.42, alpha: 0.9)), (1220, 680, 560, NSColor(srgbRed: 0.11, green: 0.31, blue: 0.48, alpha: 0.8)), (930, 40, 480, NSColor(srgbRed: 0.48, green: 0.18, blue: 0.31, alpha: 0.6))] {
+        NSGradient(colors: [c, c.withAlphaComponent(0)])!.draw(fromCenter: NSPoint(x: x, y: y), radius: 0, toCenter: NSPoint(x: x, y: y), radius: r, options: [])
+      }
+      let win = NSRect(x: 150, y: 170, width: 860, height: 560); NSColor(srgbRed: 0.106, green: 0.118, blue: 0.153, alpha: 1).setFill(); NSBezierPath(roundedRect: win, xRadius: 12, yRadius: 12).fill()      // an editor behind it
+      NSColor(srgbRed: 0.137, green: 0.149, blue: 0.184, alpha: 1).setFill(); NSBezierPath(roundedRect: NSRect(x: win.minX, y: win.maxY - 30, width: win.width, height: 30), xRadius: 12, yRadius: 12).fill()
+      for (i, c) in [NSColor.systemRed, .systemYellow, .systemGreen].enumerated() { c.setFill(); NSBezierPath(ovalIn: NSRect(x: win.minX + 14 + Double(i) * 20, y: win.maxY - 21, width: 12, height: 12)).fill() }
+      for i in 0..<16 { NSColor(srgbRed: 0.45, green: 0.5, blue: 0.62, alpha: 0.35).setFill(); NSBezierPath(roundedRect: NSRect(x: win.minX + 24 + Double(i % 3) * 18, y: win.maxY - 60 - Double(i) * 28, width: Double([300, 420, 220, 360, 180][i % 5]), height: 9), xRadius: 4, yRadius: 4).fill() }
+      let put = { (img: CGImage?, f: NSRect) in if let img { NSImage(cgImage: img, size: f.size).draw(in: f.offsetBy(dx: -off.minX, dy: -off.minY)) } }
+      if bar.glow.on { bar.glow.windows.forEach { put(grab($0), $0.frame) } }
+      if let card, let f = NSApp.windows.first(where: { $0 is NSPanel && $0.contentView is WKWebView })?.frame { card.draw(in: f.offsetBy(dx: -off.minX, dy: -off.minY)) }
+      if bar.dot.visible { put(grab(bar.dot.panel), bar.dot.panel.frame) }
+      pic.unlockFocus()
+      if let t = pic.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[1] + "/orb-\(name).png")) }
+      _ = js("document.getElementById('card').style.animation = ''; document.getElementById('card').style.transition = ''; 1")
+    }
+    let with = { (name: String) in bar.ui("who", ["name": name]); bar.ui("agents", ["current": name, "list": [["terminal": name, "name": name, "status": "idle", "place": ""]]]); type("") }
+    bar.ui("reset"); with("yolasso"); bar.ui("idle", ["stopped": true]); bar.hide(); wait(0.2)
+    bar.style = "orb"; wait(0.3)
+    expect(js("document.body.classList.contains('orb') ? 1 : 0") == "1", "orb: the page knows")
+    expect(bar.dot.visible && !bar.visible && bar.dot.size == 14, "at rest: only the dot, small"); orbShot("1-rest")
+    bar.status("working"); wait(0.4); expect(bar.dot.size == 40, "an agent working: the dot is bigger"); orbShot("2-rest-working"); bar.status("idle")
+    // A reply: a card above the dot, your words and its answer, that asks to go after the time to read it (Talk.putAway, unless the mouse is on it).
+    bar.ui("chat", ["of": "t1 o", "items": [["kind": "you", "text": "Is 0.8.7 up on the website yet?"], ["kind": "say", "text": "Yes. **0.8.7** has been on yolasso.app since 9:30, and the appcast points at it."]]]); bar.show(); wait(0.5)
+    expect(atBottom() && above("#feed", "#row") && shown("#feed"), "a reply: the card's line at the bottom, the conversation above it")
+    expect(bar.dot.size == 52, "the dot is big while the card is up")
+    rests = 0; bar.ui("rest", 300); wait(0.5); expect(rests == 1, "it asks to go once the reply's been read")
+    orbShot("3-reply"); bar.ui("away"); wait(0.3); expect(js("document.getElementById('card').classList.contains('away') ? 1 : 0") == "1", "and fades"); bar.hide(); wait(0.2)
+    // It needs you: the question, to click or answer with 1–9; it doesn't ask to go.
+    bar.ui("reset"); with("yolasso-phone"); bar.status("needs")
+    bar.ui("chat", ["of": "t2 o", "items": [["kind": "you", "text": "Publish the phone bundle when the tests pass"], ["kind": "say", "text": "All 214 tests pass. The bundle is signed."]]])
+    bar.ui("ask", ["kind": "choice", "id": "q20", "summary": "Push it?", "questions": [["question": "Push the signed bundle to yolasso.app/phone now?", "options": [["label": "Yes, push it", "description": "live for every phone"], ["label": "Not yet", "description": "keep it local"], ["label": "Something else…", "other": true]]]]]); bar.ui("asking", true); bar.show(); wait(0.5)
+    expect(shown("#ask") && above("#ask", "#row") && atBottom() && js("document.querySelectorAll('#ask .opt').length") == "3", "needs you: the choices above the line")
+    expect(js("document.querySelector('#ask .hint').textContent").contains("Click an answer"), "to click, without the keyboard"); rests = 0; wait(0.4); expect(rests == 0, "and it stays"); orbShot("4-needs-you")
+    got = []; _ = js("document.querySelector('#ask .opt[data-i=\"0\"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 1"); wait(0.15)
+    expect(((last("answer") as? [String: Any])?["answers"] as? [[String: Any]])?.first?["pick"] as? Int == 1, "a click answers")
+    bar.ui("asking", false); bar.ui("ask", ["kind": "none"]); bar.status("idle"); bar.hide(); wait(0.2)
+    // Holding the key: the screen's edges glow with your voice, and the card is only its line, with your words.
+    bar.ui("reset"); with("daytrading-hub"); bar.ui("listen"); bar.show(); bar.listening(true); bar.ui("live"); bar.ui("words", "run noise trend on one year")
+    for v in [0.3, 0.6, 0.75] as [Float] { bar.level(v); wait(0.05) }; wait(0.5)
+    expect(bar.glow.on && bar.glow.windows.count == 1 && bar.glow.windows.allSatisfy { $0.isVisible && $0.ignoresMouseEvents && !$0.canBecomeKey }, "talking: the edges glow, click-through, never key")
+    expect(!shown("#feed") && atBottom() && js("document.getElementById('t').value") == "run noise trend on one year", "the card is only its line, with what you're saying"); orbShot("5-hold-to-talk")
+    bar.handsFree(true); bar.ui("words", "okay next, make the bar keep an unsent draft for five minutes"); bar.level(0.5); wait(0.4)
+    expect(bar.dot.locked && shown("#hf"), "hands-free: the lock, on the dot and the line"); orbShot("6-hands-free")
+    bar.handsFree(false); bar.listening(false); bar.ui("idle", ["stopped": true]); wait(0.5); expect(!bar.glow.on, "the glow goes"); bar.hide(); wait(0.2)
+    // A tap: the card opens into a compact chat with the cursor in it; / and @ and Catch me up work as in the bar.
+    bar.ui("reset"); with("yo lasso building")
+    bar.ui("chat", ["of": "t3 o", "items": [["kind": "you", "text": "is 0.8.3 ready?"], ["kind": "say", "text": "Yes. **0.8.3** is built, signed and notarised. The chat bundle now updates itself every 3 hours."],
+      ["kind": "you", "text": "does it keep the draft if I close the window?"], ["kind": "say", "text": "It does. The page stays loaded for 5 minutes after you close it, so your draft and scroll position are still there."],
+      ["kind": "outside", "text": "Fix the bar", "messages": 3, "summary": "Moved the bar to the top centre and made it one size."]]])
+    bar.show(); bar.ui("type", ["key": "Right Option", "name": "yo lasso building"]); bar.takeKeyboard(); type(""); wait(0.5)
+    expect(js("document.activeElement.id") == "t" && js("document.getElementById('t').readOnly ? 0 : 1") == "1", "a tap: the cursor is in the field")
+    expect(above("#feed", "#row") && above("#keys", "#row") && atBottom() && shown("#keys"), "the chat above the line, and what the keys do")
+    expect(js("document.querySelector('#feed > .outside .catch')?.textContent") == "↻ Catch me up", "Catch me up is there"); orbShot("7-typing")
+    bar.ui("agents", ["current": "t3", "list": [["terminal": "t3", "name": "yo lasso building", "status": "idle", "place": ""], ["terminal": "t4", "name": "daytrading-hub", "status": "working", "place": ""], ["terminal": "t5", "name": "yolasso-phone", "status": "blocked", "place": ""]]])
+    type("@day"); expect(shown("#menu") && above("#menu", "#row") && js("document.querySelector('#menu .it.sel .nm').textContent") == "daytrading-hub", "@ lists the agents above the line"); orbShot("8-at-switch")
+    got = []; key("Enter", false); expect(last("pick") as? String == "t4", "and Enter switches")
+    type("/"); expect(shown("#menu") && js("document.querySelectorAll('#menu .it').length") != "0", "/ lists the commands"); type("")
+    got = []; _ = js("document.querySelector('#feed > .outside .catch').click(); 1"); wait(0.15); expect(last("submit") as? String == "Catch me up", "and Catch me up sends")
+    bar.ui("untype"); bar.giveKeyboardBack(); bar.hide(); wait(0.2)
+    // Back to the Spotlight bar, at once: the same page.
+    bar.style = "spotlight"; wait(0.3); expect(js("document.body.classList.contains('orb') ? 1 : 0") == "0" && !bar.dot.visible, "Spotlight again")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

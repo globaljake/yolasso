@@ -1,12 +1,12 @@
 // Checks the bar's window (Bar.swift) with its real page: where clicks go, when the x is there, and that none of it takes the
 // keyboard. The window is far off the screen, and see-through.
-//   mkdir -p .build/w && cp Resources/bar.html .build/w/ && swiftc -swift-version 5 -parse-as-library checks/window.swift Sources/YoLasso/Bar.swift -o .build/w/check && .build/w/check [folder]
+//   mkdir -p .build/w && cp Resources/bar.html .build/w/ && swiftc -swift-version 5 -parse-as-library checks/window.swift Sources/YoLasso/{Bar,Orb}.swift -o .build/w/check && .build/w/check [folder]
 // With a folder after it, it also puts pictures of the speaker there: talk back on, speaking, and off.
 import AppKit
 import WebKit
 
 struct Key { let title = "Right Option" }
-enum Settings { static let key = Key(); static var talkBack = true, hinted = false, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
+enum Settings { static let key = Key(); static var talkBack = true, hinted = false, pos: CGPoint? = CGPoint(x: -30000, y: 100), style = "spotlight" }
 enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; static let data = NSTemporaryDirectory() + "yolasso-window-\(getpid())" }
 // Files being dragged: only what the bar asks of a drag is real, the pasteboard with them.
 final class Dragged: NSObject, NSDraggingInfo {
@@ -24,7 +24,7 @@ final class Dragged: NSObject, NSDraggingInfo {
   static func wait(_ s: Double) { RunLoop.main.run(until: Date() + s) }
   static func main() {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory)
-    let bar = Bar(); bar.screens = { [NSRect(x: -40000, y: -40000, width: 80000, height: 80000)] }; let panel = NSApp.windows.first { $0 is NSPanel }!; var got: [String] = []
+    let bar = Bar(); bar.screens = { [NSRect(x: -40000, y: -40000, width: 80000, height: 80000)] }; let panel = NSApp.windows.first { $0 is NSPanel && $0.contentView is WKWebView }!; var got: [String] = []
     bar.message = { got += $0.keys.filter { !["h", "editable", "right", "bottom", "name", "still", "focused", "rest", "drag", "selected"].contains($0) } }
     var cursors: [NSCursor] = [], keys: [Bool] = []; bar.cursor = { cursors.append($0) }; bar.keyboard = { keys.append($0) }      // yours stay as they are
     panel.alphaValue = 0; panel.orderFrontRegardless(); wait(2)
@@ -228,6 +228,56 @@ final class Dragged: NSObject, NSDraggingInfo {
       expect(panel.alphaValue == 1 && (frames.first { $0.alpha >= 0.999 }?.t ?? 1) < 0.25, "in full within a quarter second: \(frames.map { String(format: "%.0f:%.2f", $0.t * 1000, $0.alpha) })")
       print("opens: " + frames.map { String(format: "%.0fms %.2f", $0.t * 1000, $0.alpha) }.joined(separator: ", "))
       bar.ui("untype"); bar.hide(); panel.alphaValue = 0; panel.orderFrontRegardless()
+    }
+    // The Orb (0.8.8, Orb.swift), on a made-up screen far off this one: the card at the bottom right above its dot, its line at the
+    // bottom; the dot there at rest too; while you talk, a glow over each screen that clicks go through and that never takes the keyboard.
+    do {
+      let off = NSRect(x: -30000, y: -30000, width: 1440, height: 900); bar.corner = { off }; bar.glow.screens = { [off, off.offsetBy(dx: 1440, dy: 0)] }
+      var orbClicks = 0; bar.orbClicked = { orbClicks += 1 }
+      bar.ui("reset"); bar.ui("who", ["name": "calendar"]); bar.ui("idle", ["stopped": true]); bar.style = "orb"; bar.show(); wait(0.6)
+      expect(js("document.body.classList.contains('orb')") as? Bool == true, "the page is in the Orb's style")
+      expect(panel.frame.width == 400 + 48 && panel.frame.maxX == off.maxX - 20 + 24 && panel.frame.minY == off.minY + 88 - 24, "orb: 400 wide at the bottom right, above the dot: \(panel.frame)")
+      expect(bar.dot.visible && bar.dot.panel.frame.midX == off.maxX - 46 && bar.dot.panel.frame.midY == off.minY + 46 && !bar.dot.panel.canBecomeKey && bar.dot.panel.styleMask.contains(.nonactivatingPanel), "its dot is there, and never takes the keyboard: \(bar.dot.panel.frame)")
+      let line = { () -> Double in lasso.convert(lasso.bounds, to: nil).midY }      // from the window's bottom
+      expect(abs(line() - 53) < 1, "the lasso is on its line at the bottom: \(line())")
+      let bottom0 = panel.frame.minY
+      for (what, on, undo) in states {
+        on(); wait(0.5)
+        expect(panel.frame.width == 400 + 48, "orb, \(what): 400 wide"); expect(abs(panel.frame.minY - bottom0) < 0.01, "orb, \(what): its bottom stays put"); expect(abs(line() - 53) < 1, "orb, \(what): the lasso stays on its line")
+        expect(js("(() => { const c = document.getElementById('card').getBoundingClientRect(), r = document.getElementById('row').getBoundingClientRect(); return Math.abs(c.bottom - 1 - r.bottom) < 1.5 ? 1 : 0 })()") as? Int == 1, "orb, \(what): the line is the card's bottom")
+        if what == "a question" { expect(!panel.canBecomeKey, "orb: a question shows by itself, without the keyboard") }
+        undo(); wait(0.3)
+      }
+      // Where clicks go: the lasso on the bottom line talks, the x is at the top left, and the card doesn't move when you drag it.
+      let ch = panel.frame.height - 48
+      mouse(200, ch - 20); expect(click(30, ch - 28, 1) == ["talk"], "orb: a click on the lasso talks"); mouse(200, ch - 20); expect(click(2, 2, 1) == ["close"], "the x is at the top left")
+      let f0 = panel.frame, pos0 = Settings.pos, start = panel.convertPoint(toScreen: at(200, ch - 28)); var m = start; bar.mouse = { m }
+      for (t, d) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, 30.0), (.leftMouseDragged, 90.0), (.leftMouseUp, 90.0)] {
+        m = NSPoint(x: start.x - d, y: start.y + d); panel.sendEvent(NSEvent.mouseEvent(with: t, location: panel.convertPoint(fromScreen: m), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.15)
+      }
+      bar.mouse = { NSEvent.mouseLocation }; got = []
+      expect(panel.frame == f0 && Settings.pos == pos0, "orb: dragging doesn't move it, nor where the Spotlight bar goes: \(panel.frame)")
+      // The dot: a click on it comes to Talk (a tap of the talk key); beside it, nothing.
+      let dv = bar.dot.panel.contentView!, mid = NSPoint(x: dv.bounds.midX, y: dv.bounds.midY)
+      for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { bar.dot.panel.sendEvent(NSEvent.mouseEvent(with: t, location: mid, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: bar.dot.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+      expect(orbClicks == 1 && !bar.dot.panel.isKeyWindow, "a click on the dot opens it for typing, and the dot doesn't take the keyboard")
+      expect(dv.hitTest(NSPoint(x: 2, y: 2)) == nil, "its corners are see-through to clicks")
+      // Talking: the glow.
+      expect(!bar.glow.on && bar.glow.windows.allSatisfy { !$0.isVisible }, "no glow until you talk")
+      bar.listening(true); bar.handsFree(true); for v in [0.2, 0.7, 0.9] as [Float] { bar.level(v); wait(0.05) }; wait(0.5)
+      let g = bar.glow.windows
+      expect(bar.glow.on && g.count == 2 && g.map(\.frame) == [off, off.offsetBy(dx: 1440, dy: 0)] && g.allSatisfy { $0.isVisible && $0.alphaValue > 0.99 }, "talking: one glow over each screen: \(g.map(\.frame))")
+      g.forEach { $0.makeKey() }
+      expect(g.allSatisfy { $0.ignoresMouseEvents && !$0.canBecomeKey && !$0.canBecomeMain && !$0.isKeyWindow && $0.styleMask == [.borderless] && !$0.isOpaque }, "which clicks go through, and which never takes the keyboard")
+      expect(bar.dot.live && bar.dot.locked && bar.dot.size == 52, "the dot is big, with the hands-free lock")
+      expect((js("document.getElementById('hf').offsetParent !== null") as? Bool) == true, "and the card's line says hands-free")
+      bar.handsFree(false); bar.listening(false); wait(0.6); expect(!bar.glow.on && g.allSatisfy { !$0.isVisible } && !bar.dot.live, "done talking: the glow fades and goes")
+      // Back to the Spotlight bar, at once.
+      bar.style = "spotlight"; wait(0.5)
+      expect(js("document.body.classList.contains('orb')") as? Bool == false && panel.frame.width == 640 + 48 && !bar.dot.visible, "Spotlight again: 640 wide, no dot")
+      expect(abs(lasso.convert(lasso.bounds, to: nil).midY - (panel.frame.height - 53)) < 1, "and the lasso on its line at the top again")
+      bar.listening(true); wait(0.3); expect(!bar.glow.on, "no glow in the Spotlight bar"); bar.listening(false)
+      bar.hide(); panel.alphaValue = 0; panel.orderFrontRegardless()
     }
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }

@@ -7,11 +7,11 @@ import AVFoundation
   let bar = Bar(), ears = Ears(), keys = Keys(), agents = Agents()
   private var gen = 0, open = false, away = false, finishing = false, clicked = false      // clicked: you're talking by a click on the lasso, not the key
   private var talking = false { didSet { if talking != oldValue { bar.listening(talking); if !talking { handsFree = false } } } }
-  private var handsFree = false { didSet { if handsFree != oldValue { bar.ui("handsFree", handsFree) } } }      // a double tap: talking without holding
+  private var handsFree = false { didSet { if handsFree != oldValue { bar.handsFree(handsFree) } } }      // a double tap: talking without holding
   private var typing = false            // the bar is opened for typing, and has the keyboard
   private var warm: (words: String, live: Bool)?      // the microphone is open for a press that may still turn out to be a tap
   private var filler: Run?
-  private var bridge: Run? { didSet { goQuiet() } }
+  private var bridge: Run? { didSet { goQuiet(); showStatus() } }
   private var speech: Run? { didSet { goQuiet(); if (speech == nil) != (oldValue == nil) { speaker() } } }
   // An agent turned talk back off for you: that happens once its reply is over and has been read out.
   private var quiet = false
@@ -38,6 +38,7 @@ import AVFoundation
     bar.swipedAway = { [self] in log("swiped away"); close() }
     bar.dropped = { [self] in attach($0) }
     bar.lostKeyboard = { [self] in if typing { closeTyping() } }      // a click somewhere else
+    bar.orbClicked = { [self] in if typing { closeTyping() } else if talking { release() } else if tryOut == nil { openToType() } }      // the Orb's dot: as a tap of the talk key
     bar.message = { [self] b in
       if b["close"] != nil { close() }
       if b["opened"] != nil { watchOpen() }
@@ -87,7 +88,13 @@ import AVFoundation
     }
   }
 
-  func keyChanged() { bar.ui("hint", ["hint": Bar.hint, "key": Settings.key.title]) }
+  func keyChanged() { bar.ui("hint", ["hint": Bar.hint, "key": Settings.key.title]); bar.keyChanged() }
+  // The quick bar's style (Settings > General): at once, also in the middle of something.
+  func style(_ s: String) { Settings.style = s; bar.style = Settings.style; log("style: \(bar.style)") }
+  // How it is, for the Orb's dot at rest: it needs you, it's working (on your words, or after its answer), or nothing.
+  private func showStatus() {
+    bar.status(asking != nil || work?["needs"] as? Bool == true ? "needs" : bridge != nil || work?["working"] as? Bool == true ? "working" : "idle")
+  }
 
   // ---- you ----
 
@@ -110,7 +117,7 @@ import AVFoundation
     ears.start(file: demo, quiet: demo == nil && Settings.sounds ? Sounds.length : 0, heard: { [self] in bar.ui("live"); log("listening") },
                words: { [self] w in if g == gen { bar.ui("words", w) } },
                failed: { [self] why in if g == gen { deafened(why) } },
-               level: { [self] v in if g == gen, talking { bar.ui("level", v) } })
+               level: { [self] v in if g == gen, talking { bar.level(v) } })
   }
   private func deafened(_ why: String) {
     log("ears: \(why)"); talking = false; finishing = false; keys.escape(on: asking != nil); Sounds.play(.error)
@@ -136,7 +143,7 @@ import AVFoundation
     ears.start(quiet: 0, heard: { [self] in if warm != nil { warm?.live = true } else if talking { bar.ui("live") } },
                words: { [self] w in if warm != nil { warm?.words = w } else if talking { bar.ui("words", w) } },
                failed: { [self] why in if warm != nil { warm = nil; log("ears, warm: \(why)") } else if talking { deafened(why) } },
-               level: { [self] v in if talking { bar.ui("level", v) } })
+               level: { [self] v in if talking { bar.level(v) } })
   }
   private func cool() { guard warm != nil else { return }; warm = nil; ears.cancel() }
   // It's talking after all: as press(), with the microphone already open. The start sound now, heard as silence.
@@ -321,7 +328,7 @@ import AVFoundation
     guard tryOut == nil, demo == nil, let t = agents.target?.terminal else { follower?.stop(); worker?.stop(); followed = nil; chat = nil; news = []; work = nil; return }
     guard followed != t else { return }
     let other = followed != nil
-    follower?.stop(); worker?.stop(); followed = t; chat = nil; news = []; work = nil; bar.ui("work", ["working": false, "gone": true])
+    follower?.stop(); worker?.stop(); followed = t; chat = nil; news = []; work = nil; bar.ui("work", ["working": false, "gone": true]); showStatus()
     if other, speech != nil { hush() }      // moved on your phone
     follower = Run(Paths.node, [Paths.helper("agents.mjs"), "follow", t], line: { [self] s in
       guard let m = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
@@ -330,7 +337,7 @@ import AVFoundation
     }, ended: { [self] _ in followed = nil })
     worker = Run(Paths.node, [Paths.helper("working.mjs"), t], line: { [self] s in
       guard followed == t, let m = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
-      work = m; showWork(); needsYou(m["needs"] as? Bool == true, of: t)
+      work = m; showWork(); showStatus(); needsYou(m["needs"] as? Bool == true, of: t)
     })
   }
   // ---- it needs you: the bar comes up by itself with its question, without the keyboard, and stays until it's answered or you
@@ -343,7 +350,7 @@ import AVFoundation
     quick(["prompt", t]) { [self] r in
       let kind = r["kind"] as? String ?? "none", id = r["id"] as? String ?? r["summary"] as? String ?? kind
       guard kind != "none", r["ok"] as? Bool != false, id != closedAsk, asking == nil, followed == t, agents.target?.terminal == t, !talking, !typing, tryOut == nil else { return }
-      log("it needs you"); asking = id
+      log("it needs you"); asking = id; showStatus()
       if !open { bar.ui("reset"); shown = nil }
       bar.show(); open = true; away = false; sync()
       bar.ui("ask", r); bar.ui("asking", true); keys.escape(on: true)
@@ -352,7 +359,7 @@ import AVFoundation
   // Answered, here or anywhere else: it goes, as a reply does.
   private func settleAsk() {
     guard asking != nil else { return }
-    asking = nil; bar.ui("asking", false)
+    asking = nil; bar.ui("asking", false); showStatus()
     if !typing { bar.ui("ask", ["kind": "none"]) }
     if !talking { keys.escape(on: false) }
     if open, !typing, !talking { bar.ui("rest", 2000) }
@@ -451,7 +458,7 @@ import AVFoundation
     if talking { ears.cancel(); Sounds.play(.back) }
     talking = false; finishing = false
     stopSpeech(); bridge?.stop(); bridge = nil
-    if let a = asking { closedAsk = a; asking = nil; bar.ui("asking", false) }      // closed: that question doesn't come back
+    if let a = asking { closedAsk = a; asking = nil; bar.ui("asking", false); showStatus() }      // closed: that question doesn't come back
     keys.escape(on: false); bar.hide(); open = false; away = false
     files = []; showFiles()      // the x is "never mind" for them too
   }

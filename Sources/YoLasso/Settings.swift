@@ -33,6 +33,9 @@ enum Settings {
     }
     set { store.set(newValue.map { ["x": $0.x, "y": $0.y] }, forKey: "quickBarPos"); store.removeObject(forKey: "barPos") }
   }
+  // The quick bar's look (0.8.8): "spotlight", the bar at the top centre, or "orb", a dot at the bottom right with the replies in a card
+  // above it and the screen's edges glowing while you talk (Orb.swift).
+  static var style: String { get { store.string(forKey: "barStyle") == "orb" ? "orb" : "spotlight" } set { store.set(newValue == "orb" ? "orb" : "spotlight", forKey: "barStyle") } }
   static var hinted: Bool { get { value("hinted") as? Bool ?? false } set { store.set(newValue, forKey: "hinted") } }      // you've talked to an agent from this Mac: the bar stops saying how
   static var key: TalkKey {
     get { TalkKey(rawValue: store.string(forKey: "key") ?? "") ?? .rightOption }

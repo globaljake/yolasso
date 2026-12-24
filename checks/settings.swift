@@ -6,7 +6,7 @@ import AppKit
 import WebKit
 
 func log(_: String) {}
-enum Settings { static var talkBack = true, fill = false, sounds = true, awake = false, phone = false, ready = true, voice = "Harper", key = TalkKey.rightOption, updates = true, looked = Date.distantPast }
+enum Settings { static var talkBack = true, fill = false, sounds = true, awake = false, phone = false, ready = true, voice = "Harper", key = TalkKey.rightOption, updates = true, looked = Date.distantPast, style = "spotlight" }
 enum Model { static func fingerprint(_: URL) -> String? { "" } }
 enum Bar { static func json(_ v: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: v), as: UTF8.self) } }
 enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-check-\(getpid())"; static func helper(_ p: String) -> String { p } }
@@ -29,7 +29,7 @@ struct Agent: Equatable { var terminal: String, name: String; var app: String? =
 }
 @MainActor final class Talk {
   let agents = Agents(); var sampling: String?, keys = 0
-  func sample(_ v: String) { sampling = v }; func hush() { sampling = nil }; var hushed = 0; func talkBack(_ on: Bool) { Settings.talkBack = on; if !on { hushed += 1 } }; func keyChanged() { keys += 1 }
+  func sample(_ v: String) { sampling = v }; func hush() { sampling = nil }; var hushed = 0; func talkBack(_ on: Bool) { Settings.talkBack = on; if !on { hushed += 1 } }; func keyChanged() { keys += 1 }; func style(_ s: String) { Settings.style = s }
 }
 @MainActor final class Setup { static let steps = ["welcome"]; var opened: [String] = []; func open(_ at: String? = nil) { opened.append(at ?? "where you were") } }
 enum Voice {
@@ -60,6 +60,11 @@ enum Voice {
     expect(text("h1") == "General" && js("document.querySelector('nav [aria-current=page]').innerText") == "General" && js("document.querySelectorAll('nav button').length") == "6", "it opens at General: \(text("h1"))")
     // What's changed here is there at once, and what's changed somewhere else shows up here.
     expect(js("document.querySelector('[data-act=speak]')") == "" && !text().contains("Conversation mode"), "no conversation mode to turn off")
+    // The quick bar's style (0.8.8): a choice under Display, applied at once (Talk.style), and shown when it changes elsewhere.
+    expect(js("document.querySelector('select[data-act=style]').value") == "spotlight" && text().contains("Display"), "Style: the Spotlight bar by default")
+    _ = js("(() => { const e = document.querySelector('select[data-act=style]'); e.value = 'orb'; e.dispatchEvent(new Event('change', { bubbles: true })); return 1 })()"); wait(0.8)
+    expect(Settings.style == "orb" && js("document.querySelector('select[data-act=style]').value") == "orb" && text().contains("glow while you talk"), "Orb, at once: \(Settings.style)")
+    Settings.style = "spotlight"; wait(0.8); expect(js("document.querySelector('select[data-act=style]').value") == "spotlight", "changed somewhere else")
     click("[data-act=fill]"); expect(Settings.fill && on("fill"), "a switch works at once"); _ = js("document.querySelector('[data-act=fill]').focus()"); Settings.fill = false; wait(0.8); expect(!on("fill"), "changed somewhere else"); expect(js("document.activeElement.dataset.act") == "fill", "and the keyboard stays where it was")
     click("[data-act=login]"); expect(s.now.login == .waiting && text().contains("macOS wants your OK"), "as macOS has it"); Login.state = .off; wait(0.8); expect(!on("login") && !text().contains("macOS wants"), "also when you change it there")
     click("[data-act=setup]"); Settings.ready = false; wait(0.8); expect(text().contains("Finish it"), "not through setup yet"); click("[data-act=setup]"); expect(setup.opened == ["welcome", "where you were"], "onboarding again, or on from where you were: \(setup.opened)"); setup.opened = []; Settings.ready = true

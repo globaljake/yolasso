@@ -201,6 +201,17 @@
   #lately { display: none; margin: 2px 18px 12px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.04); border: .5px solid var(--line); color: var(--dim); font-size: 13px; line-height: 1.4; }
   #lately.on { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } #lately b { color: #c7ccd8; font-weight: 600; }
   .typing.menu #lately { display: none !important; }
+  /* ---- The Orb (0.8.8, concept B; Orb.swift): the same card, 400 wide at the bottom right above its dot. Its line is at the
+     bottom, where the card stays put, and the rest grows upward from it: the conversation, a question, the lists, the keys. While
+     you talk (the screen's edges glow) it's only that line, unless you're typing too. Nothing to drag it by. */
+  body.orb { cursor: default; } body.orb:active { cursor: default; }
+  .orb #card { display: flex; flex-direction: column; border-radius: 20px; }
+  .orb #row { order: 20; height: 56px; } .orb #sep { order: 19; margin: 8px 0 0; } .orb #tray { order: 18; } .orb #lhint { order: 17; padding-top: 10px; } .orb #keys { order: 16; padding-top: 2px; }
+  .orb #t { font-size: 16px; font-weight: 400; letter-spacing: 0; }
+  .orb :is(#keys, #lhint) { gap: 14px; white-space: nowrap; } .orb #keys .r { display: none; }      /* one line in 400: Esc is on the line itself */
+  .orb #card:has(> :is(#menu, #note, #feed, #lately, #ask, #work, #status, #tray).on) { padding-top: 10px; }      /* room over what's above the line */
+  .orb.listening:not(.typing) :is(#feed, #lately, #work, #status) { display: none !important; }
+  .orb.listening:not(.typing) #card { padding-top: 0; } .orb.listening:not(.typing) #ask.on { margin-top: 10px; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style></head>
 <body>
@@ -529,6 +540,8 @@ __SYNC__
   window.ui = {   // called by Talk.swift
     rest,
     hint(m) { HINT = m.hint; KEY = m.key || KEY; },
+    // The Spotlight bar or the Orb (Bar.swift style): only where things are differs.
+    style(s) { document.body.classList.toggle('orb', s === 'orb'); resize(); },
     away() { $('card').classList.add('away'); },
     // It came up by itself for a question (Talk.swift needsYou): the question under its top line, to click, without the keyboard.
     asking(on) { document.body.classList.toggle('asking', on); if (on && !typing) say('idle', `${who || 'Your agent'} needs you`); else if (!typing) say('idle', HINT); showAsk(); resize(); },
@@ -794,6 +807,7 @@ __SYNC__
   $('t').addEventListener('input', () => { if (typing) findMenu(); });
   $('menu').addEventListener('mousedown', (e) => { const r = e.target.closest('.it'); e.preventDefault(); if (r) pick(+r.dataset.i); });
   $('ask').addEventListener('mousedown', (e) => { const o = e.target.closest('.opt'); e.preventDefault(); if (o) pickAsk(+o.dataset.i); });
+  document.body.classList.toggle('orb', INIT.style === 'orb');
   say('idle', 'One moment…'); resize();
   ui.speaker({ on: INIT.talkBack !== false });
 </script>

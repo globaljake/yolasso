@@ -9,6 +9,7 @@ private final class Panel: NSPanel {
   static let still = 3.0      // px: less is a click
   var mouse = { NSEvent.mouseLocation }, grabs: (NSPoint) -> Bool = { _ in false }, dropped: (NSPoint, Bool) -> Void = { _, _ in }
   var grab: (from: CGPoint, corner: CGPoint, moved: Bool, sure: Bool)?, allowed = false      // corner: the window's top left one
+  var drags = true      // the Orb's card stays by its dot
   var asks: (NSPoint) -> Bool = { _ in false }, copy: () -> Bool = { false }
   // lent: it only has the keyboard for ⌘C. Any other key gives it back; so does another window taking it.
   var lent: () -> Bool = { false }, giveBack: () -> Void = {}, resigned: () -> Void = {}
@@ -19,7 +20,7 @@ private final class Panel: NSPanel {
     case .leftMouseDown: allowed = isKeyWindow; grab = grabs(e.locationInWindow) ? (mouse(), .init(x: frame.minX, y: frame.maxY), false, !asks(e.locationInWindow)) : nil
     case .rightMouseDown: allowed = isKeyWindow
     case .leftMouseDragged:
-      guard let g = grab, g.sure else { break }
+      guard let g = grab, g.sure, drags else { break }
       let m = mouse(), d = CGPoint(x: m.x - g.from.x, y: m.y - g.from.y)
       if hypot(d.x, d.y) > Panel.still { grab?.moved = true }
       return setFrameTopLeftPoint(.init(x: g.corner.x + d.x, y: g.corner.y + d.y))
@@ -144,7 +145,16 @@ enum Drop {
 
   // Spotlight's way (0.8.6): nothing on the screen at rest (the menu-bar icon says how it is), and when it's up, one size in every
   // state: 640 wide at the top centre, 92 under the menu bar, with its 56 tall top line. Only what's under that line grows, downward.
-  private let width = 640.0, margin = 12.0, below = 92.0, rowHeight = 56.0
+  // The Orb (0.8.8, Orb.swift): the same card, 400 wide, at the bottom right above its dot, its line at the bottom; it grows upward.
+  private var width: Double { orb ? 400 : 640 }
+  private let margin = 12.0, below = 92.0, rowHeight = 56.0
+  private let orbGap = 88.0      // from the bottom of the screen to the Orb's card: the dot is under it
+  // "spotlight" or "orb" (Settings.style). Changing it takes effect at once.
+  var style = Settings.style { didSet { if style != oldValue { restyle() } } }
+  var orb: Bool { style == "orb" }
+  let glow = Glow(), dot = OrbDot()
+  var orbClicked: () -> Void = {}
+  var corner: () -> NSRect { get { dot.corner } set { dot.corner = newValue } }      // the visible part of the screen the Orb is on
   private let pad = 24.0      // clear space around the card for its shadow (same number in bar.html)
   private var lasso: Spot!, x: Spot!, editable = false, nameWidth = 0.0
   var mouse: () -> CGPoint { get { panel.mouse } set { panel.mouse = newValue } }
@@ -168,18 +178,18 @@ enum Drop {
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
     panel.allowsToolTipsWhenApplicationIsInactive = true
     panel.grabs = { [weak self] p in self.map { $0.swipe == nil && $0.card.contains(p) && ($0.x.isHidden || !$0.x.has(p)) } ?? false }
-    panel.asks = { [weak self] p in self.map { $0.opened && p.y < $0.card.maxY - $0.rowHeight - 1 } ?? false }
+    panel.asks = { [weak self] p in self.map { $0.opened && !$0.onLine(p) } ?? false }
     panel.copy = { [weak self] in self?.copySelected() ?? false }
     panel.lent = { [weak self] in self?.borrowed ?? false }
     panel.giveBack = { [weak self] in self?.select(""); self?.ui("forget") }
     panel.resigned = { [weak self] in if self?.selected.isEmpty == false { self?.unselect(); self?.borrowed = false; self?.selected = "" }; self?.lostKeyboard() }
     panel.dropped = { [weak self] p, moved in
       guard let self else { return }
-      if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) } else { place() }
+      if moved, !orb { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) } else { place() }
       // A click on words you can edit: then you want to type.
-      if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - rowHeight, p.x > card.minX + 45, p.x < card.maxX - nameWidth { takeKeyboard() }
+      if !moved, editable, !panel.isKeyWindow, onLine(p), p.x > card.minX + 45, p.x < card.maxX - nameWidth { takeKeyboard() }
     }
-    let first = ["hint": Bar.hint, "key": Settings.key.title, "talkBack": Settings.talkBack] as [String: Any]
+    let first = ["hint": Bar.hint, "key": Settings.key.title, "talkBack": Settings.talkBack, "style": style] as [String: Any]
     let html = (try? String(contentsOf: Bundle.main.url(forResource: "bar", withExtension: "html")!, encoding: .utf8)) ?? ""
     let sync = (try? String(contentsOfFile: Paths.helper("sync.js"), encoding: .utf8)) ?? ""
     page.loadHTMLString(html.replacingOccurrences(of: "__SYNC__", with: sync).replacingOccurrences(of: "__INIT__", with: Bar.json(first)), baseURL: nil)
@@ -191,8 +201,27 @@ enum Drop {
     // The lasso's middle where bar.html draws it: the card's edge 1 + padding 12 + half of 34 across, half of the 56 line down.
     lasso = spot(38, 37, 32, "Talk") { [weak self] in self?.message(["talk": true]) }
     x = spot(14, 14, 24, "Close") { [weak self] in self?.message(["close": true]) }; x.isHidden = true
-    place()
+    dot.click = { [weak self] in self?.orbClicked() }; dot.tip = "Hold \(Settings.key.title) to talk · click to type"
+    restyle()
   }
+  // The top line is the card's top in the Spotlight bar, its bottom in the Orb: the lasso sits there, and stays there as it grows.
+  private func onLine(_ p: NSPoint) -> Bool { orb ? p.y < card.minY + rowHeight : p.y > card.maxY - rowHeight }      // p: in the window
+  private func restyle() {
+    let size = 32.0, y = 37.0, flip = page.isFlipped      // the lasso's spot: 37 from the card's top (or bottom), as bar.html draws it
+    let fromTop = orb ? page.bounds.height - y - size : y
+    lasso.frame = .init(x: 38, y: flip ? fromTop : page.bounds.height - fromTop - size, width: size, height: size)
+    lasso.autoresizingMask = orb == flip ? .minYMargin : .maxYMargin      // Spotlight: its top stays; the Orb: its bottom
+    panel.drags = !orb
+    ui("style", style)
+    if !orb { glow.show(false); dot.show(false) } else { dot.show(true); if talkingNow { glow.show(true) } }
+    dot.up = visible; place()
+  }
+  private var talkingNow = false
+  // ---- the Orb's: the glow and the dot while you talk, and how it is at rest ----
+  func handsFree(_ on: Bool) { ui("handsFree", on); glow.handsFree = on; dot.locked = on }
+  func level(_ v: Float) { ui("level", v); if orb { glow.level(v) }; dot.level(v) }
+  func status(_ s: String) { dot.status = s }      // idle | working | needs
+  func keyChanged() { dot.tip = "Hold \(Settings.key.title) to talk · click to type" }
 
   func userContentController(_: WKUserContentController, didReceive m: WKScriptMessage) {
     guard let b = m.body as? [String: Any] else { return }
@@ -230,6 +259,10 @@ enum Drop {
   private func place() {
     guard swipe == nil, let screen = NSScreen.screens.first else { return }   // mid-swipe it is off its spot; it lands at the new size
     let h = min(max(rowHeight, height), 620), v = screen.visibleFrame
+    if orb {      // by its dot, at the bottom right; its bottom stays put and it grows up, as far as the screen goes
+      let c = corner(), h = min(h, max(rowHeight, c.height - orbGap - margin))
+      return panel.setFrame(.init(x: c.maxX - OrbDot.margin - width - pad, y: c.minY + orbGap - pad, width: width + 2 * pad, height: h + 2 * pad), display: true)
+    }
     if panel.grab != nil { return panel.setFrame(.init(x: panel.frame.minX, y: panel.frame.maxY - h - 2 * pad, width: width + 2 * pad, height: h + 2 * pad), display: true) }      // it's in your hand
     let p = Settings.pos.flatMap(seen) ?? CGPoint(x: v.midX - width / 2, y: top - v.maxY + below)
     // Its top stays put and it grows down; low on the screen a conversation goes up a little, instead of off the bottom.
@@ -271,7 +304,7 @@ enum Drop {
         } }
       }
     } else if !fading { panel.alphaValue = 1; panel.orderFrontRegardless() }
-    visible = true; look(mouse())
+    visible = true; dot.up = true; look(mouse())
     guard watch == nil else { return }
     let see = { [weak self] in MainActor.assumeIsolated { if let self { self.look(self.mouse(), pressed: NSEvent.pressedMouseButtons != 0) } } }
     let t = Timer(timeInterval: 1 / 30, repeats: true) { _ in see() }
@@ -279,7 +312,7 @@ enum Drop {
     moves = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { _ in see() }      // at once when it comes onto the bar, so a quick press isn't lost
   }
   func shrink() { opened = false; x.isHidden = !spots[0]; ui("shrink") }
-  func hide() { arriving += 1; fading = false; panel.orderOut(nil); if visible { ui("away") }; visible = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false }
+  func hide() { arriving += 1; fading = false; panel.orderOut(nil); if visible { ui("away") }; visible = false; dot.up = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false }
 
   // ---- where the mouse is, also while you're in another app: only then does the x show, and only on the bar do clicks count ----
 
@@ -296,9 +329,9 @@ enum Drop {
     if lasso.has(q) || (!x.isHidden && x.has(q)) { hand = .pointingHand } else if hand == nil || q != asked || ticks % 8 == 0 {      // now and then also when only what's under it moved
       asked = q
       page.evaluateJavaScript("ui.what(\(q.x), \(panel.frame.height - q.y))") { [weak self] w, _ in
-        guard let self, hand != nil, q == asked else { return }; hand = w as? String == "click" ? .pointingHand : w as? String == "words" ? .iBeam : .openHand
+        guard let self, hand != nil, q == asked else { return }; hand = w as? String == "click" ? .pointingHand : w as? String == "words" ? .iBeam : orb ? .arrow : .openHand
       }
-      hand = hand ?? .openHand
+      hand = hand ?? (orb ? .arrow : .openHand)
     }
     hand.map(cursor)      // each time: the app below sets its own
   }
@@ -313,7 +346,7 @@ enum Drop {
     guard now != spots else { return }
     spots = now; x.isHidden = !(over || opened); ui("over", ["bar": now[0], "lasso": now[1], "x": now[2]])
   }
-  func listening(_ on: Bool) { lasso.name = on ? "Send" : "Talk"; ui("listening", on) }
+  func listening(_ on: Bool) { lasso.name = on ? "Send" : "Talk"; ui("listening", on); talkingNow = on; dot.live = on; if orb { glow.show(on) } }
   // A menu under a spot in the page, its right edge there. Waits until it's closed; the bar stays meanwhile.
   private(set) var menuOpen = false
   func open(_ m: NSMenu, right: Double, bottom: Double) {
