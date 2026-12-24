@@ -223,8 +223,9 @@ async function followOther(t, words, attached, needle) {
   const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? c.size : c.touched])));
   const err = await send(t.address, buildMessage({ words, attached, app: appOf(t), skill: await knowsSkill(t).catch(() => false) }));
   if (err) await fail(err);
-  emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
+  // Written down before saying sent: the phone can leave as soon as it hears that (server.mjs then stops this).
   note(t, (await chatOf(t).catch(() => null))?.id);
+  emit({ ev: 'sent' }); if (busy) emit({ ev: 'queued' });
   const seen = new Set(), done = async () => {
     if (await asksMore(t.address)) { worked = said = false; found = Date.now(); quiet = 0; return; }
     emit({ ev: 'done' }); return leave(0); };
@@ -280,7 +281,7 @@ async function main() {
 
   const err = await send(terminal, buildMessage({ words, attached, skill, full: !!start && !has, app: 'claude-code' }));
   if (err) await fail(err);
-  emit({ ev: 'sent' }); if (t) note(t, loc.id);
+  if (t) note(t, loc.id); emit({ ev: 'sent' });      // written down first: the phone can leave once it hears sent
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
   for (const until = Date.now() + 6000; loc.err && Date.now() < until;) { await sleep(250); loc = await locate(terminal); }
   if (loc.err) {

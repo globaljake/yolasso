@@ -61,7 +61,7 @@ push.init(process.env.YOLASSO_DATA, {
   about: async (t, kind) => {
     if (kind === 'reply') return { name: await getTerminal(t).then((x) => entry(x).name, () => '') };
     const [name, p] = await Promise.all([getTerminal(t).then((x) => entry(x).name, () => ''), promptIn(t).catch(() => null)]);
-    return { name, question: p?.questions?.[0]?.question || p?.title || p?.summary || '' };
+    return { name, question: p?.questions?.[0]?.question || p?.title || p?.summary || '', prompt: p && { kind: p.kind, id: p.id, questions: p.questions } };
   },
 });
 
@@ -232,10 +232,12 @@ const routes = {
     child.stdout.setEncoding('utf8').on('data', (c) => {
       const lines = (buf + c).split('\n'); buf = lines.pop();
       if (!left && last() !== from) { left = true; res.write('data: {"ev":"elsewhere"}\n\n'); }      // you've since talked on another device: show the answer, don't say it
-      for (const l of lines) if (l.trim()) { movedBy(l); res.write(`data: ${l}\n\n`); }
+      for (const l of lines) if (l.trim()) { movedBy(l); if (!res.destroyed) res.write(`data: ${l}\n\n`); }
     });
-    child.on('close', () => { res.write('data: {"ev":"end"}\n\n'); res.end(); });
-    res.on('close', () => child.kill());   // the phone went away: stop following (the agent keeps working)
+    child.on('close', () => { if (!res.destroyed) { res.write('data: {"ev":"end"}\n\n'); res.end(); } });
+    // The phone went away (a notification's reply leaves as soon as it hears sent): stop following a little later, so the
+    // bridge can still send your words again the plain way if the agent didn't know the skill. The agent keeps working.
+    res.on('close', () => setTimeout(() => child.kill(), 20000).unref());
   },
   // A file from the phone: saved, and what it is. Past 100 MB it stops reading and says so.
   'POST /upload': async (q, res, req) => {

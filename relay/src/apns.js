@@ -35,10 +35,14 @@ export async function providerToken(env, now = Date.now()) {
 export function forgetToken() { cached = null; }
 
 // What the phone gets. `terminal`, `computer` and `kind` ride along for the tap that opens the app on that agent.
-export function payload({ kind, title, body, terminal, computer }) {
+// An ask or a reply has a category (the phone's buttons and its Messages-style look) and mutable-content (its Notification
+// Service Extension rewrites it); `sender`, `id`, `choices` and `text` ride along only when given.
+const CATEGORIES = { ask: 'yl.ask', reply: 'yl.message' };
+export function payload({ kind, title, body, terminal, computer, sender, id, choices, text }) {
+  const category = CATEGORIES[kind];
   return {
-    aps: { alert: { title, body }, sound: 'default', 'thread-id': terminal || 'yolasso' },
-    yolasso: { kind, terminal, computer },
+    aps: { alert: { title, body }, sound: 'default', 'thread-id': terminal || 'yolasso', ...(category && { category, 'mutable-content': 1 }) },
+    yolasso: { kind, terminal, computer, ...(sender !== undefined && { sender }), ...(id !== undefined && { id }), ...(choices !== undefined && { choices }), ...(text !== undefined && { text }) },
   };
 }
 

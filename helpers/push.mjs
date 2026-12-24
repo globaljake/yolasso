@@ -38,7 +38,7 @@ let describe = async () => ({ name: '', question: '' }), bubblesOf = async () =>
 
 const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.stringify({ phones }), { mode: 0o600 }); fs.renameSync(file + '.new', file); };
 
-// `dir`: where the key is. `about(terminal, kind)`: {name, question} for the words; `bubbles(terminal)`: the agent's bubbles
+// `dir`: where the key is. `about(terminal, kind)`: {name, question, prompt: {kind, id, questions} for an ask} for the words; `bubbles(terminal)`: the agent's bubbles
 // in your Yo Lasso conversation with it, oldest first, [{text, at}] ([] when there's none); server.mjs gives both. Bubbles
 // from before this started are old. Checks give their own `send` (fetch) and `events` ({listen, streams}).
 export function init(dir, { about, bubbles, send, events: ev } = {}) {
@@ -101,13 +101,27 @@ async function deliver(id, note) {
   return { ok: res.ok, status: res.status, why: res.ok ? '' : body.reason || body.error || `push service said ${res.status}` };
 }
 
+// What the phone can answer right from the notification, for a prompt (prompts.mjs) with one question you pick one answer
+// for: {id, choices: up to 4 [{pick, label}] (pick: its place among the options, 1-based; the "type your own" row left out),
+// text: true when you can type one (a permission's "no, do this instead", or a choice's own row)}; {} when there's nothing.
+const CHOICES = 4, LABEL = 40;
+export function answersFor(p) {
+  const q = p?.questions;
+  if (!/^[0-9a-f]{12}$/.test(p?.id ?? '') || !['permission', 'choice', 'trust'].includes(p.kind) || !Array.isArray(q) || q.length !== 1 || q[0]?.many) return {};
+  const opts = Array.isArray(q[0]?.options) ? q[0].options : [];
+  const choices = opts.map((o, i) => ({ o, pick: i + 1, label: String(o?.label ?? '').replace(/\s+/g, ' ').trim() }))
+    .filter((x) => !x.o?.other && x.label && x.pick <= 20).slice(0, CHOICES).map(({ pick, label }) => ({ pick, label: cut(label, LABEL) }));
+  const text = p.kind === 'permission' || (p.kind === 'choice' && opts.some((o) => o?.other));
+  return choices.length || text ? { id: p.id, ...(choices.length && { choices }), ...(text && { text: true }) } : {};
+}
+
 // A question, or another wait for you (a permission prompt: only its status says so), once per time it stops for you.
 async function needs(terminal, kind) {
   const wants = Object.keys(phones).filter((id) => phones[id].questions && !looking(id));
   asked.add(terminal);
   if (!wants.length) return;
-  const { name, question } = await describe(terminal, kind).catch(() => ({ name: '', question: '' })), who = name || 'An agent';
-  for (const id of wants) await deliver(id, phones[id].full && question ? { kind: 'ask', title: cut(who, TITLE), body: cut(question, BODY), terminal } : { kind: 'ask', title: cut(`${who} needs you`, TITLE), body: '', terminal });
+  const { name, question, prompt } = await describe(terminal, kind).catch(() => ({ name: '', question: '' })), who = name || 'An agent', by = cut(who, TITLE);
+  for (const id of wants) await deliver(id, phones[id].full && question ? { kind: 'ask', title: cut(who, TITLE), body: cut(question, BODY), terminal, sender: by, ...answersFor(prompt) } : { kind: 'ask', title: cut(`${who} needs you`, TITLE), body: '', terminal, sender: by });
 }
 
 // An agent's turn ended: its newest bubble since the last one told, if any, to each phone that wants messages and isn't
@@ -128,7 +142,7 @@ async function tell(terminal) {
   if (!wants.length) return true;
   const { name } = await describe(terminal, 'reply').catch(() => ({ name: '' })), who = name || 'An agent';
   const said = String(b.text).replace(/\s+/g, ' ').trim();
-  for (const id of wants) await deliver(id, (phones[id]?.full ?? true) ? { kind: 'reply', title: cut(who, TITLE), body: cut(said, REPLY), terminal } : { kind: 'reply', title: cut(`${who} sent a message`, TITLE), body: '', terminal });
+  for (const id of wants) await deliver(id, (phones[id]?.full ?? true) ? { kind: 'reply', title: cut(who, TITLE), body: cut(said, REPLY), terminal, sender: cut(who, TITLE) } : { kind: 'reply', title: cut(`${who} sent a message`, TITLE), body: '', terminal, sender: cut(who, TITLE) });
   return true;
 }
 // The newest bubble in a conversation, for the app's own banner (GET /last): {text, at} or null.

@@ -4,7 +4,10 @@
 //                                                       "production") and its bundle id (one of APNS_TOPICS; the first by default).
 //                                                       With its old secret, the same entry gets the new token.
 //   POST /unregister {secret}               -> {ok}      the phone, when notifications are turned off.
-//   POST /send       {secret, kind, title, body, terminal, computer} -> {ok} the Mac, when an agent needs you, replies or is done.
+//   POST /send       {secret, kind, title, body, terminal, computer, sender?, id?, choices?, text?} -> {ok} the Mac, when an
+//                                                       agent needs you, replies or is done. sender: the agent's name (ask, reply);
+//                                                       for an ask, its prompt id, up to 4 answers [{pick, label}] and whether
+//                                                       you can type one (text): the phone answers from the notification.
 //                                                       410 {gone} when Apple says the token is dead: the Mac forgets it.
 //   GET  /           -> ok                               for a quick look.
 //
@@ -12,7 +15,8 @@
 // says is stored or logged: the logs get the route, the status and Apple's reason, never a token, secret, title or body.
 import { send, deadToken } from './apns.js';
 
-export const LIMITS = { request: 4096, title: 120, body: 1000, terminal: 200, computer: 200 };
+export const LIMITS = { request: 4096, title: 120, body: 1000, terminal: 200, computer: 200, sender: 120, choices: 4, label: 60, pick: 20 };
+const PROMPT_ID = /^[0-9a-f]{12}$/;
 const KINDS = new Set(['ask', 'reply', 'done', 'test']);
 const ENVS = new Set(['sandbox', 'production']);
 const TOKEN = /^[0-9a-f]{64,200}$/;
@@ -87,6 +91,10 @@ async function unregister(request, env) {
   return json(200, { ok: true });
 }
 
+// An ask's answers, for the notification's buttons: [{pick: 1..20, label}], 4 at most.
+const choicesOk = (c) => Array.isArray(c) && c.length <= LIMITS.choices
+  && c.every((x) => x && typeof x === 'object' && Number.isInteger(x.pick) && x.pick >= 1 && x.pick <= LIMITS.pick && str(x.label, LIMITS.label) && x.label.trim() !== '');
+
 async function sendOne(request, env) {
   const b = await body(request);
   if (!b || typeof b.secret !== 'string' || !SECRET.test(b.secret)) return fail(400, 'secret');
@@ -95,11 +103,16 @@ async function sendOne(request, env) {
   if (!str(b.body ?? '', LIMITS.body)) return fail(400, 'body');
   if (b.terminal !== undefined && !str(b.terminal, LIMITS.terminal)) return fail(400, 'terminal');
   if (b.computer !== undefined && !str(b.computer, LIMITS.computer)) return fail(400, 'computer');
+  if (b.sender !== undefined && !str(b.sender, LIMITS.sender)) return fail(400, 'sender');
+  if (b.id !== undefined && (typeof b.id !== 'string' || !PROMPT_ID.test(b.id))) return fail(400, 'id');
+  if (b.choices !== undefined && !choicesOk(b.choices)) return fail(400, 'choices');
+  if (b.text !== undefined && typeof b.text !== 'boolean') return fail(400, 'text');
   const id = await hash(b.secret);
   if (await limited(env.SEND_LIMIT, id)) return fail(429, 'slow down');
   const device = await env.DB.prepare('SELECT token, env, topic FROM devices WHERE id = ?1').bind(id).first();
   if (!device) return fail(404, 'unknown');
-  const out = await send(env, device, { kind: b.kind, title: b.title, body: b.body ?? '', terminal: b.terminal, computer: b.computer });
+  const out = await send(env, device, { kind: b.kind, title: b.title, body: b.body ?? '', terminal: b.terminal, computer: b.computer,
+    sender: b.sender, id: b.id, choices: b.choices?.map(({ pick, label }) => ({ pick, label })), text: b.text });
   if (out.status === 200) {
     await env.DB.prepare('UPDATE devices SET seen = ?1 WHERE id = ?2').bind(Date.now(), id).run();
     return json(200, { ok: true });

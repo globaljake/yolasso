@@ -42,7 +42,9 @@ const say = async (ev) => { listener?.(ev); await sleep(5); };
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-push-'));
 // Each agent's bubbles in your Yo Lasso conversation, as server.mjs gives them (talk: the phone's own rules). t2 has none.
 const conv = { t1: [], t2: [], t3: [{ text: 'An old answer, from before Yo Lasso started.', at: Date.now() - 60000 }] };
-const about = async (t) => ({ name: { t1: 'api-server', t2: 'notes', t3: 'web' }[t] ?? '', question: t === 't1' ? 'Keep the old cookie for a week?' : '' });
+// t1's prompt, as prompts.mjs reads it (null: none read).
+let prompt = null;
+const about = async (t) => ({ name: { t1: 'api-server', t2: 'notes', t3: 'web' }[t] ?? '', question: t === 't1' ? 'Keep the old cookie for a week?' : '', ...(t === 't1' && { prompt }) });
 const bubbles = async (t) => conv[t] ?? [];
 let clock = Date.now() + 1000;
 const bubble = (t, text) => conv[t].push({ text, at: ++clock });
@@ -68,7 +70,7 @@ await say({ type: 'ask', terminal: 't1', at: 100 });
 await sleep(80);
 assert.equal(apple.length, 1, 'once: the ask, and not again for its blocked status');
 assert.equal(apple[0].url, `https://api.sandbox.push.apple.com/3/device/${'ab'.repeat(32)}`);
-assert.deepEqual(apple[0].body, { aps: { alert: { title: 'api-server', body: 'Keep the old cookie for a week?' }, sound: 'default', 'thread-id': 't1' }, yolasso: { kind: 'ask', terminal: 't1', computer: 'https://mac.example.ts.net' } });
+assert.deepEqual(apple[0].body, { aps: { alert: { title: 'api-server', body: 'Keep the old cookie for a week?' }, sound: 'default', 'thread-id': 't1', category: 'yl.ask', 'mutable-content': 1 }, yolasso: { kind: 'ask', terminal: 't1', computer: 'https://mac.example.ts.net', sender: 'api-server' } });
 
 // A permission prompt (blocked, no ask event): once, after a moment.
 apple = [];
@@ -87,7 +89,7 @@ assert.equal(apple.length, 0, 'no new bubble: nothing');
 bubble('t3', 'Moved the cookie check into the API, and the tests pass.');
 await turn('t3');
 assert.equal(apple.length, 1, 'one bubble, one notification');
-assert.deepEqual(apple[0].body, { aps: { alert: { title: 'web', body: 'Moved the cookie check into the API, and the tests pass.' }, sound: 'default', 'thread-id': 't3' }, yolasso: { kind: 'reply', terminal: 't3', computer: 'https://mac.example.ts.net' } });
+assert.deepEqual(apple[0].body, { aps: { alert: { title: 'web', body: 'Moved the cookie check into the API, and the tests pass.' }, sound: 'default', 'thread-id': 't3', category: 'yl.message', 'mutable-content': 1 }, yolasso: { kind: 'reply', terminal: 't3', computer: 'https://mac.example.ts.net', sender: 'web' } });
 await turn('t3');
 assert.equal(apple.length, 1, 'the same bubble: once');
 // Its words written down a moment after its status says done: still sent, once.
@@ -136,6 +138,7 @@ assert.equal(apple.length, 0);
 push.setTarget({ phone: 'iphone-1', replies: true, full: false });
 bubble('t3', 'Private words.'); await turn('t3');
 assert.deepEqual(apple[0].body.aps.alert, { title: 'web sent a message', body: '' });
+assert.equal(apple[0].body.yolasso.sender, 'web', 'who sent it: with the words off too');
 push.setTarget({ phone: 'iphone-1', full: true });
 assert.deepEqual(await push.newest('t3'), conv.t3.at(-1));
 push.setTarget({ phone: 'iphone-1', here: false }); streams = 0;
@@ -158,10 +161,42 @@ push.setTarget({ phone: 'iphone-1', full: false, questions: true });
 assert.deepEqual(push.target('iphone-1'), { target: true, questions: true, replies: true, full: false });
 await say({ type: 'ask', terminal: 't1', at: 300 });
 assert.deepEqual(apple[0].body.aps.alert, { title: 'api-server needs you', body: '' });
+prompt = { kind: 'choice', id: 'abcdef012345', questions: [{ question: 'Which?', many: false, options: [{ label: 'One' }, { label: 'Two' }] }] };
+await say({ type: 'ask', terminal: 't1', at: 299 }); await sleep(50);
+assert.deepEqual(apple[1].body.yolasso, { kind: 'ask', terminal: 't1', computer: 'https://mac.example.ts.net', sender: 'api-server' }, 'words off: no answers either');
+prompt = null;
 // Questions off: none.
 push.setTarget({ phone: 'iphone-1', questions: false });
 await say({ type: 'ask', terminal: 't1', at: 301 });
-assert.equal(apple.length, 1);
+assert.equal(apple.length, 2);
+
+// Answers from the notification (full words only): one question you pick one answer for. Its picks are its places among
+// the options, the "type your own" row left out; 4 at most; labels squashed and cut to 40.
+const opt = (label, more) => ({ label, description: '', ...more });
+const one = (kind, options, more) => ({ kind, id: '0123456789ab', questions: [{ header: '', question: 'Go?', many: false, options, ...more }] });
+assert.deepEqual(push.answersFor(one('choice', [opt('Red'), opt('Type something.', { other: true }), opt('  Blue\n  sky '), opt('x'.repeat(60))])),
+  { id: '0123456789ab', choices: [{ pick: 1, label: 'Red' }, { pick: 3, label: 'Blue sky' }, { pick: 4, label: 'x'.repeat(39) + '…' }], text: true });
+assert.deepEqual(push.answersFor(one('choice', [opt('A'), opt('B')])), { id: '0123456789ab', choices: [{ pick: 1, label: 'A' }, { pick: 2, label: 'B' }] }, 'no own row: no text');
+assert.deepEqual(push.answersFor(one('permission', [opt('Yes'), opt("Yes, and don't ask again"), opt('No', { no: true })])),
+  { id: '0123456789ab', choices: [{ pick: 1, label: 'Yes' }, { pick: 2, label: "Yes, and don't ask again" }, { pick: 3, label: 'No' }], text: true }, 'a permission: text always');
+assert.deepEqual(push.answersFor(one('trust', [opt('Yes, proceed'), opt('No, exit')])).text, undefined, 'trust: no typing');
+assert.deepEqual(push.answersFor(one('choice', 'abcdef'.split('').map((l) => opt(l)))).choices.map((c) => c.pick), [1, 2, 3, 4], '4 at most');
+assert.deepEqual(push.answersFor(one('choice', [opt('Type something.', { other: true })])), { id: '0123456789ab', text: true }, 'only its own row: text, no choices');
+assert.deepEqual(push.answersFor(one('permission', [])), { id: '0123456789ab', text: true });
+for (const p of [one('choice', [opt('A')], { many: true }), { ...one('multi', [opt('A')]) }, { ...one('choice', [opt('A')]), questions: [one('choice', [opt('A')]).questions[0], one('choice', [opt('B')]).questions[0]] },
+  one('unknown', [opt('A')]), { kind: 'none' }, null, { ...one('choice', [opt('A')]), id: 'nope' }, one('choice', [opt('Own', { other: true })], { many: true })])
+  assert.deepEqual(push.answersFor(p), {}, JSON.stringify(p));
+// ...sent with the ask when the words are on, through the relay to the phone.
+apple = [];
+push.setTarget({ phone: 'iphone-1', full: true, questions: true });
+prompt = one('choice', [opt('Keep it'), opt('Drop it'), opt('Type something.', { other: true })]);
+await say({ type: 'ask', terminal: 't1', at: 400 }); await sleep(50);
+assert.deepEqual(apple[0].body.yolasso, { kind: 'ask', terminal: 't1', computer: 'https://mac.example.ts.net', sender: 'api-server', id: '0123456789ab', choices: [{ pick: 1, label: 'Keep it' }, { pick: 2, label: 'Drop it' }], text: true });
+assert.equal(apple[0].body.aps.category, 'yl.ask');
+prompt = { kind: 'multi', id: '0123456789ab', questions: [] };
+await say({ type: 'ask', terminal: 't1', at: 401 }); await sleep(50);
+assert.deepEqual(apple[1].body.yolasso, { kind: 'ask', terminal: 't1', computer: 'https://mac.example.ts.net', sender: 'api-server' }, 'several questions: just the words');
+prompt = null;
 
 // The test, through the relay.
 apple = [];

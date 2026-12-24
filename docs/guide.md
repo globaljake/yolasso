@@ -193,7 +193,7 @@ a list of the last 50 visits on your computer: which agent and when, never what 
 - Replies are read out by a voice that runs on your computer.
 - **Notifications,** if you turn them on, go from your computer through a small relay of ours to Apple's push service and your
   iPhone. They hold the agent's name, the computer's name and, unless you turn off "The question itself", the start of its
-  question (about 300 characters) or reply (about 150). The relay passes those words on without storing or logging them. It keeps
+  question (about 300 characters) with up to four of its answers to tap, or reply (about 150). The relay passes those words on without storing or logging them. It keeps
   your phone's push token, its push environment and a hash of its key, and forgets the phone when you turn notifications off. How it works: [`relay/`](../relay/README.md).
 - The speech model, the voices and, on Linux, the programs it needs are downloaded from Hugging Face, GitHub and nodejs.org.
 - Your phone reaches the computer through Tailscale, which only your own devices can use. The link in the code also holds a

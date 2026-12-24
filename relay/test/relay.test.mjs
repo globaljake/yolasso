@@ -100,7 +100,7 @@ test('send: the right host, headers, payload and a valid ES256 provider token', 
   assert.equal(c.init.headers['apns-topic'], 'app.yolasso.phone');
   assert.equal(c.init.headers['apns-push-type'], 'alert');
   assert.equal(c.init.headers['apns-priority'], '10');
-  assert.deepEqual(c.body, { aps: { alert: { title: 'api-server', body: 'Keep the old cookie for a week?' }, sound: 'default', 'thread-id': 't3' }, yolasso: { kind: 'ask', terminal: 't3', computer: 'mac' } });
+  assert.deepEqual(c.body, { aps: { alert: { title: 'api-server', body: 'Keep the old cookie for a week?' }, sound: 'default', 'thread-id': 't3', category: 'yl.ask', 'mutable-content': 1 }, yolasso: { kind: 'ask', terminal: 't3', computer: 'mac' } });
   const { ok, head, claims } = await verifyJwt(c.init.headers.authorization.replace(/^bearer /, ''));
   assert.ok(ok, 'signature verifies');
   assert.deepEqual(head, { alg: 'ES256', kid: 'KEYID12345' });
@@ -109,7 +109,16 @@ test('send: the right host, headers, payload and a valid ES256 provider token', 
 
   // A reply: the same kind of notification, its kind passed on for the phone.
   await call('/send', note(secret, { kind: 'reply', title: 'notes', body: 'Moved the cookie check to the API.' }));
-  assert.deepEqual(apple.calls.at(-1).body, { aps: { alert: { title: 'notes', body: 'Moved the cookie check to the API.' }, sound: 'default', 'thread-id': 't3' }, yolasso: { kind: 'reply', terminal: 't3', computer: 'mac' } });
+  assert.deepEqual(apple.calls.at(-1).body, { aps: { alert: { title: 'notes', body: 'Moved the cookie check to the API.' }, sound: 'default', 'thread-id': 't3', category: 'yl.message', 'mutable-content': 1 }, yolasso: { kind: 'reply', terminal: 't3', computer: 'mac' } });
+  // Who said it, and an ask's answers: passed on for the phone's buttons, and nothing else that came along.
+  await call('/send', note(secret, { kind: 'reply', title: 'notes', body: 'Hi.', sender: 'notes' }));
+  assert.deepEqual(apple.calls.at(-1).body.yolasso, { kind: 'reply', terminal: 't3', computer: 'mac', sender: 'notes' });
+  const choices = [{ pick: 1, label: 'Yes' }, { pick: 3, label: 'No' }];
+  await call('/send', note(secret, { sender: 'api-server', id: '0123456789ab', choices: choices.map((c) => ({ ...c, extra: 'x' })), text: true }));
+  assert.deepEqual(apple.calls.at(-1).body.yolasso, { kind: 'ask', terminal: 't3', computer: 'mac', sender: 'api-server', id: '0123456789ab', choices, text: true });
+  // A test or done: no category, nothing for the extension to rewrite.
+  await call('/send', note(secret, { kind: 'test', title: 'Mac' }));
+  assert.deepEqual(apple.calls.at(-1).body.aps, { alert: { title: 'Mac', body: 'Keep the old cookie for a week?' }, sound: 'default', 'thread-id': 't3' });
   apple.calls.splice(1);
 
   const prod = await register(TOKEN2, 'production');
@@ -140,6 +149,10 @@ test('send checks sizes and fields', async () => {
   const bad = [
     { kind: 'spam' }, { title: '' }, { title: 'x'.repeat(LIMITS.title + 1) }, { body: 'x'.repeat(LIMITS.body + 1) },
     { terminal: 'x'.repeat(LIMITS.terminal + 1) }, { computer: 5 }, { secret: 'nope' },
+    { sender: 5 }, { sender: 'x'.repeat(LIMITS.sender + 1) }, { id: 'xyz' }, { id: '0123456789AB' }, { id: 12 }, { text: 'yes' },
+    { choices: 'Yes' }, { choices: [{ pick: 1, label: 'a' }, { pick: 2, label: 'b' }, { pick: 3, label: 'c' }, { pick: 4, label: 'd' }, { pick: 5, label: 'e' }] },
+    { choices: [{ pick: 0, label: 'a' }] }, { choices: [{ pick: 21, label: 'a' }] }, { choices: [{ pick: 1.5, label: 'a' }] }, { choices: [{ pick: '1', label: 'a' }] },
+    { choices: [{ pick: 1, label: '' }] }, { choices: [{ pick: 1, label: ' ' }] }, { choices: [{ pick: 1, label: 'x'.repeat(LIMITS.label + 1) }] }, { choices: [null] },
   ];
   for (const b of bad) assert.equal((await call('/send', note(secret, b))).status, 400, JSON.stringify(b));
   assert.equal((await call('/send', null, { raw: JSON.stringify(note(secret, { pad: 'x'.repeat(5000) })) })).status, 413);

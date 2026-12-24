@@ -29,8 +29,8 @@ on `ExpiredProviderToken`.
 - **A phone's secret**: on the phone (Keychain) and on each of its Macs (`push.json`, mode 600). Whoever has it can send that
   one phone notifications (30 a minute at most) and point its entry at another token, nothing else. Turning notifications
   off on the phone unregisters it. The database alone can't send anything: it has hashes.
-- **The relay sees** the device token and each notification's words as they pass. The phone can choose "<agent> needs you"
-  only, and then no question text leaves the Mac.
+- **The relay sees** the device token and each notification's words as they pass (a question's answers to tap too). The phone
+  can choose "<agent> needs you" only, and then no question text or answers leave the Mac.
 - **Floods**: registrations are limited per address, sends per secret. D1's free plan allows 100,000 writes a day.
 - **Not covered**: a stolen Mac (it already has the key to your agents), Cloudflare itself, Apple itself.
 
