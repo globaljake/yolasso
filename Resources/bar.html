@@ -212,10 +212,17 @@
   .orb #card:has(> :is(#menu, #note, #feed, #lately, #ask, #work, #status, #tray).on) { padding-top: 10px; }      /* room over what's above the line */
   .orb.listening:not(.typing) :is(#feed, #lately, #work, #status) { display: none !important; }
   .orb.listening:not(.typing) #card { padding-top: 0; } .orb.listening:not(.typing) #ask.on { margin-top: 10px; }
+  /* 0.8.9: it grows out of the dot (Orb.swift's, 26 px in from the card's right and 16 px under its bottom, its top), a 240 ms
+     spring from 15 %, and fades in; it goes with a 180 ms fade and a small lift, never back into the dot. With Reduce Motion only
+     the window's fade (Bar.swift). */
+  .orb #card { transform-origin: calc(100% - 26px) calc(100% + 16px); }
+  .orb #card.grow { animation: grow .24s cubic-bezier(.22, 1.18, .4, 1) backwards; }
+  @keyframes grow { from { transform: scale(.15); opacity: 0; } 45% { opacity: 1; } }
+  .orb #card.away { transform: translateY(-6px); transition: opacity .18s ease-in, transform .18s ease-out; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style></head>
 <body>
-<div id="card" class="away">
+<div id="card" class="away" onanimationend="if (event.animationName === 'grow') this.classList.remove('grow')">
   <div id="row">
     <div id="dot" aria-hidden="true"></div>
     <span id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
@@ -547,7 +554,9 @@ __SYNC__
     asking(on) { document.body.classList.toggle('asking', on); if (on && !typing) say('idle', `${who || 'Your agent'} needs you`); else if (!typing) say('idle', HINT); showAsk(); resize(); },
     // Coming onto the screen (Bar.swift show): from see-through, so it fades and scales in, whatever comes next.
     // Coming onto the screen (Bar.swift show), after what it's to show: drawn at once, as it ends up, and how tall that is. The window fades.
-    appear() { const c = $('card'); c.style.transition = 'none'; c.classList.remove('away'); layout(); const h = c.offsetHeight; c.offsetHeight; requestAnimationFrame(() => { c.style.transition = ''; }); setTimeout(() => { c.style.transition = ''; }, 50); post({ h }); return h; },
+    appear() { const c = $('card'); c.style.transition = 'none'; c.classList.remove('away'); c.classList.remove('grow'); layout();
+      if (document.body.classList.contains('orb')) { void c.offsetWidth; c.classList.add('grow'); }      /* the Orb's: out of the dot */
+      const h = c.offsetHeight; c.offsetHeight; requestAnimationFrame(() => { c.style.transition = ''; }); setTimeout(() => { c.style.transition = ''; }, 50); post({ h }); return h; },
     who(m) { $('who').textContent = m.name; $('who').setAttribute('aria-label', `Talking to ${m.name}. Switch agent`); post({ name: $('card').getBoundingClientRect().right - $('tb').getBoundingClientRect().left }); },      // the name and the speaker: a click there doesn't take the keyboard
     // Talk back on or off, and whether this Mac is reading something out loud right now.
     speaker(m) { talkOn = !!m.on; if (!talkOn && lit.size) light(); const b = $('tb'); b.classList.toggle('off', !m.on); b.classList.toggle('speak', !!m.speaking); b.setAttribute('aria-checked', String(!!m.on)); b.setAttribute('aria-label', m.on ? 'Talk back on' : 'Talk back off'); },

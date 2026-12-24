@@ -78,9 +78,10 @@ straight away. The key, the gestures and the messages are the same; only where t
 
 - A small dot sits at the bottom right of your screen. It is bigger and blue while your agent works, and bigger and yellow when it
   needs you. Click it to type, as with a tap of your key.
-- While you talk, the edges of your screen glow, brighter the louder you are, and the dot swells. Hands-free, the dot has a lock on it.
-  Clicks go through the glow. With **Reduce motion** turned on in macOS, the glow stays still.
-- Replies, questions and the chat you type in open in a card above the dot. The line you type in is at the bottom of the card. A
+- While you talk, a soft, faint glow shows at the edges of your screen. It gets a little brighter as you talk, and the dot swells a
+  little. Hands-free, the dot has a lock on it and a faint yellow haze moves slowly around the edges. Clicks go through the glow.
+  With **Reduce motion** turned on in macOS, the glow stays still.
+- Replies, questions and the chat you type in open in a card that grows out of the dot. The line you type in is at the bottom of the card. A
   reply goes away after a few seconds unless your mouse is on it. A question stays until it's answered or you press Esc.
 - The card stays by the dot: you can't drag it.
 

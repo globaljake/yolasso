@@ -293,6 +293,8 @@ enum Drop {
           // One frame for the page to draw it, then the fade.
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
             guard let self, n == self.arriving, self.visible, self.swipe == nil else { return }
+            // The Orb's card grows out of its dot in the page (bar.html .grow), so its window is there at once; not with Reduce Motion.
+            if self.orb, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { self.panel.alphaValue = 1; self.fading = false; return }
             let began = ProcessInfo.processInfo.systemUptime      // stepped here, as the swipe is: a window's own animation may not run for a window off the screen
             let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] t in MainActor.assumeIsolated {
               guard let self, n == self.arriving, self.swipe == nil else { return t.invalidate() }
@@ -312,7 +314,12 @@ enum Drop {
     moves = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { _ in see() }      // at once when it comes onto the bar, so a quick press isn't lost
   }
   func shrink() { opened = false; x.isHidden = !spots[0]; ui("shrink") }
-  func hide() { arriving += 1; fading = false; panel.orderOut(nil); if visible { ui("away") }; visible = false; dot.up = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false }
+  // The Orb's card fades out with a lift in the page (bar.html .away, 180 ms) before its window goes; clicks go through it meanwhile.
+  func hide() {
+    arriving += 1; let n = arriving, linger = orb && visible && panel.isVisible && panel.alphaValue > 0
+    fading = false; if !linger { panel.orderOut(nil) }; if visible { ui("away") }; visible = false; dot.up = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false
+    if linger { panel.ignoresMouseEvents = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in if let self, n == self.arriving { self.panel.orderOut(nil) } } }
+  }
 
   // ---- where the mouse is, also while you're in another app: only then does the x show, and only on the bar do clicks count ----
 

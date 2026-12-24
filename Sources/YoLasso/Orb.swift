@@ -6,8 +6,9 @@ import AppKit
 //   OrbDot  a small dot at the bottom right of the main screen, at rest too: how it is (idle, working, needs you). Bigger while
 //           the card is up, with the lasso on it; it swells with your voice, and wears a lock while you talk hands-free. A click on
 //           it opens the card for typing, as a tap of the talk key does.
-//   Glow    while you talk, the edges of every screen glow, wider the louder you are: one see-through window per screen, that
-//           clicks go through. With Reduce Motion it stands still and is softer.
+//   Glow    while you talk, a soft, faint glow at the edges of every screen that swells slowly with your voice (0.8.9: a hint,
+//           not a flare; GlowLook has its numbers): one see-through window per screen, that clicks go through. Hands-free, a faint
+//           yellow haze drifts round inside it. With Reduce Motion it stands still.
 // The phone's colours (helpers/sync.js STATES).
 enum Hue {
   static func rgb(_ hex: Int, _ a: CGFloat = 1) -> CGColor { CGColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: a) }
@@ -15,13 +16,14 @@ enum Hue {
 }
 private var stillMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-// Soft edges: four gradients, opaque at the screen's edge and clear `width` inside it. As a mask, what's under it shows only there.
+// Soft edges: four gradients, `alphas` at `locations` from the screen's edge to `width` inside it. As a mask, what's under it shows
+// only there. The default is a soft inset glow, as CSS's `inset 0 0 blur spread` draws it with the spread about half the blur.
 private final class Edges: CALayer {
   private let sides = (0..<4).map { _ in CAGradientLayer() }
-  override init() {
+  init(alphas: [Double] = GlowLook.falloff, locations: [Double] = GlowLook.falloffAt) {
     super.init()
     for (i, g) in sides.enumerated() {
-      g.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0.45), CGColor(gray: 0, alpha: 0)]; g.locations = [0, 0.35, 1]
+      g.colors = alphas.map { CGColor(gray: 0, alpha: $0) }; g.locations = locations.map { NSNumber(value: $0) }
       g.startPoint = [CGPoint(x: 0.5, y: 1), CGPoint(x: 0.5, y: 0), CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)][i]      // top, bottom, left, right: from the edge inward
       g.endPoint = CGPoint(x: 1 - g.startPoint.x, y: 1 - g.startPoint.y); addSublayer(g)
     }
@@ -36,41 +38,59 @@ private final class Edges: CALayer {
   }
 }
 
+// The glow's look, all in one place to tune. 0.8.9 is Jake's pick "C · Soft breath": one soft, faint band that swells slowly with
+// your voice. Widths in points; "level" is how loud you are, 0…1, after smoothing.
+enum GlowLook {
+  static let color = Hue.rgb(0xff8c78)                    // rgb(255,140,120)
+  static let width = 22.0, widthVoice = 0.15              // the band, as CSS's blur (spread ≈ width / 2.2); it widens 15 % at full voice
+  static let opacity = 0.22, opacityRange = 0.5           // opacity = 0.22 × (1 − 0.5 + 0.5 × level): half of it at silence
+  static let smoothing = 0.2                              // seconds (a time constant): 8 % a frame at 60 fps, both ways; ~600 ms to settle
+  static let fadeIn = 0.2, fadeOut = 0.3                  // the whole glow in and out, eased
+  static let stillOpacity = 0.15                          // with Reduce Motion: a static glow at this, no voice, no motion
+  // Hands-free: the band breathes 75–100 % over `breath` s, and a faint yellow haze inside it drifts round the edge once in `drift` s.
+  static let haze = Hue.rgb(0xffc93c), hazeOpacity = 0.35, hazeWidth = 1.6      // rgb(255,201,60), × the band's opacity; × its width
+  static let breath = 10.0, drift = 10.0
+  // How an inset glow fades from the edge: CSS's blurred spread, sampled. The mask is 1.5 × the band's width so the tail fits.
+  static let falloff = [0.82, 0.67, 0.5, 0.33, 0.14, 0], falloffAt = [0, 0.15, 0.3, 0.45, 0.67, 1]
+  static let hazeFalloff = [0.5, 0.3, 0.16, 0.06, 0], hazeFalloffAt = [0, 0.17, 0.33, 0.55, 1]      // spread 0: half at the very edge
+}
+
 @MainActor final class Glow {
   final class Window: NSWindow { override var canBecomeKey: Bool { false }; override var canBecomeMain: Bool { false } }
-  // One screen's glow: the phone's five colours turning around its edges, and a warm haze and a cool one inside them.
-  private struct Screen { let window: Window, band: Edges, spin: CAGradientLayer, warm: CALayer, warmEdges: Edges, cool: Edges, coolLayer: CALayer }
+  // One screen's glow: the band, and the hands-free haze (a turning yellow, masked to the edges).
+  private struct Screen { let window: Window, ring: CALayer, band: Edges, hazeLayer: CALayer, haze: Edges, spin: CAGradientLayer }
   private var all: [Screen] = []
   var windows: [Window] { all.map(\.window) }
   var screens = { NSScreen.screens.map(\.frame) }
   private(set) var on = false
-  private var lv = 0.0, shownAt = 0
-  var handsFree = false { didSet { if handsFree != oldValue { all.forEach(turn) } } }
+  private var lv = 0.0, heardAt = 0.0, shownAt = 0
+  var handsFree = false { didSet { if handsFree != oldValue { all.forEach { turn($0); draw($0) } } } }
 
   func show(_ yes: Bool) {
     guard yes != on else { return }
     on = yes; shownAt += 1; let n = shownAt
     if yes {
-      lv = 0; build(); all.forEach { turn($0); draw($0) }
+      lv = 0; heardAt = 0; build(); all.forEach { turn($0); draw($0, still: true) }      // from silence, no flare
       for s in all { s.window.alphaValue = 0; s.window.orderFrontRegardless() }
       fade(to: 1, n)
     } else {
       fade(to: 0, n) { [weak self] in guard let self, n == self.shownAt else { return }; self.all.forEach { $0.window.orderOut(nil) } }
     }
   }
-  // How loud you are, 0…1 (Ears): the glow follows it, quicker up than down. Not with Reduce Motion.
+  // How loud you are, 0…1 (Ears, about 20 times a second): the glow eases toward it slowly, so it breathes. Not with Reduce Motion.
   func level(_ v: Float) {
     guard on, !stillMotion else { return }
-    let v = Double(min(1, max(0, v))); lv += (v - lv) * (v > lv ? 0.55 : 0.18)
-    all.forEach(draw)
+    let now = ProcessInfo.processInfo.systemUptime, dt = heardAt == 0 ? 0.05 : min(0.2, max(0, now - heardAt)); heardAt = now
+    lv += (Double(min(1, max(0, v))) - lv) * (1 - exp(-dt / GlowLook.smoothing))
+    all.forEach { draw($0, over: dt) }
   }
 
   private func fade(to a: Double, _ n: Int, then: (() -> Void)? = nil) {
-    let began = ProcessInfo.processInfo.systemUptime, from = all.first?.window.alphaValue ?? 0, secs = a > 0 ? 0.35 : 0.3
+    let began = ProcessInfo.processInfo.systemUptime, from = all.first?.window.alphaValue ?? 0, secs = a > 0 ? GlowLook.fadeIn : GlowLook.fadeOut
     let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in MainActor.assumeIsolated {
       guard let self, n == self.shownAt else { return t.invalidate() }
-      let k = min(1, (ProcessInfo.processInfo.systemUptime - began) / secs)
-      self.all.forEach { $0.window.alphaValue = from + (a - from) * k }
+      let k = min(1, (ProcessInfo.processInfo.systemUptime - began) / secs), e = k * k * (3 - 2 * k)      // eased, no jump
+      self.all.forEach { $0.window.alphaValue = from + (a - from) * e }
       if k >= 1 { t.invalidate(); then?() }
     } }
     RunLoop.main.add(t, forMode: .common)
@@ -88,29 +108,32 @@ private final class Edges: CALayer {
       w.setFrame(f, display: false)
       let v = NSView(frame: NSRect(origin: .zero, size: f.size)); v.wantsLayer = true; w.contentView = v
       let root = v.layer!, b = root.bounds
-      let cool = Edges(), coolLayer = CALayer(); coolLayer.frame = b; coolLayer.backgroundColor = Hue.rgb(0x7a78ff, 0.16); cool.frame = b; coolLayer.mask = cool; root.addSublayer(coolLayer)
-      let warmEdges = Edges(), warm = CALayer(); warm.frame = b; warm.backgroundColor = Hue.rgb(0xffaa50); warmEdges.frame = b; warm.mask = warmEdges; root.addSublayer(warm)
-      let band = Edges(), ring = CALayer(); ring.frame = b; band.frame = b; ring.mask = band; root.addSublayer(ring)
-      let d = hypot(b.width, b.height), spin = CAGradientLayer(); spin.type = .conic
+      let haze = Edges(alphas: GlowLook.hazeFalloff, locations: GlowLook.hazeFalloffAt), hazeLayer = CALayer(); hazeLayer.frame = b; haze.frame = b; hazeLayer.mask = haze; root.addSublayer(hazeLayer)
+      let d = hypot(b.width, b.height), spin = CAGradientLayer(); spin.type = .conic      // the haze's yellow, strong on one side and faint on the other, turning
       spin.frame = CGRect(x: b.midX - d / 2, y: b.midY - d / 2, width: d, height: d); spin.startPoint = CGPoint(x: 0.5, y: 0.5); spin.endPoint = CGPoint(x: 0.5, y: 0)
-      spin.colors = [Hue.yellow, Hue.red, Hue.purple, Hue.blue, Hue.green, Hue.yellow]; ring.addSublayer(spin)
-      return Screen(window: w, band: band, spin: spin, warm: warm, warmEdges: warmEdges, cool: cool, coolLayer: coolLayer)
+      spin.colors = [1, 0.5, 0, 0.5, 1].map { GlowLook.haze.copy(alpha: $0)! }; hazeLayer.addSublayer(spin)
+      let band = Edges(), ring = CALayer(); ring.frame = b; ring.backgroundColor = GlowLook.color; band.frame = b; ring.mask = band; root.addSublayer(ring)
+      return Screen(window: w, ring: ring, band: band, hazeLayer: hazeLayer, haze: haze, spin: spin)
     }
   }
-  // The colours go round once in 4 s, slower (9 s) hands-free, as in the concept; not at all with Reduce Motion.
+  // Hands-free: the band breathes and the haze drifts round; neither with Reduce Motion (the haze then stands still).
   private func turn(_ s: Screen) {
-    s.spin.removeAnimation(forKey: "turn")
-    guard !stillMotion else { return }
-    let a = CABasicAnimation(keyPath: "transform.rotation.z"); a.fromValue = 0; a.toValue = -2 * Double.pi; a.duration = handsFree ? 9 : 4; a.repeatCount = .infinity
+    s.spin.removeAnimation(forKey: "turn"); s.ring.removeAnimation(forKey: "breath")
+    guard handsFree, !stillMotion else { return }
+    let at = (s.spin.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double) ?? 0
+    let a = CABasicAnimation(keyPath: "transform.rotation.z"); a.fromValue = at; a.toValue = at - 2 * Double.pi; a.duration = GlowLook.drift; a.repeatCount = .infinity
     s.spin.add(a, forKey: "turn")
+    let b = CABasicAnimation(keyPath: "opacity"); b.fromValue = 1; b.toValue = 0.75; b.duration = GlowLook.breath / 2; b.autoreverses = true; b.repeatCount = .infinity
+    b.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); s.ring.add(b, forKey: "breath")
   }
-  // The concept's numbers: the band 5 + 9 px wide with a 8 + 12 px blur, the warm haze 60 + 90 px at .22 + .3, the cool one 160 + 80 px.
-  private func draw(_ s: Screen) {
-    let v = stillMotion ? 0.2 : lv
-    CATransaction.begin(); CATransaction.setAnimationDuration(0.08); CATransaction.setDisableActions(stillMotion)
-    s.band.width = 22 + v * 34; s.band.opacity = Float(stillMotion ? 0.6 : 0.9)
-    s.warmEdges.width = 60 + v * 90; s.warm.opacity = Float((stillMotion ? 0.15 : 0.22) + v * 0.3)
-    s.cool.width = 160 + v * 80
+  // GlowLook's numbers at the voice's level now, eased over the time to the next level; with Reduce Motion, static.
+  private func draw(_ s: Screen, over dt: Double = 0, still: Bool = false) {
+    typealias L = GlowLook
+    let v = stillMotion ? 0 : lv, a = stillMotion ? L.stillOpacity : L.opacity * (1 - L.opacityRange + L.opacityRange * v), w = L.width * (1 + L.widthVoice * v)
+    CATransaction.begin(); CATransaction.setDisableActions(still || stillMotion || dt == 0)
+    CATransaction.setAnimationDuration(dt); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+    s.band.width = w * 1.5; s.band.opacity = Float(a)
+    s.haze.width = w * L.hazeWidth * 1.5; s.hazeLayer.opacity = handsFree ? Float(a * L.hazeOpacity) : 0
     CATransaction.commit()
   }
 }
@@ -136,12 +159,12 @@ private final class Edges: CALayer {
   var corner = { NSScreen.screens.first?.visibleFrame ?? .zero }      // where it sits: the bottom right of this
   private let view = Ball(frame: NSRect(x: 0, y: 0, width: OrbDot.box, height: OrbDot.box))
   private let ball = CALayer(), shine = CAGradientLayer(), mark = CALayer(), lock = CALayer()
-  private var hover = false, lv = 0.0
+  private var hover = false, lv = 0.0, heardAt = 0.0
   private(set) var size = 14.0
   // idle | working | needs; up: the card is on the screen; live: you're talking; locked: hands-free.
   var status = "idle" { didSet { if status != oldValue { draw() } } }
   var up = false { didSet { if up != oldValue { draw() } } }
-  var live = false { didSet { if live != oldValue { if !live { lv = 0 }; draw() } } }
+  var live = false { didSet { if live != oldValue { if !live { lv = 0; heardAt = 0 }; draw() } } }
   var locked = false { didSet { if locked != oldValue { draw() } } }
   var tip = "" { didSet { view.toolTip = tip; view.setAccessibilityHelp(tip) } }
   var visible: Bool { panel.isVisible }
@@ -179,14 +202,15 @@ private final class Edges: CALayer {
   // Swells with your voice while you talk.
   func level(_ v: Float) {
     guard live, !stillMotion else { return }
-    let v = Double(min(1, max(0, v))); lv += (v - lv) * (v > lv ? 0.55 : 0.2); draw(quick: true)
+    let now = ProcessInfo.processInfo.systemUptime, dt = heardAt == 0 ? 0.05 : min(0.2, max(0, now - heardAt)); heardAt = now
+    lv += (Double(min(1, max(0, v))) - lv) * (1 - exp(-dt / GlowLook.smoothing)); draw(quick: true)      // as slowly as the glow
   }
   // The concept's sizes: 14 px at rest (55 %, all of it when you point at it), 40 while an agent works or needs you, 52 with the card up.
   private func draw(quick: Bool = false) {
     let busy = status != "idle"
     size = up || live ? OrbDot.big : busy ? 40 : hover ? 18 : 14
     let color = live ? (locked ? Hue.yellow : Hue.red) : status == "working" ? Hue.blue : Hue.yellow
-    let scale = live ? 1 + lv * 0.18 : 1
+    let scale = live ? 1 + lv * 0.1 : 1      // only 10 % with your voice (0.8.9)
     CATransaction.begin(); CATransaction.setAnimationDuration(quick ? 0.06 : 0.3); CATransaction.setDisableActions(stillMotion && !quick)
     if !quick { CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 1.3, 0.4, 1)) }
     let c = CGPoint(x: OrbDot.box / 2, y: OrbDot.box / 2)

@@ -236,6 +236,40 @@ final class Dragged: NSObject, NSDraggingInfo {
       var orbClicks = 0; bar.orbClicked = { orbClicks += 1 }
       bar.ui("reset"); bar.ui("who", ["name": "calendar"]); bar.ui("idle", ["stopped": true]); bar.style = "orb"; bar.show(); wait(0.6)
       expect(js("document.body.classList.contains('orb')") as? Bool == true, "the page is in the Orb's style")
+      // 0.8.9: the card grows out of the dot. Its grow animation, held and stepped 16 ms at a time: the first frames sit at the dot
+      // (the top of the 52 pt dot, 26 pt in from the card's right), small and clear, then it only gets bigger, up and to the left, to
+      // where it stays. Its window is there at once (no window fade). Closing: a fade with a lift, the window going after it.
+      do {
+        bar.hide(); wait(0.4); bar.show()
+        var tries = 0; while js("document.getElementById('card').classList.contains('grow')") as? Bool != true, tries < 100 { wait(0.005); tries += 1 }
+        let raw = js("""
+          (() => { const c = document.getElementById('card'), a = c.getAnimations().find((x) => x.animationName === 'grow'); if (!a) return '';
+            a.pause(); const out = [];
+            for (let t = 0; t <= 272; t += 16) { a.currentTime = t; const r = c.getBoundingClientRect(); out.push([t, r.left, r.top, r.right, r.bottom, +getComputedStyle(c).opacity].join(',')); }
+            a.finish(); return out.join(';'); })()
+          """) as? String ?? ""
+        let frames = raw.split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }.filter { $0.count == 6 }
+        let p = panel.frame, ox = off.maxX - 46 - p.minX, oy = p.maxY - (off.minY + 46 + 26)      // the dot's top, in the page (from its top left)
+        let end = js("(() => { const r = document.getElementById('card').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].join(','); })()") as? String ?? ""
+        let fin = end.split(separator: ",").compactMap { Double($0) }
+        print("grows: " + frames.map { String(format: "%.0fms %.0fx%.0f@%.0f,%.0f a%.2f", $0[0], $0[3] - $0[1], $0[4] - $0[2], $0[3], $0[4], $0[5]) }.joined(separator: ", "))
+        expect(frames.count == 18 && fin.count == 4, "the grow animation runs when it opens: \(frames.count) frames")
+        if frames.count == 18, fin.count == 4 {
+          let w = { (f: [Double]) in f[3] - f[1] }, W = fin[2] - fin[0]
+          let f0 = frames[0], f1 = frames[1]
+          expect(abs(f0[3] - ox) < 8 && abs(f0[4] - oy) < 8 && w(f0) < 0.2 * W && f0[5] < 0.05, "its first frame is at the dot, 15 % and clear: \(f0) dot \(ox),\(oy)")
+          expect(abs(f1[3] - ox) < 20 && abs(f1[4] - oy) < 20 && w(f1) < 0.6 * W, "and so is the next, 16 ms on: \(f1)")
+          let rising = zip(frames, frames.dropFirst()).allSatisfy { a, b in w(b) >= w(a) - 0.5 || w(a) >= W * 0.99 }
+          expect(rising, "it only gets bigger until it's full size")
+          expect(zip(frames, frames.dropFirst()).allSatisfy { a, b in b[2] <= a[2] + 0.5 || w(a) >= W * 0.99 }, "its top only goes up: it grows away from the dot")
+          expect(frames.last.map { abs($0[1] - fin[0]) < 1 && abs($0[4] - fin[3]) < 1 } == true, "and ends where the card stays")
+        }
+        expect(panel.alphaValue > 0.99, "its window is there at once: \(panel.alphaValue)")
+        wait(0.3); bar.hide(); wait(0.06)
+        expect(panel.isVisible && panel.ignoresMouseEvents && js("document.getElementById('card').classList.contains('away')") as? Bool == true, "closing: the card fades with a lift while its window lets clicks through")
+        wait(0.3); expect(!panel.isVisible, "and then the window goes")
+        bar.show(); wait(0.6)
+      }
       expect(panel.frame.width == 400 + 48 && panel.frame.maxX == off.maxX - 20 + 24 && panel.frame.minY == off.minY + 88 - 24, "orb: 400 wide at the bottom right, above the dot: \(panel.frame)")
       expect(bar.dot.visible && bar.dot.panel.frame.midX == off.maxX - 46 && bar.dot.panel.frame.midY == off.minY + 46 && !bar.dot.panel.canBecomeKey && bar.dot.panel.styleMask.contains(.nonactivatingPanel), "its dot is there, and never takes the keyboard: \(bar.dot.panel.frame)")
       let line = { () -> Double in lasso.convert(lasso.bounds, to: nil).midY }      // from the window's bottom
