@@ -8,7 +8,7 @@ Yo Lasso is a free, open-source Mac menu-bar app, with an iPhone app, for talkin
 what you want, and keep looking at the app you're in. Yo Lasso passes your words to an agent session you have open in
 [Rex](https://www.superlogical.com/rex) or [Herdr](https://herdr.dev), like Claude Code, and reads you a short answer.
 
-![Demo: a web page is open on a Mac, with the small Yo Lasso convo over its corner. You ask for a bigger headline, dark green, and an order button, and the page changes after each one.](docs/talk-and-watch-it-change.gif)
+![Demo: a web page is open on a Mac, with the Yo Lasso bar at the top of the screen. You ask for a bigger headline, dark green, and an order button, and the page changes after each one.](docs/talk-and-watch-it-change.gif)
 
 *Demo, with made-up agents. The page updates by itself when the agent saves its work.*
 
@@ -21,7 +21,7 @@ what you want, and keep looking at the app you're in. Yo Lasso passes your words
 - **Keep talking while it works.** Long jobs run in the background if the agent can do that, like Claude Code, and you hear when they're done.
 - **Dig in when you want.** Every step is still in the session, in Rex or Herdr, or open on your phone.
 
-![Demo: an agent's session in Rex runs tests and fixes the code. Over it, the Yo Lasso convo shows only what you said and the agent's short answers.](docs/zoom-out-and-talk.gif)
+![Demo: an agent's session in Rex runs tests and fixes the code. Over it, the Yo Lasso bar shows only what you said and the agent's short answers.](docs/zoom-out-and-talk.gif)
 
 ## On your phone
 
