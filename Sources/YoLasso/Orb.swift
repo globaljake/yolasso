@@ -6,15 +6,17 @@ import AppKit
 //   OrbDot  a small dot at the bottom right of the main screen, at rest too: how it is (idle, working, needs you). Bigger while
 //           the card is up, with the lasso on it; it swells with your voice, and wears a lock while you talk hands-free. A click on
 //           it opens the card for typing, as a tap of the talk key does.
-//   Glow    while you talk, a soft, faint glow at the edges of every screen that swells slowly with your voice (0.8.9: a hint,
-//           not a flare; GlowLook has its numbers): one see-through window per screen, that clicks go through. Hands-free, a faint
-//           yellow haze drifts round inside it. With Reduce Motion it stands still.
+//   Glow    while you talk, a soft, faint black vignette at the edges of every screen that swells slowly with your voice (0.8.9's
+//           "Soft breath", in black since 0.8.11; GlowLook has its numbers): one see-through window per screen, that clicks go
+//           through. Hands-free, it is a little deeper and the darkness drifts slowly round. With Reduce Motion it stands still.
 // The phone's colours (helpers/sync.js STATES).
 enum Hue {
   static func rgb(_ hex: Int, _ a: CGFloat = 1) -> CGColor { CGColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: a) }
   static let yellow = rgb(0xffc93c), red = rgb(0xff4d5a), blue = rgb(0x7aa2ff), purple = rgb(0xb18cff), green = rgb(0x3ecf8e), ink = rgb(0x15171e)
 }
 private var stillMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+private var moreContrast: Bool { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
+private var lessTransparency: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
 
 // Soft edges: four gradients, `alphas` at `locations` from the screen's edge to `width` inside it. As a mask, what's under it shows
 // only there. The default is a soft inset glow, as CSS's `inset 0 0 blur spread` draws it with the spread about half the blur.
@@ -39,17 +41,22 @@ private final class Edges: CALayer {
 }
 
 // The glow's look, all in one place to tune. 0.8.9 is Jake's pick "C · Soft breath": one soft, faint band that swells slowly with
-// your voice. Widths in points; "level" is how loud you are, 0…1, after smoothing.
+// your voice. 0.8.11 keeps its shape and motion and makes it black: a vignette that darkens the edges, on light and dark
+// wallpapers alike. Widths in points; "level" is how loud you are, 0…1, after smoothing.
 enum GlowLook {
-  static let color = Hue.rgb(0xff8c78)                    // rgb(255,140,120)
+  static let color = Hue.rgb(0x000000)                    // black (0.8.9–0.8.10: coral rgb(255,140,120))
   static let width = 22.0, widthVoice = 0.15              // the band, as CSS's blur (spread ≈ width / 2.2); it widens 15 % at full voice
-  static let opacity = 0.22, opacityRange = 0.5           // opacity = 0.22 × (1 − 0.5 + 0.5 × level): half of it at silence
+  static let opacity = 0.3, opacityRange = 0.5            // opacity = 0.3 × (1 − 0.5 + 0.5 × level): 0.15 at silence, 0.3 at full voice
   static let smoothing = 0.2                              // seconds (a time constant): 8 % a frame at 60 fps, both ways; ~600 ms to settle
   static let fadeIn = 0.2, fadeOut = 0.3                  // the whole glow in and out, eased
-  static let stillOpacity = 0.15                          // with Reduce Motion: a static glow at this, no voice, no motion
-  // Hands-free: the band breathes 75–100 % over `breath` s, and a faint yellow haze inside it drifts round the edge once in `drift` s.
-  static let haze = Hue.rgb(0xffc93c), hazeOpacity = 0.35, hazeWidth = 1.6      // rgb(255,201,60), × the band's opacity; × its width
-  static let breath = 10.0, drift = 10.0
+  static let stillOpacity = 0.18                          // with Reduce Motion: a static faint vignette at this, no voice, no motion
+  static let contrast = 1.4                               // with Increase Contrast: × this, so it still reads over dark screens (0.42 at full voice)
+  // With Reduce Transparency the hands-free haze, a second see-through layer, isn't drawn: the band alone.
+  // Hands-free: the band breathes 75–100 % over `breath` s, and a wider, deeper darkness inside it, a little heavier on one side,
+  // drifts round the edge once in `drift` s. No colour.
+  static let haze = Hue.rgb(0x000000), hazeOpacity = 0.6, hazeWidth = 1.6      // black, × the band's opacity; × its width
+  static let hazeSides = [1, 0.75, 0.5, 0.75, 1.0]                              // round the edge: deepest on one side, half on the other
+  static let breath = 10.0, drift = 20.0
   // How an inset glow fades from the edge: CSS's blurred spread, sampled. The mask is 1.5 × the band's width so the tail fits.
   static let falloff = [0.82, 0.67, 0.5, 0.33, 0.14, 0], falloffAt = [0, 0.15, 0.3, 0.45, 0.67, 1]
   static let hazeFalloff = [0.5, 0.3, 0.16, 0.06, 0], hazeFalloffAt = [0, 0.17, 0.33, 0.55, 1]      // spread 0: half at the very edge
@@ -57,7 +64,7 @@ enum GlowLook {
 
 @MainActor final class Glow {
   final class Window: NSWindow { override var canBecomeKey: Bool { false }; override var canBecomeMain: Bool { false } }
-  // One screen's glow: the band, and the hands-free haze (a turning yellow, masked to the edges).
+  // One screen's glow: the band, and the hands-free haze (a turning darkness, masked to the edges).
   private struct Screen { let window: Window, ring: CALayer, band: Edges, hazeLayer: CALayer, haze: Edges, spin: CAGradientLayer }
   private var all: [Screen] = []
   var windows: [Window] { all.map(\.window) }
@@ -65,13 +72,29 @@ enum GlowLook {
   private(set) var on = false
   private var lv = 0.0, heardAt = 0.0, shownAt = 0
   var handsFree = false { didSet { if handsFree != oldValue { all.forEach { turn($0); draw($0) } } } }
+  // Screens plugged in, unplugged or rescaled while you talk: a window for each screen as it is now. Reduce Motion, Increase
+  // Contrast or Reduce Transparency changed: drawn again as they say. (NotificationCenter keeps these as long as the app runs.)
+  init() {
+    NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.rescreen() }
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { guard let self, self.on else { return }; self.all.forEach { self.turn($0); self.draw($0) } }
+    }
+  }
+  func rescreen() {
+    guard on, screens() != all.map(\.window.frame) else { return }
+    build(); all.forEach { turn($0); draw($0); $0.window.alphaValue = 1; $0.window.orderFrontRegardless() }
+  }
 
   func show(_ yes: Bool) {
     guard yes != on else { return }
     on = yes; shownAt += 1; let n = shownAt
     if yes {
-      lv = 0; heardAt = 0; build(); all.forEach { turn($0); draw($0, still: true) }      // from silence, no flare
-      for s in all { s.window.alphaValue = 0; s.window.orderFrontRegardless() }
+      // Again while it's still fading out: from where it is, not from nothing (no blink).
+      let back = all.contains { $0.window.isVisible && $0.window.alphaValue > 0 }
+      if !back { lv = 0 }; heardAt = 0; build(); all.forEach { turn($0); draw($0, still: true) }      // from silence, no flare
+      for s in all { if !s.window.isVisible { s.window.alphaValue = 0 }; s.window.orderFrontRegardless() }
       fade(to: 1, n)
     } else {
       fade(to: 0, n) { [weak self] in guard let self, n == self.shownAt else { return }; self.all.forEach { $0.window.orderOut(nil) } }
@@ -103,15 +126,16 @@ enum GlowLook {
     all = frames.map { f in
       let w = Window(contentRect: f, styleMask: [.borderless], backing: .buffered, defer: false)
       w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false; w.ignoresMouseEvents = true; w.isReleasedWhenClosed = false
+      w.canHide = false      // "Hide Others" mid-talk leaves it: it goes when you stop talking
       w.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)      // over the menu bar and the Dock, under the card
       w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
       w.setFrame(f, display: false)
       let v = NSView(frame: NSRect(origin: .zero, size: f.size)); v.wantsLayer = true; w.contentView = v
       let root = v.layer!, b = root.bounds
       let haze = Edges(alphas: GlowLook.hazeFalloff, locations: GlowLook.hazeFalloffAt), hazeLayer = CALayer(); hazeLayer.frame = b; haze.frame = b; hazeLayer.mask = haze; root.addSublayer(hazeLayer)
-      let d = hypot(b.width, b.height), spin = CAGradientLayer(); spin.type = .conic      // the haze's yellow, strong on one side and faint on the other, turning
+      let d = hypot(b.width, b.height), spin = CAGradientLayer(); spin.type = .conic      // the haze's darkness, deeper on one side, turning
       spin.frame = CGRect(x: b.midX - d / 2, y: b.midY - d / 2, width: d, height: d); spin.startPoint = CGPoint(x: 0.5, y: 0.5); spin.endPoint = CGPoint(x: 0.5, y: 0)
-      spin.colors = [1, 0.5, 0, 0.5, 1].map { GlowLook.haze.copy(alpha: $0)! }; hazeLayer.addSublayer(spin)
+      spin.colors = GlowLook.hazeSides.map { GlowLook.haze.copy(alpha: $0)! }; hazeLayer.addSublayer(spin)
       let band = Edges(), ring = CALayer(); ring.frame = b; ring.backgroundColor = GlowLook.color; band.frame = b; ring.mask = band; root.addSublayer(ring)
       return Screen(window: w, ring: ring, band: band, hazeLayer: hazeLayer, haze: haze, spin: spin)
     }
@@ -129,11 +153,12 @@ enum GlowLook {
   // GlowLook's numbers at the voice's level now, eased over the time to the next level; with Reduce Motion, static.
   private func draw(_ s: Screen, over dt: Double = 0, still: Bool = false) {
     typealias L = GlowLook
-    let v = stillMotion ? 0 : lv, a = stillMotion ? L.stillOpacity : L.opacity * (1 - L.opacityRange + L.opacityRange * v), w = L.width * (1 + L.widthVoice * v)
+    let v = stillMotion ? 0 : lv, w = L.width * (1 + L.widthVoice * v)
+    let a = (stillMotion ? L.stillOpacity : L.opacity * (1 - L.opacityRange + L.opacityRange * v)) * (moreContrast ? L.contrast : 1)
     CATransaction.begin(); CATransaction.setDisableActions(still || stillMotion || dt == 0)
     CATransaction.setAnimationDuration(dt); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
     s.band.width = w * 1.5; s.band.opacity = Float(a)
-    s.haze.width = w * L.hazeWidth * 1.5; s.hazeLayer.opacity = handsFree ? Float(a * L.hazeOpacity) : 0
+    s.haze.width = w * L.hazeWidth * 1.5; s.hazeLayer.opacity = handsFree && !lessTransparency ? Float(a * L.hazeOpacity) : 0
     CATransaction.commit()
   }
 }
@@ -173,6 +198,7 @@ enum GlowLook {
     panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false; panel.becomesKeyOnlyIfNeeded = true; panel.allowsToolTipsWhenApplicationIsInactive = true
     panel.level = .popUpMenu; panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+    panel.canHide = false      // as the glow: "Hide Others" leaves the dot
     view.wantsLayer = true; panel.contentView = view
     view.setAccessibilityElement(true); view.setAccessibilityRole(.button); view.setAccessibilityLabel("Yo Lasso")
     view.click = { [weak self] in self?.click() }; view.hovered = { [weak self] on in self?.hover = on; self?.draw() }; view.radius = { [weak self] in (self?.size ?? 14) / 2 }

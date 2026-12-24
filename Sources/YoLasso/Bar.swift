@@ -148,7 +148,7 @@ enum Drop {
   // The Orb (0.8.8, Orb.swift): the same card, 400 wide, at the bottom right above its dot, its line at the bottom; it grows upward.
   private var width: Double { orb ? 400 : 640 }
   private let margin = 12.0, below = 92.0, rowHeight = 56.0
-  private let orbGap = 88.0      // from the bottom of the screen to the Orb's card: the dot is under it
+  private let orbGap = 84.0      // from the bottom of the screen to the Orb's card: 12 over the big dot, as in the playground (0.8.11)
   // "spotlight" or "orb" (Settings.style). Changing it takes effect at once.
   var style = Settings.style { didSet { if style != oldValue { restyle() } } }
   var orb: Bool { style == "orb" }
@@ -203,6 +203,10 @@ enum Drop {
     x = spot(14, 14, 24, "Close") { [weak self] in self?.message(["close": true]) }; x.isHidden = true
     dot.click = { [weak self] in self?.orbClicked() }; dot.tip = "Hold \(Settings.key.title) to talk · click to type"
     restyle()
+    // A screen plugged in, unplugged or rescaled: the dot and the card go to where they belong on the screens there are now.
+    NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { guard let self else { return }; if self.dot.visible { self.dot.place() }; if self.visible { self.place() } }
+    }
   }
   // The top line is the card's top in the Spotlight bar, its bottom in the Orb: the lasso sits there, and stays there as it grows.
   private func onLine(_ p: NSPoint) -> Bool { orb ? p.y < card.minY + rowHeight : p.y > card.maxY - rowHeight }      // p: in the window

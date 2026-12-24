@@ -80,6 +80,13 @@ import AVFoundation
     keys.start()
     log("started: key \(Settings.key.rawValue), accessibility \(AXIsProcessTrusted()), microphone \(AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)")
     if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { AVCaptureDevice.requestAccess(for: .audio) { ok in log("microphone allowed: \(ok)") } }
+    // The screen locks, the Mac sleeps or you switch user mid-talk: the microphone closes and the Orb's glow goes, instead of
+    // waiting for a key-up that may never come. Words already on their way (finishing) still go.
+    let away = { [weak self] (_: Notification) in MainActor.assumeIsolated { guard let self, self.talking, !self.finishing else { return }; log("talk stopped: screen locked"); self.cancel() } }
+    DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: away)
+    for n in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification] {
+      NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main, using: away)
+    }
     guard !AXIsProcessTrusted() else { return }
     AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
     Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] t in   // key watching starts working only once allowed, so start it again then

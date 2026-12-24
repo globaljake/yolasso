@@ -212,13 +212,15 @@
   .orb #card:has(> :is(#menu, #note, #feed, #lately, #ask, #work, #status, #tray).on) { padding-top: 10px; }      /* room over what's above the line */
   .orb.listening:not(.typing) :is(#feed, #lately, #work, #status) { display: none !important; }
   .orb.listening:not(.typing) #card { padding-top: 0; } .orb.listening:not(.typing) #ask.on { margin-top: 10px; }
-  /* 0.8.9: it grows out of the dot (Orb.swift's, 26 px in from the card's right and 16 px under its bottom, its top), a 240 ms
-     spring from 15 %, and fades in; it goes with a 180 ms fade and a small lift, never back into the dot. With Reduce Motion only
-     the window's fade (Bar.swift). */
-  .orb #card { transform-origin: calc(100% - 26px) calc(100% + 16px); }
+  /* 0.8.9: it grows out of the dot (Orb.swift's middle, 26 px in from the card's right and 38 px under its bottom, as in the
+     playground since 0.8.11), a 240 ms spring from 15 %, and fades in; it goes with a 180 ms fade and a small lift, never back into
+     the dot. With Reduce Motion only the window's fade (Bar.swift). */
+  .orb #card { transform-origin: calc(100% - 26px) calc(100% + 38px); }
   .orb #card.grow { animation: grow .24s cubic-bezier(.22, 1.18, .4, 1) backwards; }
   @keyframes grow { from { transform: scale(.15); opacity: 0; } 45% { opacity: 1; } }
-  .orb #card.away { transform: translateY(-6px); transition: opacity .18s ease-in, transform .18s ease-out; }
+  .orb #card.away { transform: translateY(-6px); transition: opacity .18s ease-in, transform .18s ease-in; }
+  /* Increase Contrast: a card edge you can see on any screen */
+  @media (prefers-contrast: more) { .orb #card { border-color: rgba(255,255,255,.45); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style></head>
 <body>

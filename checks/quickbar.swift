@@ -205,7 +205,43 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     expect(!shown("#feed") && atBottom() && js("document.getElementById('t').value") == "run noise trend on one year", "the card is only its line, with what you're saying"); orbShot("5-hold-to-talk")
     bar.handsFree(true); bar.ui("words", "okay next, make the bar keep an unsent draft for five minutes"); bar.level(0.5); wait(0.4)
     expect(bar.dot.locked && shown("#hf"), "hands-free: the lock, on the dot and the line"); orbShot("6-hands-free")
+    // 0.8.11: a screen plugged in mid-talk glows too, and unplugged it's gone; "Hide Others" leaves the glow and the dot.
+    let screensChanged = { NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil); wait(0.1) }
+    bar.glow.screens = { [off, off.offsetBy(dx: 1440, dy: 0)] }; screensChanged()
+    expect(bar.glow.windows.count == 2 && bar.glow.windows.allSatisfy { $0.isVisible && $0.alphaValue > 0.99 && !$0.canHide } && !bar.dot.panel.canHide, "a screen plugged in mid-talk: it glows too, and Hide Others leaves it")
+    bar.glow.screens = { [off] }; screensChanged()
+    expect(bar.glow.windows.map(\.frame) == [off] && bar.glow.windows[0].isVisible, "and unplugged: only the one that's left")
     bar.handsFree(false); bar.listening(false); bar.ui("idle", ["stopped": true]); wait(0.5); expect(!bar.glow.on, "the glow goes"); bar.hide(); wait(0.2)
+    // 0.8.11, timing: talk for under 200 ms and the glow comes and goes cleanly; back while it's fading out, it goes on from where it
+    // was, with no blink to nothing.
+    bar.listening(true); wait(0.05); bar.listening(false); wait(0.5)
+    expect(!bar.glow.on && bar.glow.windows.allSatisfy { !$0.isVisible }, "a 50 ms talk: no glow left behind")
+    bar.listening(true); wait(0.3); bar.listening(false); wait(0.1); let fadingAt = bar.glow.windows.first?.alphaValue ?? 0
+    bar.listening(true); let backAt = bar.glow.windows.first?.alphaValue ?? 0; wait(0.4)
+    expect(fadingAt > 0.05 && backAt >= fadingAt - 0.01 && bar.glow.windows.allSatisfy { $0.isVisible && $0.alphaValue > 0.99 }, "back while it fades: from \(fadingAt), not from nothing (\(backAt))")
+    bar.listening(false); bar.ui("idle", ["stopped": true]); wait(0.5)
+    // The card: a reply in the middle of its grow, shown again while it fades out, the talk key while it fades, a question over a
+    // reply, two replies at once, and a long one. Its bottom stays by the dot throughout, it never goes back into the dot, and the
+    // long one scrolls inside its height.
+    let orbPanel = NSApp.windows.first { $0 is NSPanel && $0.contentView is WKWebView }!
+    let byDot = { orbPanel.frame.minY == off.minY + 84 - 24 && orbPanel.frame.maxX == off.maxX - 20 + 24 }
+    let isAway = { js("document.getElementById('card').classList.contains('away') ? 1 : 0") == "1" }
+    let reply = { (n: Int, t: String) in bar.ui("chat", ["of": "t\(n) o", "items": [["kind": "you", "text": "how's the build?"], ["kind": "say", "text": t]]]) }
+    // (The page's animations don't advance in a window this far off the screen: window.swift steps the grow frame by frame.)
+    bar.ui("reset"); with("yolasso"); bar.show(); wait(0.05); reply(30, "It's **green**. All 41 checks pass."); wait(0.5)
+    expect(bar.visible && byDot() && !isAway() && orbPanel.alphaValue > 0.99, "a reply mid-grow: it grows on, by the dot")
+    bar.hide(); wait(0.05); bar.show(); wait(0.5)
+    expect(bar.visible && orbPanel.isVisible && orbPanel.alphaValue > 0.99 && !isAway() && byDot(), "shown again while it fades out: back, whole")
+    bar.ui("away"); wait(0.05); bar.ui("listen"); wait(0.25); expect(!isAway(), "the talk key while it fades: it stays"); bar.ui("idle", ["stopped": true])
+    let before = orbPanel.frame.height
+    bar.ui("ask", ["kind": "choice", "id": "q31", "summary": "Ship it?", "questions": [["question": "Ship 0.8.11 now?", "options": [["label": "Yes"], ["label": "Not yet"]]]]]); bar.ui("asking", true); wait(0.4)
+    expect(shown("#ask") && !isAway() && byDot() && orbPanel.frame.height > before, "a question over a reply: the card grows up from the dot")
+    bar.ui("asking", false); bar.ui("ask", ["kind": "none"]); wait(0.2)
+    reply(32, "First."); reply(33, "Second, right after."); wait(0.4)
+    expect(byDot() && !isAway() && js("document.getElementById('feed').textContent").contains("Second"), "two quick replies: the newest, in place")
+    reply(34, String(repeating: "A long reply that streams in and keeps going. ", count: 60)); wait(0.5)
+    expect(byDot() && orbPanel.frame.height <= 620 + 48 && js("(() => { const f = document.getElementById('feed'); return f.scrollHeight > f.clientHeight + 20 && f.clientHeight <= 420 ? 1 : 0 })()") == "1", "a long reply: inside its height, \(orbPanel.frame.height)")
+    bar.hide(); wait(0.3)
     // A tap: the card opens into a compact chat with the cursor in it; / and @ and Catch me up work as in the bar.
     bar.ui("reset"); with("yo lasso building")
     bar.ui("chat", ["of": "t3 o", "items": [["kind": "you", "text": "is 0.8.3 ready?"], ["kind": "say", "text": "Yes. **0.8.3** is built, signed and notarised. The chat bundle now updates itself every 3 hours."],

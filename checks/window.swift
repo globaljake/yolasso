@@ -249,7 +249,7 @@ final class Dragged: NSObject, NSDraggingInfo {
             a.finish(); return out.join(';'); })()
           """) as? String ?? ""
         let frames = raw.split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }.filter { $0.count == 6 }
-        let p = panel.frame, ox = off.maxX - 46 - p.minX, oy = p.maxY - (off.minY + 46 + 26)      // the dot's top, in the page (from its top left)
+        let p = panel.frame, ox = off.maxX - 46 - p.minX, oy = p.maxY - (off.minY + 46)      // the dot's middle, in the page (from its top left), as in the playground (0.8.11)
         let end = js("(() => { const r = document.getElementById('card').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].join(','); })()") as? String ?? ""
         let fin = end.split(separator: ",").compactMap { Double($0) }
         print("grows: " + frames.map { String(format: "%.0fms %.0fx%.0f@%.0f,%.0f a%.2f", $0[0], $0[3] - $0[1], $0[4] - $0[2], $0[3], $0[4], $0[5]) }.joined(separator: ", "))
@@ -270,7 +270,7 @@ final class Dragged: NSObject, NSDraggingInfo {
         wait(0.3); expect(!panel.isVisible, "and then the window goes")
         bar.show(); wait(0.6)
       }
-      expect(panel.frame.width == 400 + 48 && panel.frame.maxX == off.maxX - 20 + 24 && panel.frame.minY == off.minY + 88 - 24, "orb: 400 wide at the bottom right, above the dot: \(panel.frame)")
+      expect(panel.frame.width == 400 + 48 && panel.frame.maxX == off.maxX - 20 + 24 && panel.frame.minY == off.minY + 84 - 24, "orb: 400 wide at the bottom right, 12 over the big dot: \(panel.frame)")
       expect(bar.dot.visible && bar.dot.panel.frame.midX == off.maxX - 46 && bar.dot.panel.frame.midY == off.minY + 46 && !bar.dot.panel.canBecomeKey && bar.dot.panel.styleMask.contains(.nonactivatingPanel), "its dot is there, and never takes the keyboard: \(bar.dot.panel.frame)")
       let line = { () -> Double in lasso.convert(lasso.bounds, to: nil).midY }      // from the window's bottom
       expect(abs(line() - 53) < 1, "the lasso is on its line at the bottom: \(line())")
