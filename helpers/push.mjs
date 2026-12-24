@@ -15,11 +15,13 @@
 // only, so a phone that went away without saying so gets its messages. Another agent on screen: sent (the app shows its
 // own banner then, and iOS keeps the notification quiet). Activity that isn't a bubble (a turn typed in its terminal) sends nothing.
 //   GET  /push-target?phone=        what this computer has for that phone: {target, questions, replies, full}
-//   POST /push-target {phone, secret?, relay?, computer?, questions?, replies?, full?, here?, showing?}   secret null: forget it
+//   POST /push-target {phone, secret?, relay?, computer?, questions?, replies?, full?, here?, showing?, live?}   secret null: forget it;
+//                     live {terminal, on}: the phone has a Live Activity for that agent (or not): live.mjs
 //   POST /push-test {phone}         one test notification: {ok, status, why}
 import fs from 'node:fs';
 import path from 'node:path';
 import * as live from './events.mjs';
+import * as activities from './live.mjs';
 
 export const RELAY = 'https://push.yolasso.app';
 const PHONE = /^[\w.-]{1,64}$/, SECRET = /^[A-Za-z0-9_-]{43}$/, RELAY_URL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i;
@@ -34,25 +36,26 @@ const seen = new Set();             // asks already sent: `${terminal} ${at}`
 const was = new Map();              // terminal -> its last status
 const asked = new Set();            // terminals told about while they're blocked
 const told = new Map();             // terminal -> `at` of its newest bubble told (or seen while you looked)
-let describe = async () => ({ name: '', question: '' }), bubblesOf = async () => [], startedAt = Date.now();
+let describe = async () => ({ name: '', question: '' }), bubblesOf = async () => [], promptOf = async () => null, startedAt = Date.now();
 
 const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.stringify({ phones }), { mode: 0o600 }); fs.renameSync(file + '.new', file); };
 
 // `dir`: where the key is. `about(terminal, kind)`: {name, question, prompt: {kind, id, questions} for an ask} for the words; `bubbles(terminal)`: the agent's bubbles
 // in your Yo Lasso conversation with it, oldest first, [{text, at}] ([] when there's none); server.mjs gives both. Bubbles
 // from before this started are old. Checks give their own `send` (fetch) and `events` ({listen, streams}).
-export function init(dir, { about, bubbles, send, events: ev } = {}) {
+export function init(dir, { about, bubbles, prompt, send, events: ev } = {}) {
   stop(); events = ev ?? live;
   file = path.join(dir, 'push.json');
   try { phones = JSON.parse(fs.readFileSync(file, 'utf8')).phones ?? {}; } catch { phones = {}; }
   for (const [id, p] of Object.entries(phones)) if (!PHONE.test(id) || !SECRET.test(p?.secret ?? '')) delete phones[id];
   if (about) describe = about;
   if (bubbles) bubblesOf = bubbles;
+  if (prompt) promptOf = prompt;
   startedAt = Date.now();
   if (send) sender = send;
   keep();
 }
-export function stop() { stopListening?.(); stopListening = null; here.clear(); seen.clear(); was.clear(); asked.clear(); told.clear(); }
+export function stop() { stopListening?.(); stopListening = null; activities.reset(); here.clear(); seen.clear(); was.clear(); asked.clear(); told.clear(); }
 
 // Looking runs while there's anyone to tell.
 function keep() {
@@ -72,12 +75,20 @@ export function setTarget(m) {
   const id = m.phone, p = phones[id];
   if (typeof m.here === 'boolean') here.set(id, { on: m.here, at: Date.now(), showing: !m.here ? null : typeof m.showing === 'string' ? m.showing.slice(0, 300) : here.get(id)?.showing ?? null });
   if (m.secret === null) { delete phones[id]; save(); keep(); return [200, { ok: true, ...target(id) }]; }
+  // A Live Activity on the phone for this agent (live.mjs), started or gone.
+  if (m.live !== undefined) {
+    if (!p) return [404, { ok: false, why: 'no target yet' }];
+    const t = m.live?.terminal; if (typeof t !== 'string' || !t || t.length > 300) return [400, { ok: false, why: 'which terminal?' }];
+    const following = { ...(p.live ?? {}) }; if (m.live.on) following[t] = Date.now(); else delete following[t];
+    phones[id] = { ...p, live: following }; save();
+    return [200, { ok: true, ...target(id) }];
+  }
   if (m.secret !== undefined && !SECRET.test(String(m.secret))) return [400, { ok: false, why: 'secret' }];
   if (m.relay !== undefined && !RELAY_URL.test(String(m.relay))) return [400, { ok: false, why: 'relay' }];
   if (!p && m.secret === undefined) return typeof m.here === 'boolean' ? [200, { ok: true, ...target(id) }] : [404, { ok: false, why: 'no target yet' }];
   const flag = (k, d) => (typeof m[k] === 'boolean' ? m[k] : p?.[k] ?? d);
   phones[id] = { secret: m.secret ?? p.secret, relay: m.relay ?? p?.relay ?? RELAY, computer: String(m.computer ?? p?.computer ?? '').slice(0, 200),
-    questions: flag('questions', true), replies: flag('replies', true), full: flag('full', true), at: Date.now() };
+    questions: flag('questions', true), replies: flag('replies', true), full: flag('full', true), at: Date.now(), ...(p?.live && { live: p.live }) };
   save(); keep();
   return [200, { ok: true, ...target(id) }];
 }
@@ -150,6 +161,7 @@ export async function newest(terminal) { return (await bubblesOf(terminal).catch
 
 // What happened -> who gets told, and what.
 async function heard(ev) {
+  activities.heard(ev, liveCtx).catch(() => {});
   if (ev.type === 'status') {
     const before = was.get(ev.terminal); was.set(ev.terminal, ev.status);
     if (ev.status !== 'blocked') asked.delete(ev.terminal);
@@ -167,6 +179,13 @@ async function heard(ev) {
     await needs(ev.terminal, 'ask');
   }
 }
+
+// What live.mjs needs from here: the phones, and a way to stop following an activity the relay no longer has.
+const liveCtx = {
+  phones: () => phones,
+  forget: (id, t) => { const p = phones[id]; if (!p?.live?.[t]) return; const { [t]: _, ...rest } = p.live; phones[id] = { ...p, live: rest }; save(); },
+  send: (url, init) => sender(url, init), about: (t, k) => describe(t, k), bubbles: (t) => bubblesOf(t), prompt: (t) => promptOf(t),
+};
 
 // POST /push-test.
 export async function test(phone, from = 'Yo Lasso') {

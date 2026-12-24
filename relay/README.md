@@ -14,6 +14,8 @@ Mac ────POST /send {secret, kind, title, body, terminal, computer}──
 |---|---|---|---|
 | `POST /register` | phone | `{token, env: "sandbox"\|"production", topic?, secret?}` (topic: the bundle id, one of `APNS_TOPICS`) | `{secret}`. With its old secret: the same entry, new token. |
 | `POST /unregister` | phone | `{secret}` | `{ok}` |
+| `POST /live-token` | phone | `{secret, kind: "start"\|"update", token: hex\|null, computer?, terminal?}`: its Live Activity push-to-start token, or one activity's update token for an agent; null forgets it | `{ok}`; `404` unknown secret |
+| `POST /live` | Mac | `{secret, computer, terminal, event: "update"\|"end", state, alert?, stale?, dismissal?, start?: {name, machine}}`: the agent's Live Activity, as a `liveactivity` push (topic `<bundle>.push-type.liveactivity`); with no activity and `start`, one is started with the push-to-start token | `{ok}` (`started` when it started one); `404 {none}` no activity; `410` its token is dead (dropped) |
 | `POST /send` | Mac | `{secret, kind: "ask"\|"reply"\|"done"\|"test", title ≤120, body ≤1000, terminal?, computer?}` | `{ok}`; `410 {gone}` when Apple says the token is dead (it's dropped); `404` unknown secret; `429` too many; `502` another Apple error, with its reason |
 
 Rules: requests ≤ 4 KB; JSON only; 30 sends a minute per secret and 10 registrations a minute per address (Workers Rate
@@ -41,7 +43,7 @@ on `ExpiredProviderToken`.
    The Team ID is on the Membership page.
 2. `npm install`, then `npx wrangler login` (the Cloudflare account that has yolasso.app).
 3. `npx wrangler d1 create yolasso-push`, and put the `database_id` it prints in `wrangler.jsonc`.
-4. `npx wrangler d1 migrations apply yolasso-push --remote`
+4. `npx wrangler d1 migrations apply yolasso-push --remote` (again after a new file in migrations/: 0002 adds the Live Activity tokens)
 5. `npx wrangler secret put APNS_KEY_P8` (paste the whole .p8), `… APNS_KEY_ID`, `… APNS_TEAM_ID`.
 6. The `routes` line in `wrangler.jsonc` puts it at `push.yolasso.app` (a custom domain on the yolasso.app zone).
 7. `npx wrangler deploy`, then `curl https://push.yolasso.app/` says `ok`.

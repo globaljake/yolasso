@@ -9,11 +9,14 @@
 //                                                       for an ask, its prompt id, up to 4 answers [{pick, label}] and whether
 //                                                       you can type one (text): the phone answers from the notification.
 //                                                       410 {gone} when Apple says the token is dead: the Mac forgets it.
+//   POST /live-token, POST /live                         Live Activities: the phone's ActivityKit tokens, and the Mac's
+//                                                       updates to them (live.js).
 //   GET  /           -> ok                               for a quick look.
 //
 // The secret is 32 random bytes; only its SHA-256 is stored, so the table alone can't send anything. Nothing a notification
 // says is stored or logged: the logs get the route, the status and Apple's reason, never a token, secret, title or body.
 import { send, deadToken } from './apns.js';
+import { live, liveToken } from './live.js';
 
 export const LIMITS = { request: 4096, title: 120, body: 1000, terminal: 200, computer: 200, sender: 120, choices: 4, label: 60, pick: 20 };
 const PROMPT_ID = /^[0-9a-f]{12}$/;
@@ -135,6 +138,8 @@ export default {
       if (pathname === '/register') return await register(request, env);
       if (pathname === '/unregister') return await unregister(request, env);
       if (pathname === '/send') return await sendOne(request, env);
+      if (pathname === '/live-token') return await liveToken(await body(request), env, { json, fail, hash, SECRET });
+      if (pathname === '/live') return await live(await body(request), env, { json, fail, hash, SECRET, limited, log });
       return fail(404, 'no such route');
     } catch (e) {
       if (e.status === 413) return fail(413, 'too big');

@@ -58,6 +58,7 @@ const answeredAt = new Map(), yours = (t) => answeredAt.has(t) || talked().some(
 const bubbles = async (t) => (yours(t) ? ((await talk(t)).items ?? []).filter((i) => i.kind === 'say' && i.at > 0).map(({ text, at }) => ({ text, at })) : []);
 push.init(process.env.YOLASSO_DATA, {
   bubbles,
+  prompt: (t) => promptIn(t),      // a Live Activity's question and its choices (live.mjs)
   about: async (t, kind) => {
     if (kind === 'reply') return { name: await getTerminal(t).then((x) => entry(x).name, () => '') };
     const [name, p] = await Promise.all([getTerminal(t).then((x) => entry(x).name, () => ''), promptIn(t).catch(() => null)]);
