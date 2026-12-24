@@ -134,8 +134,13 @@ export const stateWith = (t, c, ask, done = answeredIn(t.address)) => {
 
 // Pure: one transcript entry -> what to show when watching: [{kind: you | say | do | out, text}].
 // The files you sent with it come from the "(Attached: …)" line, which isn't shown.
+// Our command can land after the words in Claude Code's chat, as plain text ("quick one /start-yolasso-converse (Attached: …)",
+// 2026-12-24, with a video): still through Yo Lasso, so it goes there as the words alone. Only right before our files line or
+// at the end, so words typed in the terminal that mention the command stay outside.
+const LATE_COMMAND = /\s+\/(?:start-)?(?:yo)?lasso-converse(?=\s*(?:\(Attached: |$))/;
 const yours = (c) => {
   if (isFromApp(c)) return [{ kind: 'app', text: '' }];
+  if (typeof c === 'string' && !c.includes('<command-') && LATE_COMMAND.test(c)) c = c.replace(LATE_COMMAND, '').replace(/^/, '/yolasso-converse ');
   const aloud = isAloud(c), { text: said, files } = attachedIn(c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(NOTE, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' '));
   const text = aloud ? said.trim().replace(/^\/(start-)?(yo)?lasso-converse\b\s*/, '') || (files.length ? '' : 'Catch me up') : said.trim();
   return text || files.length ? [{ kind: 'you', text: short(text, 600), ...(aloud && { aloud }), ...(files.length && { files }) }] : [];

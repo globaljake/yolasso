@@ -256,6 +256,15 @@ for (const s of ['/start-yolasso-converse Hi there', '/yolasso-converse Hi there
 assert.ok(!isAloud('/start-yolasso-conversely') && wordsOf('/start-yolasso-conversely') === null);
 assert.deepEqual(watchItems(startCmd('Hi there')), [{ kind: 'you', text: 'Hi there', aloud: true }]); assert.deepEqual(watchItems(startCmd('')), [{ kind: 'you', text: 'Catch me up', aloud: true }]);
 assert.deepEqual(watchItems({ type: 'attachment', attachment: { type: 'queued_command', prompt: '/start-yolasso-converse And this?' } }), [{ kind: 'you', text: 'And this?', aloud: true }]);
+// Our command after the words, as plain text (a video sent 2026-12-24): still said through Yo Lasso, with its files. Words typed
+// in the terminal that only mention it stay outside.
+{
+  const dir = '/Users/x/Library/Application Support/Yo Lasso/attachments/2026-12-24/', said = (content) => watchItems({ type: 'user', message: { role: 'user', content } });
+  const [late] = said(`quick one. when you scroll down /start-yolasso-converse (Attached: ${dir}0y4fj287finl-ScreenRecording_1.mp4 (stills: ${dir}0y4fj287finl-frame-1.jpg))`);
+  assert.deepEqual([late.kind, late.text, late.aloud, late.files?.length], ['you', 'quick one. when you scroll down', true, 1]);
+  assert.deepEqual(said('hi there /yolasso-converse')[0], { kind: 'you', text: 'hi there', aloud: true });
+  assert.equal(said('what does /yolasso-converse do when I send a video?')[0].aloud, undefined);
+}
 assert.deepEqual(watchItems(user(JSON.parse(short()).message.content)), []);                                         // the short skill's text isn't something you said
 assert.deepEqual(ids(watchItems(startCmd(`Look\n\n(Attached: ${P})`))), ['you|Look|AbCdEf012_-x']); assert.deepEqual(ids(watchItems(startCmd(`(Attached: ${P})`))), ['you||AbCdEf012_-x']);
 assert.deepEqual(ids(watchItems(user(`/start-yolasso-converse Look\n\n(Attached: ${P})`))), ['you|Look|AbCdEf012_-x']);
