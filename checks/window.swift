@@ -303,7 +303,7 @@ final class Dragged: NSObject, NSDraggingInfo {
       expect(bar.glow.on && g.count == 2 && g.map(\.frame) == [off, off.offsetBy(dx: 1440, dy: 0)] && g.allSatisfy { $0.isVisible && $0.alphaValue > 0.99 }, "talking: one glow over each screen: \(g.map(\.frame))")
       g.forEach { $0.makeKey() }
       expect(g.allSatisfy { $0.ignoresMouseEvents && !$0.canBecomeKey && !$0.canBecomeMain && !$0.isKeyWindow && $0.styleMask == [.borderless] && !$0.isOpaque }, "which clicks go through, and which never takes the keyboard")
-      expect(bar.dot.live && bar.dot.locked && bar.dot.size == 52, "the dot is big, with the hands-free lock")
+      expect(bar.dot.live && bar.dot.locked && bar.dot.size == 14, "the dot stays small, with the hands-free lock")
       expect((js("document.getElementById('hf').offsetParent !== null") as? Bool) == true, "and the card's line says hands-free")
       bar.handsFree(false); bar.listening(false); wait(0.6); expect(!bar.glow.on && g.allSatisfy { !$0.isVisible } && !bar.dot.live, "done talking: the glow fades and goes")
       // Back to the Spotlight bar, at once.

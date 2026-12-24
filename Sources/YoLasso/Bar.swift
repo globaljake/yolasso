@@ -42,7 +42,7 @@ private final class Panel: NSPanel {
   }
 }
 // The cursor, also while you're in another app: macOS normally leaves that to the app you're in, and takes this one's only when asked so.
-private enum Cursor {
+enum Cursor {      // the Orb's dot uses it too
   static let allowed: Void = {
     typealias Main = @convention(c) () -> Int32; typealias Set = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
     let all = UnsafeMutableRawPointer(bitPattern: -2)      // RTLD_DEFAULT

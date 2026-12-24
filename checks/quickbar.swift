@@ -183,12 +183,14 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     expect(js("document.body.classList.contains('orb') ? 1 : 0") == "1", "orb: the page knows")
     expect(bar.dot.visible && !bar.visible && bar.dot.size == 14, "at rest: only the dot, small"); orbShot("1-rest")
     expect(!bar.dot.wearsLasso, "at rest: a plain dot, no lasso")
+    bar.dot.point(true); wait(0.3); expect(bar.dot.size == 52 && bar.dot.wearsLasso, "pointed at: it grows into the orb, with the lasso"); orbShot("1b-hover")
+    bar.dot.point(false); wait(0.3); expect(bar.dot.size == 14 && !bar.dot.wearsLasso, "and back to the dot")
     bar.status("working"); wait(0.4); expect(bar.dot.size == 14 && !bar.dot.wearsLasso, "an agent working: the small plain dot, blue"); orbShot("2-rest-working")
     bar.status("needs"); wait(0.4); expect(bar.dot.size == 14 && !bar.dot.wearsLasso, "it needs you: the small plain dot, yellow"); orbShot("2b-rest-needs"); bar.status("idle")
     // A reply: a card above the dot, your words and its answer, that asks to go after the time to read it (Talk.putAway, unless the mouse is on it).
     bar.ui("chat", ["of": "t1 o", "items": [["kind": "you", "text": "Is 0.8.7 up on the website yet?"], ["kind": "say", "text": "Yes. **0.8.7** has been on yolasso.app since 9:30, and the appcast points at it."]]]); bar.show(); wait(0.5)
     expect(atBottom() && above("#feed", "#row") && shown("#feed"), "a reply: the card's line at the bottom, the conversation above it")
-    expect(bar.dot.size == 52 && bar.dot.wearsLasso, "the dot is big while the card is up, with the lasso on it")
+    expect(bar.dot.size == 14 && !bar.dot.wearsLasso, "the card up: the dot stays small and plain")
     rests = 0; bar.ui("rest", 300); wait(0.5); expect(rests == 1, "it asks to go once the reply's been read")
     orbShot("3-reply"); bar.ui("away"); wait(0.3); expect(js("document.getElementById('card').classList.contains('away') ? 1 : 0") == "1", "and fades"); bar.hide(); wait(0.2)
     // It needs you: the question, to click or answer with 1–9; it doesn't ask to go.

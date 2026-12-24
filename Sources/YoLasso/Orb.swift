@@ -3,9 +3,9 @@ import AppKit
 // The Orb style of the quick bar (0.8.8, concept B), beside the Spotlight bar: Settings > General > Style. The same bar, its page
 // and its gestures; only where and how it shows differs. Two things of its own, both drawn by Core Animation, neither ever
 // taking the keyboard or bringing the app forward:
-//   OrbDot  a small dot at the bottom right of the main screen, at rest too: how it is (idle, working, needs you). Bigger while
-//           the card is up, with the lasso on it; it swells with your voice, and wears a lock while you talk hands-free. A click on
-//           it opens the card for typing, as a tap of the talk key does.
+//   OrbDot  a small dot at the bottom right of the main screen, always there: how it is (idle, working, needs you, talking) in
+//           its colour and brightness only. Pointed at, it grows into the orb with the lasso on it; it wears a lock while you talk
+//           hands-free. A click on it opens the card for typing, as a tap of the talk key does.
 //   Glow    while you talk, a soft, faint black vignette at the edges of every screen that swells slowly with your voice (0.8.9's
 //           "Soft breath", in black since 0.8.11; GlowLook has its numbers): one see-through window per screen, that clicks go
 //           through. Hands-free, it is a little deeper and the darkness drifts slowly round. With Reduce Motion it stands still.
@@ -169,9 +169,18 @@ enum GlowLook {
   private final class Ball: NSView {
     var click: () -> Void = {}, hovered: (Bool) -> Void = { _ in }, radius: () -> Double = { 7 }
     override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
-    override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)) }
-    override func mouseEntered(with _: NSEvent) { hovered(true) }
-    override func mouseExited(with _: NSEvent) { hovered(false) }
+    override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: NSRect(x: bounds.midX - 32, y: bounds.midY - 32, width: 64, height: 64), options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self)) }      // round the orb it grows into
+    // On it: it grows into the orb, with a pointing hand, also while you're in another app (Cursor: Bar.swift), set again as the mouse
+    // moves since that app sets its own. On it means where a click counts: the small dot and a little round it, then the whole orb.
+    private var on = false
+    private func point(_ e: NSEvent?) {
+      let now = e.map { has(convert($0.locationInWindow, from: nil)) } ?? false
+      if now != on { on = now; hovered(now); if !now { Cursor.set(.arrow) } }
+      if now { Cursor.set(.pointingHand) }
+    }
+    override func mouseEntered(with e: NSEvent) { point(e) }
+    override func mouseMoved(with e: NSEvent) { point(e) }
+    override func mouseExited(with _: NSEvent) { point(nil) }
     func has(_ p: NSPoint) -> Bool { hypot(p.x - bounds.midX, p.y - bounds.midY) <= max(radius(), 10) + 4 }
     override func hitTest(_ p: NSPoint) -> NSView? { has(convert(p, from: superview)) ? self : nil }
     override func mouseDown(with _: NSEvent) {}
@@ -179,14 +188,15 @@ enum GlowLook {
     override func accessibilityPerformPress() -> Bool { click(); return true }
   }
   let panel = Panel(contentRect: NSRect(x: 0, y: 0, width: OrbDot.box, height: OrbDot.box), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-  static let box = 104.0, margin = 20.0, big = 52.0      // the window; the dot's room from the screen's corner; its size while the card is up
+  static let box = 104.0, margin = 20.0, big = 52.0      // the window; the dot's room from the screen's corner; where its middle sits (the playground's: as for a 52 px dot)
   var click: () -> Void = {}
   var corner = { NSScreen.screens.first?.visibleFrame ?? .zero }      // where it sits: the bottom right of this
   private let view = Ball(frame: NSRect(x: 0, y: 0, width: OrbDot.box, height: OrbDot.box))
   private let ball = CALayer(), shine = CAGradientLayer(), mark = CALayer(), lock = CALayer()
   private var hover = false, lv = 0.0, heardAt = 0.0
   private(set) var size = 14.0
-  var wearsLasso: Bool { mark.opacity > 0 }      // only on the big dot, with the card up or while you talk
+  var wearsLasso: Bool { mark.opacity > 0 }      // only on the orb it grows into when you point at it
+  func point(_ on: Bool) { hover = on; draw() }      // for the checks: as the mouse coming onto it
   // idle | working | needs; up: the card is on the screen; live: you're talking; locked: hands-free.
   var status = "idle" { didSet { if status != oldValue { draw() } } }
   var up = false { didSet { if up != oldValue { draw() } } }
@@ -227,31 +237,33 @@ enum GlowLook {
     let v = corner(), b = OrbDot.box, m = OrbDot.margin + OrbDot.big / 2      // the dot's middle: as far from the corner as the big dot's
     panel.setFrame(NSRect(x: v.maxX - m - b / 2, y: v.minY + m - b / 2, width: b, height: b), display: false)
   }
-  // Swells with your voice while you talk.
+  // Glows brighter with your voice while you talk; it doesn't grow.
   func level(_ v: Float) {
     guard live, !stillMotion else { return }
     let now = ProcessInfo.processInfo.systemUptime, dt = heardAt == 0 ? 0.05 : min(0.2, max(0, now - heardAt)); heardAt = now
     lv += (Double(min(1, max(0, v))) - lv) * (1 - exp(-dt / GlowLook.smoothing)); draw(quick: true)      // as slowly as the glow
   }
-  // The playground's rest dot whatever the agent is doing (0.8.13): 14 px, 18 when you point at it; 55 % when all is quiet, whole and
-  // blue while it works, whole and yellow when it needs you. 52 only with the card up or while you talk, swelling 10 % with your voice.
+  // The playground's small dot (0.8.13): 14 px, whatever is going on: an agent working, the card up, your voice. Only its colour and
+  // brightness change: 55 % when all is quiet, whole otherwise; blue while it works, yellow when it needs you; red while you hold the
+  // key, yellow hands-free, with a glow of that colour that grows with your voice. The one time it grows: when you point at it, in
+  // 150 ms, into the orb a click opens, 52 px with the lasso on it, and back when you leave.
+  private var wasHover = false
   private func draw(quick: Bool = false) {
-    let busy = status != "idle"
-    size = up || live ? OrbDot.big : hover ? 18 : 14
+    let busy = status != "idle", morph = hover != wasHover; wasHover = hover
+    size = hover ? OrbDot.big : 14
     let color = live ? (locked ? Hue.yellow : Hue.red) : status == "working" ? Hue.blue : Hue.yellow
-    let scale = live ? 1 + lv * 0.1 : 1      // only 10 % with your voice (0.8.9)
-    CATransaction.begin(); CATransaction.setAnimationDuration(quick ? 0.06 : 0.3); CATransaction.setDisableActions(stillMotion && !quick)
-    if !quick { CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 1.3, 0.4, 1)) }
+    let scale = 1.0
+    CATransaction.begin(); CATransaction.setAnimationDuration(quick ? 0.06 : morph ? 0.15 : 0.3); CATransaction.setDisableActions(stillMotion && !quick)
+    if !quick { CATransaction.setAnimationTimingFunction(morph ? CAMediaTimingFunction(name: .easeOut) : CAMediaTimingFunction(controlPoints: 0.2, 1.3, 0.4, 1)) }
     let c = CGPoint(x: OrbDot.box / 2, y: OrbDot.box / 2)
     ball.bounds = CGRect(x: 0, y: 0, width: size, height: size); ball.position = c; ball.cornerRadius = size / 2; ball.backgroundColor = color
     ball.opacity = up || live || busy || hover ? 1 : 0.55
     ball.transform = CATransform3DMakeScale(scale, scale, 1)
     ball.shadowColor = live ? color : .black; ball.shadowOpacity = live ? 0.9 : 0.4; ball.shadowRadius = live ? (10 + lv * 15) / 2 : 5      // a layer's radius is half a CSS blur: the playground's 10 + 15 × voice px
     shine.frame = ball.bounds; shine.cornerRadius = size / 2
-    // The lasso only on the big dot, while the card is up or you talk. Sitting there (at rest, working, needs you) it's a plain dot (0.8.12).
-    let g = up || live ? size / 2 : 0
+    let g = hover ? size / 2 : 0      // the lasso, on the orb only
     mark.frame = CGRect(x: (size - g) / 2, y: (size - g) / 2, width: g, height: g); mark.mask?.frame = mark.bounds; mark.opacity = g > 0 ? 1 : 0
-    let o = (size / 2 * 0.72 + 2) * scale      // the lock rides on the dot as it swells, as in the playground
+    let o = (size / 2 * 0.72 + 2) * scale      // the lock at the dot's top right, as in the playground
     lock.position = CGPoint(x: c.x + o, y: c.y + o); lock.transform = CATransform3DMakeScale(scale, scale, 1); lock.opacity = live && locked ? 1 : 0
     CATransaction.commit()
     view.setAccessibilityValue(live ? (locked ? "Listening, hands-free" : "Listening") : ["working": "Working", "needs": "Needs you"][status] ?? "Ready")
