@@ -118,10 +118,22 @@ if (FED) {
 }
 const SOUNDS = ['start', 'send', 'back', 'reply', 'error'].map((c) => `/sounds/cue-${c}.wav`);
 const XTERM = { '/xterm/xterm.js': 'text/javascript', '/xterm/xterm.css': 'text/css', '/xterm/LICENSE': 'text/plain' };      // it changes only with the app: the page asks for it by version
-const OPEN = ['GET /', 'GET /icon.png', 'GET /ping', ...SOUNDS.map((p) => `GET ${p}`), ...Object.keys(XTERM).map((p) => `GET ${p}`)];
+// The phone app's conversation (built from the private yolasso-phone repo, only its built files are in helpers/app), for the
+// Mac's chat window (Sources/YoLasso/Chat.swift). `?mac=1` adds the Mac's own touches: helpers/mac-chat.css and .js.
+const APP = path.join(DIR, 'app'), APP_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const APP_FILES = Object.fromEntries([...(() => { try { return fs.readdirSync(APP); } catch { return []; } })().filter((f) => APP_TYPES[path.extname(f)]).map((f) => [`/app/${f}`, path.join(APP, f)]),
+  ['/app/mac.css', path.join(DIR, 'mac-chat.css')], ['/app/mac.js', path.join(DIR, 'mac-chat.js')]]);
+const appPage = (html, mac) => (mac ? html.replace('</head>', '<link rel="stylesheet" href="mac.css">\n<script type="module" src="mac.js"></script>\n</head>') : html);
+const appFile = (p) => (q, res) => {
+  const f = p === '/app/' ? path.join(APP, 'index.html') : APP_FILES[p], type = APP_TYPES[path.extname(f)] ?? 'text/plain';
+  let body; try { body = fs.readFileSync(f, 'utf8'); } catch { return send(res, 404, 'text/plain', 'not found'); }
+  send(res, 200, type + '; charset=utf-8', p === '/app/' ? appPage(body, q('mac') === '1') : body);
+};
+const OPEN = ['GET /', 'GET /app/', ...Object.keys(APP_FILES).map((p) => `GET ${p}`), 'GET /icon.png', 'GET /ping', ...SOUNDS.map((p) => `GET ${p}`), ...Object.keys(XTERM).map((p) => `GET ${p}`)];
 const routes = {
   'GET /': (q, res) => send(res, 200, 'text/html; charset=utf-8', page().html),
   'GET /icon.png': (q, res) => send(res, 200, 'image/png', fs.readFileSync(path.join(DIR, 'icon.png'))),
+  'GET /app/': appFile('/app/'), ...Object.fromEntries(Object.keys(APP_FILES).map((p) => [`GET ${p}`, appFile(p)])),
   ...Object.fromEntries(SOUNDS.map((p) => [`GET ${p}`, (q, res) => send(res, 200, 'audio/wav', fs.readFileSync(path.join(DIR, p)))])),
   ...Object.fromEntries(Object.entries(XTERM).map(([p, type]) => [`GET ${p}`, (q, res) => { res.writeHead(200, { 'content-type': type + '; charset=utf-8', 'cache-control': 'max-age=31536000, immutable', 'referrer-policy': 'no-referrer' }); res.end(fs.readFileSync(path.join(DIR, p))); }])),
   'GET /ping': (q, res) => send(res, 200, 'text/plain', 'yolasso'),

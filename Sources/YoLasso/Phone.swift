@@ -38,7 +38,7 @@ import CoreImage.CIFilterBuiltins
 
   func turnOn() { Settings.phone = true; start(); open() }
   func turnOff() {
-    Settings.phone = false; connecting = nil; stop()
+    Settings.phone = false; connecting = nil; stop(); if here { serveHere() }
     web { [self] ours, _ in if let ours, let ts = Self.tailscale { _ = Run(ts, ["serve", "--https=\(ours.port)", "off"], ended: { _ in self.check() }) } else { check() } }
   }
   func start() {
@@ -47,6 +47,15 @@ import CoreImage.CIFilterBuiltins
     server = Run("/usr/bin/pkill", ["-f", "helpers/server.mjs \(Self.port) "], ended: { [self] _ in serve(g) })
     keepAwake(); check()
   }
+  // Only the page server, for the chat on this Mac (Chat.swift): no Tailscale, nothing leaves this Mac. Left as it was after.
+  private(set) var here = false
+  var keyFile: String { key }
+  func serveHere() {
+    here = true; guard server == nil else { return }
+    gen += 1; let g = gen
+    server = Run("/usr/bin/pkill", ["-f", "helpers/server.mjs \(Self.port) "], ended: { [self] _ in serve(g) })
+  }
+  func doneHere() { here = false; if !Settings.phone { stop() } }
   func stop() { gen += 1; server?.stop(); server = nil; opening?.stop(); opening = nil; awake?.stop(); awake = nil }
   // A new key: every phone that has the old link is out.
   // Then it's checked that the key did change.

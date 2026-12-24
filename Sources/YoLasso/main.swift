@@ -10,6 +10,7 @@
 //   SettingsWindow  everything you can change (Resources/settings.html), with Voices for its voices
 //   Look   the kind of window both of those are: a page (Resources/look.css and look.js)
 //   Phone  the phone companion app, while it's turned on     Computers  your other computers, and the phone companion app on each
+//   Chat   the phone app's conversation on this Mac (helpers/app): under the menu-bar icon, or in a window
 import AppKit
 
 let app = NSApplication.shared
@@ -22,7 +23,7 @@ app.run()
   var talk: Talk!, menu: Menu!, demo: Demo?
   let phone = Phone(), model = Model(), computers = Computers(), update = Update()
   private var real = false      // the app itself, not one of its demos
-  var setup: Setup!, settings: SettingsWindow!
+  var setup: Setup!, settings: SettingsWindow!, chat: Chat!
   func applicationDidFinishLaunching(_: Notification) {
     // A demo or a download is asked for with a word that starts with --. Anything else is the app, and there is only one of it.
     real = !["--demo", "--get-model", "--setup-demo"].contains(where: CommandLine.arguments.contains)
@@ -31,7 +32,7 @@ app.run()
     setup = Setup(talk, model, phone, computers)
     if Settings.ready { Voice.teach() }      // keeps the skill up to date with the app
     settings = SettingsWindow(talk, phone, setup, computers, update)
-    menu = Menu(talk, phone, setup, settings, computers, update); NSApp.mainMenu = menu.keys()
+    chat = Chat(phone); menu = Menu(talk, phone, setup, settings, computers, update, chat); NSApp.mainMenu = menu.keys()
     // Your phone can go from this Mac's page to your other computers': the page server holds their links, from here.
     phone.others = { [computers] in computers.forPhone }; phone.wanted = { [computers, phone] in computers.fetchLinks { phone.tell() } }; computers.changed = { [phone] in phone.tell() }; computers.net = { [phone] in phone.net }
     if let i = CommandLine.arguments.firstIndex(of: "--demo") { demo = Demo(talk, Array(CommandLine.arguments[(i + 1)...])) }

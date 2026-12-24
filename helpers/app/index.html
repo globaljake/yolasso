@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f1116">
+<meta name="referrer" content="no-referrer">
+<title>Yo Lasso</title>
+<link rel="stylesheet" href="look.css">
+<style>
+  /* In the iPhone app the talk button is native, right over this one: it keeps its place, unseen. */
+  html.native .lasso { visibility: hidden; }
+</style>
+<script src="look.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<script>
+  // Anything that stops the page from starting shows in the console (in the app: Xcode's).
+  addEventListener('error', (e) => console.error('yolasso page:', e.message, e.filename + ':' + e.lineno));
+  addEventListener('unhandledrejection', (e) => console.error('yolasso page:', String(e.reason?.stack ?? e.reason)));
+</script>
+<script src="main.js"></script>
+<script type="module">
+  import { connect, saved, me } from './ports.js';
+  import { isNative, boot } from './native.js';
+  // In a browser the key is in the link the code on your computer opens, and the page server is the same origin: no base.
+  // In the iPhone app, the app gives the flags (its keys stay in the Keychain).
+  const key = new URLSearchParams(location.search).get('k') ?? '';
+  const flags = isNative() ? await boot() : { server: { base: '', key }, me: me(), saved: saved() };
+  const app = Elm.Main.init({ node: document.getElementById('app'), flags });
+  connect(app);
+</script>
+</body>
+</html>

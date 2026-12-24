@@ -14,6 +14,7 @@ struct Agent { var terminal = "t1", name = "calendar", place = "work"; var app: 
 @MainActor final class Setup { func open() { did.append("setup") } }
 @MainActor final class SettingsWindow { enum Page: String { case phone, about }; var pc = "mac"; func open(_ p: Page? = nil) { did.append("settings \(p?.rawValue ?? "") \(pc)") }; func copyLink() { did.append("copy") }; func copyLink(of id: String) { did.append("copy \(id)") }; func setUpPhone() { did.append("set up phone") } }
 @MainActor final class Update { struct New { var version: String }; var new: New? }
+@MainActor final class Chat { func pop(from _: NSView) { did.append("chat") }; func open() { did.append("chat window") } }
 func log(_: String) {}
 // What's dragged: here only whether there are files (Bar.swift reads them).
 enum Drop { static let types: [NSPasteboard.PasteboardType] = [.fileURL]; static func has(_ s: NSDraggingInfo) -> Bool { (s as? Dragged)?.urls.isEmpty == false }; static func files(_ s: NSDraggingInfo, got: ([URL]) -> Void) { got((s as! Dragged).urls) } }
@@ -38,12 +39,14 @@ enum Paths { static let node = "", data = NSTemporaryDirectory() + "yolasso-menu
   static func expect(_ got: [String], _ want: [String]) { if got != want { failed = true; print("✗ \(got)\n  not \(want)") } }
   static func main() {
     try? FileManager.default.createDirectory(atPath: Paths.data, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(atPath: Paths.data) }
-    setvbuf(stdout, nil, _IOLBF, 0); let talk = Talk(), phone = Phone(), computers = Computers(), update = Update(), menu = Menu(talk, phone, Setup(), SettingsWindow(), computers, update); var m = NSStatusBar.one.menu!
+    setvbuf(stdout, nil, _IOLBF, 0); let talk = Talk(), phone = Phone(), computers = Computers(), update = Update(), menu = Menu(talk, phone, Setup(), SettingsWindow(), computers, update, Chat()); var m = NSStatusBar.one.menu!
     func names(_ m: NSMenu) -> [String] { m.items.map { $0.isSeparatorItem ? "-" : $0.image != nil ? "QR" : $0.title } }
     func click(_ i: NSMenuItem) -> String { did = []; _ = i.target?.perform(i.action, with: nil); return did.joined() }
     func phoneMenu() -> NSMenu { menu.menuNeedsUpdate(m); return m.items.first { $0.title == "Open on your phone" }!.submenu! }
-    let end = ["-", "Settings…", "Quit Yo Lasso"], top = ["Talking to: calendar   work", "Open on your phone", "Talk back", "-"]
+    let end = ["Chat", "Chat in a Window", "-", "Settings…", "Quit Yo Lasso"], top = ["Talking to: calendar   work", "Open on your phone", "Talk back", "-"]
     menu.menuNeedsUpdate(m); expect(names(m), top + ["Open convo"] + end)
+    // The chat: in a window at once; under the icon once the menu has gone.
+    expect([click(m.items.first { $0.title == "Chat in a Window" }!)], ["chat window"]); _ = click(m.items.first { $0.title == "Chat" }!); RunLoop.main.run(until: Date() + 0.1); expect(did, ["chat"])
     // A new version is said on top. And a new icon, when the app is opened again, has the menu too.
     update.new = .init(version: "0.7"); menu.again(); m = NSStatusBar.one.menu!; menu.menuNeedsUpdate(m); expect(names(m), ["Update ready: Yo Lasso 0.7…", "-"] + top + ["Open convo"] + end); expect([click(m.items[0])], ["settings about mac"]); update.new = nil
     // Talk back: a checkmark that shows Settings now (as changed in the Settings window too), and turns it off and on through the conversation.

@@ -1,0 +1,108 @@
+// The iPhone app's side of the port protocol (src/Protocol.elm). Inside the app every message Elm sends goes to the native
+// YoLasso plugin (ios/App/App/Lasso/YoLassoPlugin.swift), and what it tells comes back to Elm unchanged: the same JSON as
+// `wire` in ports.js. Only `edit.focus`, `edit.phrase` and `feed.follow` stay here (it's the page's own caret), and
+// uploads (the File is the page's: web/files.js sends it through the app's yolasso-net scheme). In a browser none of this runs.
+//
+// Also here: where the page's lasso is, so the native talk button sits right over it (the page's own is hidden, and keeps
+// its place in the layout), and hidden while a sheet covers the bottom bar; the answer sheet's own lasso gets it instead.
+
+import { editFocus, editPhrase } from './editable.js';
+import { follow } from './pin.js';
+import { makeFiles } from './files.js';
+
+export const isNative = () => !!globalThis.Capacitor?.isNativePlatform?.();
+
+// Capacitor's plugin object is a proxy that answers every name, `then` too: never return it from an async function or
+// await it, or `await` calls `then()` on it and the call is "not implemented".
+let plugin = null;
+/** The YoLasso plugin, once `boot` has loaded it (null in a browser). For custom elements that talk to the app themselves
+ * (web/emoji.js). */
+export const nativePlugin = () => plugin;
+async function loadPlugin() {
+  if (plugin) return;
+  if (!globalThis.capacitorExports) {
+    await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'capacitor.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+  }
+  plugin = globalThis.capacitorExports.registerPlugin('YoLasso');
+}
+
+// Elm's flags, from the app: the server is the app's own `yolasso-net://here`, and no key (it stays in the Keychain).
+// Added here for the settings sheet's version line: this page's bundle.json (`live` in a downloaded bundle) and the
+// phone's offset from UTC. The app's own `version` and `build` come with `boot` from the build after 20.
+export async function boot() {
+  document.documentElement.classList.add('native');
+  await loadPlugin();
+  const [flags, bundle] = await Promise.all([plugin.boot(), bundleInfo()]);
+  demo = !!flags.demo;
+  const fromApp = flags.saved ?? {};
+  const page = demo ? {} : Object.fromEntries(PAGE_KEPT.filter((k) => !(k in fromApp)).map((k) => [k, pageKept(k)]).filter(([, v]) => v !== null));
+  return { ...flags, saved: { ...page, ...fromApp }, bundle, utcOffset: -new Date().getTimezoneOffset() };
+}
+
+// Kept twice: the app's `store` takes only the names it knows (YoLassoPlugin.swift `kept`), and reactions came after
+// builds 20 and 21 (build 22 keeps them). So they go to the app, which keeps them if it can, and to this page's own
+// storage too, by the same name as in a browser. At boot the app's saved value wins; the page's is the fallback (an older
+// build, or the first boot on a newer one). The demo keeps nothing, as in the app.
+// `replies` (Settings › Notifications › An agent replies) came with no build at all: the page alone keeps it.
+const PAGE_KEPT = ['reactions', 'replies'];
+let demo = false;
+function pageKept(key) {
+  try { const v = localStorage.getItem('yl.' + key); return v === null ? null : JSON.parse(v); } catch { return null; }
+}
+function pageKeep(key, value) {
+  if (demo) return;
+  try { localStorage.setItem('yl.' + key, JSON.stringify(value)); } catch {}
+}
+
+// The loaded web bundle's bundle.json, or null (bundles published before it was there have none).
+async function bundleInfo() {
+  try {
+    const r = await fetch('bundle.json', { cache: 'no-store' });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Synchronous, right after Elm starts, so not even the first message (the lasso's colour) is missed: `boot` has already
+// loaded the plugin.
+export function connectNative(app) {
+  const yl = plugin;
+  let n = 0;   // Capacitor may run two calls out of order (audio.play before its audio.load): the app puts them back in order
+  const tell = (m) => app.ports.fromHost.send(m);
+  const files = makeFiles(tell, { native: true });
+  const post = (m) => yl.post({ ...m, n: n++ }).catch((e) => console.warn('yolasso native', m.t, e));
+  yl.addListener('fromHost', tell);
+  app.ports.toHost.subscribe((list) => (Array.isArray(list) ? list : [list]).forEach((m) => {   // one update's, in order
+    if (m.t === 'edit.focus') return editFocus();
+    if (m.t === 'edit.phrase') return editPhrase(m);
+    if (m.t === 'feed.follow') return follow(m.on);
+    if (m.t === 'store' && PAGE_KEPT.includes(m.key)) pageKeep(m.key, m.value);   // and on to the app, below
+    if (m.t === 'upload.start') return files.start(m.id, m.url, m.file);
+    if (m.t === 'upload.stop') return files.stop(m.id);
+    // the File can't cross to the app: the page shares its own copy, else the app fetches the file and shares that
+    if (m.t === 'file.share') return files.share(m, (f) => post({ t: 'file.share', url: f.url, name: f.name, type: f.type }));
+    post(m);
+  }));
+  place(yl);
+  // Elm is up: the app keeps this web bundle (a downloaded one that never says so is rolled back).
+  yl.ready().catch(() => {});
+}
+
+
+function place(yl) {
+  let last = '', queued = false;
+  const tell = () => {
+    queued = false;
+    // the answer sheet has a talk button of its own: the native one goes there while it's open
+    const inSheet = document.querySelector('#sheet .lasso'), b = inSheet ?? document.querySelector('.lasso'), r = b?.getBoundingClientRect();
+    const shown = !!b && (inSheet || !document.querySelector('#sheet')) && !document.querySelector('#peek, #viewer, #dropzone') && r.width > 0;
+    const at = shown ? { x: r.left, y: r.top, w: r.width, h: r.height, shown } : { shown: false };
+    const key = JSON.stringify(at); if (key === last) return; last = key;
+    yl.place(at).catch(() => {});
+  };
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(tell); } };
+  new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true });
+  addEventListener('resize', soon); addEventListener('transitionend', soon);      // a sheet slides up: its button moves with it globalThis.visualViewport?.addEventListener('resize', soon); globalThis.visualViewport?.addEventListener('scroll', soon);
+  soon();
+}

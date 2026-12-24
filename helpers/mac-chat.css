@@ -1,0 +1,21 @@
+/* The Mac's touches on the phone app's conversation, in the chat window (with helpers/mac-chat.js). The look is the
+   phone's own (helpers/app/look.css); here only a Mac's sizes, the window's title bar, the pointer, and no talk button. */
+/* The window's own buttons (close, minimize, zoom) sit over the page's top left: the header starts under them. */
+html.mac header { padding-top: 34px; } html.mac.popover header { padding-top: 14px; }
+html.mac .yl { -webkit-user-select: none; user-select: none; }
+/* On the Mac you hold the talk key: no talk button. Words in the box make it Send, as on the phone. */
+html.mac body:not(:has(.arrow)) #orb { display: none; }
+html.mac footer { padding-bottom: 16px; }
+/* Things you can click look it when you point at them. */
+html.mac .ib { transition: background .15s, color .15s; } html.mac .ib:hover { background: rgba(255,255,255,.07); color: #eef0f5; }
+html.mac :is(.again, .copy):hover { color: #fff; opacity: 1; }
+html.mac #feed :is(.you, .reply) { cursor: default; }
+html.mac #feed a { cursor: pointer; } html.mac #feed a:hover { color: #c6d6ff; }
+/* A thin scroll bar while you scroll, as a Mac has it. */
+html.mac #feed::-webkit-scrollbar { width: 8px; } html.mac #feed::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+/* When a message was said, while you point at it (mac-chat.js). */
+#yl-hover-time { position: fixed; z-index: 50; translate: 0 -50%; padding: 2px 8px; border-radius: 9px; background: rgba(25,28,36,.92); border: 1px solid rgba(255,255,255,.1);
+  color: #98a1b3; font: 12px/16px -apple-system, system-ui; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s; }
+#yl-hover-time.on { opacity: 1; transition-delay: .25s; }
+/* The box the Character Viewer types into: there, and focused, but not seen. */
+#yl-palette { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; pointer-events: none; }

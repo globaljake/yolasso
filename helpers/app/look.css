@@ -1,0 +1,439 @@
+/* The look of Yo Lasso's phone page: helpers/phone.html's own CSS (in the yolasso repository), and the lasso button from
+   helpers/sync.js. Copied, not linked: that page keeps its own. What's different here is below the copy. */
+:root { --bg: #0f1116; --card: #191c24; --line: rgba(255,255,255,.1); --dim: #98a1b3; --yel: #ffc93c; --gray: #8a93a6; --ink: #15171e; --ok: #3ecf8e; --blue: #7aa2ff; }
+  * { box-sizing: border-box; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }      /* no double-tap zoom (#orb has its own) */
+  html, body { margin: 0; height: 100%; background: var(--bg); color: #eef0f5; font: 17px/1.4 -apple-system, system-ui; overflow: hidden; }
+  .yl { height: 100%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; display: flex; flex-direction: column; }
+  #app { height: 100%; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; } button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+  header { flex: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
+  .ib { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); } .ib svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #back[aria-checked=true] { color: var(--yel); } #back[aria-checked=true] .off, #back[aria-checked=false] .on { display: none; }
+  #who { min-width: 0; min-height: 44px; text-align: center; } #who b { display: block; font: 650 18px/1.2 ui-rounded, system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); } .dot.done, .dot.idle { background: var(--ok); } .dot.working { background: var(--blue); } .dot.blocked { background: var(--yel); } .dot.error { background: #ff8b94; }
+
+  /* Talk bubbles, yours on the right, theirs on the left. A new one said with the talk button is thrown: the rope runs round
+     and settles, then fades into a filled bubble (web/look.js `yl-rope`). Typed, and its answer: filled at once. What's
+     already there is the filled bubble. Yours: graphite, with a yellow rope. */
+  #feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 10px calc(20px + env(safe-area-inset-right)) 26px calc(20px + env(safe-area-inset-left)); -webkit-overflow-scrolling: touch; }
+  /* Short feeds sit at the bottom: the first item takes the free space above it. Never the bar (`.work`, order -1, pinned
+     to the top): with no messages yet (Connecting, Offline) it's the first child, and the item after it takes the space. */
+  #feed::-webkit-scrollbar, #panel::-webkit-scrollbar { width: 0; } #feed > :first-child:not(.work), #feed > .work:first-child + * { margin-top: auto !important; }
+  #feed :is(.you, .reply) { position: relative; flex: none; max-width: 82%; margin-top: 22px; padding: 10px 17px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
+  #feed .you { align-self: flex-end; --rope: var(--gray); --fill: #2a2d36; } #feed .you.mine { --rope: var(--yel); } #feed .reply { align-self: flex-start; --rope: var(--gray); --fill: var(--card); }
+  .rope { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--rope); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+  .you .rope { transform: scaleX(-1); }
+  .thrown .rope { animation: settle .75s ease-out; } .thrown .rope path { stroke-dasharray: 1; animation: throw .5s ease-out both; }
+  @keyframes throw { from { stroke-dashoffset: 1; } }
+  @keyframes settle { from { rotate: -4deg; scale: 1.08; } 60% { rotate: 1deg; scale: .985; } }
+  .reply pre { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.07); font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; }
+  .reply code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font: 14px ui-monospace, Menlo; }
+  .err { flex: none; margin: 16px 4px 0; color: #ff8b94; font-size: 14px; } .retry { margin-left: 8px; min-height: 44px; padding: 0 4px; color: var(--yel); font-size: 14px; font-weight: 600; }
+  .quiet { flex: none; margin: auto 0 8px; color: var(--dim); font-size: 14px; text-align: center; overflow-wrap: anywhere; }
+  .stop { margin: auto 0; padding: 0 8px; text-align: center; } .stop b { display: block; font: 650 20px/1.25 ui-rounded, system-ui; margin-bottom: 8px; } .stop p { margin: 0 0 18px; color: var(--dim); font-size: 15px; } .stop a { display: inline-grid; place-items: center; text-decoration: none; }
+  /* hear it again, and copy it: small, but easy to hit */
+  .again { position: relative; width: 16px; height: 16px; margin-left: 8px; vertical-align: -2px; color: var(--dim); opacity: .85; } .again::after { content: ''; position: absolute; inset: -14px; }
+  .again svg { display: block; width: 16px; height: 16px; } .saying .again { color: var(--yel); opacity: 1; }
+  /* any message can be selected and copied, the way it works everywhere on the phone */
+  .again, .copy { -webkit-user-select: none; user-select: none; }
+  .tail { white-space: nowrap; }
+  .copy { position: relative; width: 16px; height: 16px; margin-left: 14px; vertical-align: -2px; color: var(--dim); opacity: .85; } .copy::after { content: ''; position: absolute; inset: -14px -14px -14px -12px; }
+  .copy svg { display: block; width: 16px; height: 16px; } .copy.ok { color: var(--yel); opacity: 1; }
+  .copy { transition: transform .12s ease, opacity .12s ease; } .copy:active { transform: scale(.8); opacity: 1; }      /* pressed: it gives under your finger; copied: a yellow check, for a moment */
+  #feed a { color: #9db9ff; text-decoration: underline; text-underline-offset: 2px; padding: 9px 2px; margin: 0 -2px; overflow-wrap: anywhere; -webkit-touch-callout: default; }
+  #feed a.long { padding: 0; margin: 0; }
+  a.long { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; vertical-align: bottom; word-break: break-all; }      /* two lines of it; all of it when you open or copy it */
+
+  /* it's working on an answer */
+  .dots { display: flex; gap: 6px; height: 24px; align-items: center; } .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--gray); animation: hop 1.1s ease-in-out infinite; } .dots i:nth-child(2) { animation-delay: .14s; } .dots i:nth-child(3) { animation-delay: .28s; }
+  @keyframes hop { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-6px); opacity: 1; } }
+  /* your words while you say them: the rope sways. Tap them to fix them: the rope is dashed. */
+  #feed .mine { -webkit-user-select: none; user-select: none; cursor: text; min-width: 64px; } .live .mine { animation: sway 1.5s ease-in-out infinite; transform-origin: 85% 100%; }
+  @keyframes sway { 0%, 100% { rotate: -.8deg; } 50% { rotate: .9deg; scale: 1.015; } }
+  .wave { display: inline-flex; gap: 3px; align-items: center; height: 18px; vertical-align: -3px; } .mine span:not(:empty) + .wave { margin-left: 8px; } .yl:not(.live) .wave { display: none; }
+  .wave i { width: 3.5px; height: 100%; border-radius: 2px; background: var(--yel); animation: wave .8s ease-in-out infinite; } .wave i:nth-child(2) { animation-delay: -.5s; } .wave i:nth-child(3) { animation-delay: -.25s; } .wave i:nth-child(4) { animation-delay: -.65s; }
+  @keyframes wave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+  .mine [contenteditable] { display: block; min-height: 1.38em; outline: 0; -webkit-user-select: text; user-select: text; caret-color: var(--yel); } #feed .edit .rope path { stroke-dasharray: .018 .014; }
+
+  #line { flex: none; min-height: 22px; padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)); text-align: center; font-size: 13px; line-height: 18px; color: var(--dim); } #hint { position: relative; cursor: default; } #hint:not(:disabled) { cursor: pointer; } #hint:not(:disabled)::after { content: ''; position: absolute; inset: -12px -24px; }
+  #hint:disabled { color: inherit; } #hint b { color: var(--yel); font-weight: 500; } #hint.bad { color: #ff8b94; }
+  footer { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 6px calc(16px + env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); } .keys footer { padding-bottom: 8px; }
+  form { display: contents; }
+  /* the box is the rounded text box; the picked files sit inside it, above your words */
+  #box { flex: 1; min-width: 0; border-radius: 22px; border: 1px solid var(--line); background: var(--card); }
+  #t { display: block; width: 100%; height: 42px; max-height: 148px; margin: 0; resize: none; border: 0; border-radius: 22px; background: transparent; color: #fff; font: 16px/22px -apple-system, system-ui; padding: 10px 16px; outline: 0; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  #box:focus-within, #box.files { border-color: rgba(255,255,255,.26); } #t::placeholder { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }      /* 6.5:1 on the box */
+  #drop { display: none; flex: 1; height: 44px; border-radius: 22px; border: 1px solid var(--line); color: var(--dim); } .taken #box, .taken #add { display: none; } .taken #drop { display: block; }
+  #orb { flex: none; width: 44px; height: 44px; touch-action: none; }      /* its look: sync.js */
+  #orb svg { width: 25px; height: 25px; } #orb .ar { width: 19px; height: 19px; } #orb .ar, .arrow #orb .la { display: none; } .arrow #orb .ar { display: block; }
+  .live #orb { transform: scale(1.12); }
+  .offline #orb.lasso { --c: #343a49; color: #98a1b3; }      /* no connection: grey */
+
+  #sheet { position: fixed; inset: 0; z-index: 2; background: rgba(0,0,0,.55); opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; display: flex; align-items: flex-end; } #sheet.on { opacity: 1; visibility: visible; }
+  #panel { width: 100%; max-height: 82%; overflow-y: auto; background: #14171e; border-radius: 28px 28px 0 0; padding: 24px calc(18px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); outline: 0; transform: translateY(40px); transition: transform .28s cubic-bezier(.2,.9,.3,1); } #sheet.on #panel { transform: none; }
+  h1 { font: 650 24px/1.15 ui-rounded, system-ui; margin: 0 4px 14px; } h1 button { margin-right: 10px; padding: 6px 10px 6px 0; color: var(--dim); font-weight: 500; } h2 { font: 600 14px ui-rounded, system-ui; color: var(--dim); margin: 20px 6px 8px; }
+  .rows { border: 1px solid var(--line); border-radius: 18px; background: var(--card); overflow: hidden; } .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 11px 16px; text-align: left; } .row + .row { border-top: 1px solid var(--line); } .row:focus-visible { outline-offset: -3px; }
+  .row > div { flex: 1; min-width: 0; } .row b { display: block; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; } .row small { display: block; color: var(--dim); font-size: 13.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row small.w { white-space: normal; }
+  .row em { flex: none; max-width: 45%; font-style: normal; color: var(--dim); font-size: 13px; } .row.sel b { color: var(--yel); } .none { margin: 0 6px; color: var(--dim); font-size: 15px; }
+  .sw { flex: none; width: 48px; height: 29px; border-radius: 15px; background: #343a49; position: relative; transition: background .2s; } .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 23px; height: 23px; border-radius: 50%; background: #fff; transition: transform .2s; } [aria-checked=true] .sw { background: var(--yel); } [aria-checked=true] .sw::after { transform: translateX(19px); background: var(--ink); }
+  .side { min-width: 64px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); color: #eef0f5; font-size: 15px; }
+  .pick { position: sticky; bottom: -1px; display: flex; gap: 10px; padding-top: 14px; background: #14171e; } .pick .side { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .version { margin: 24px 6px 0; color: var(--dim); font-size: 13px; text-align: center; overflow-wrap: anywhere; }      /* the app's version, last in settings */
+  .from { margin: 0 4px 14px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; } h1 + .from { margin-top: -10px; } button.from { display: block; min-height: 44px; padding: 0; text-align: left; } .rows + .from { margin: 16px 0 0; text-align: center; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  /* ---- the lasso button (helpers/sync.js) ---- */
+  .lasso { position: relative; z-index: 0; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #15171e; transition: background .2s, transform .18s cubic-bezier(.2,1.5,.4,1); }
+  .lasso.idle { --c: #ffc93c; } .lasso.listen { --c: #ff4d5a; } .lasso.sent { --c: #3ecf8e; } .lasso.work { --c: #7aa2ff; } .lasso.talk { --c: #b18cff; }
+  .lasso::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: var(--c); opacity: 0; pointer-events: none; } .lasso.listen::before { opacity: .28; animation: breathe 1.2s ease-in-out infinite; }
+  .lasso .la { display: block; overflow: visible; } .lasso .b { transform-box: fill-box; transform-origin: center; }
+  .lasso:is(.listen, .talk) .b { animation: bars .9s ease-in-out infinite; } .lasso.work .b { animation: wait 1.2s ease-in-out infinite; } .lasso .b:nth-of-type(3) { animation-delay: -.6s !important; } .lasso .b:nth-of-type(4) { animation-delay: -.3s !important; }
+  @keyframes breathe { 50% { transform: scale(1.24); opacity: .14; } } @keyframes bars { 0%, 100% { transform: scaleY(.55); } 40% { transform: scaleY(1); } 70% { transform: scaleY(.75); } } @keyframes wait { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .lasso, .lasso * , .lasso::before { animation: none !important; transition: none !important; } }
+  .lasso[data-voiced] .b { animation: none !important; }      /* reading out loud: its bars follow the voice (web/ports.js) */
+
+  /* ---- Yo Lasso phone app (src/View.elm): what phone.html does in script, or doesn't have ---- */
+  yl-icon { display: contents; } .ib .i { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #back[aria-checked=true] { color: var(--yel); }
+  #feed yl-rope { position: relative; }
+  /* Your words pop in with the first one; while it listens as you edit, the caret is the listening red */
+  #feed yl-rope.pop { animation: pop .22s cubic-bezier(.3, 1.4, .6, 1); transform-origin: 100% 100%; } @keyframes pop { from { scale: .8; opacity: 0; } }
+  .hearing [contenteditable] { caret-color: #ff4d5a; }
+  /* Pause or keep listening, beside the talk button while you edit */
+  #mic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--dim); }
+  #mic svg { width: 20px; height: 20px; } #mic.on { background: #ff4d5a; border-color: #ff4d5a; color: #fff; }
+  @media (prefers-reduced-motion: reduce) { #feed yl-rope.pop { animation: none; } }
+  .err .retry { margin-left: 4px; }
+  h1 { display: flex; align-items: center; } h1 .done { margin-left: auto; font: 500 15px -apple-system, system-ui; }
+  .row em:empty { display: none; }
+  /* The demo: a small label and the way out, above everything else */
+  .demo { flex: none; display: flex; align-items: center; gap: 10px; padding: calc(4px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); font-size: 13px; color: var(--dim); }
+  .demo .tag { flex: none; padding: 3px 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: #eef0f5; font: 600 12px ui-rounded, system-ui; letter-spacing: .02em; }
+  .demo .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .demo .leave { flex: none; min-height: 44px; padding: 0 2px 0 8px; color: #9db9ff; font-size: 14px; }
+  .yl:has(.demo) header { padding-top: 2px; }
+  .note { color: #ff8b94; }
+
+  /* ---- The session view (phone.html's #peek, its own CSS) ---- */
+  #peek { position: fixed; inset: 0; z-index: 3; background: var(--bg); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transform: translateY(24px); transition: opacity .2s, visibility .2s, transform .25s cubic-bezier(.2,.9,.3,1); } #peek.on { opacity: 1; visibility: visible; transform: none; }
+  #peekhead { display: flex; align-items: center; gap: 10px; flex: none; padding: calc(10px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 6px calc(20px + env(safe-area-inset-left)); } #peekwho { min-width: 0; font: 650 18px/1.2 ui-rounded, system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #peekhead small { flex: 1; color: var(--dim); font-size: 13px; }
+  #stream { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px calc(20px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
+  #stream.term { padding: 10px 12px; overflow-x: auto; } #stream pre { margin: 0; font-family: ui-monospace, Menlo, monospace; line-height: 1.25; white-space: pre; color: #d6dae3; } #stream .reply pre, #stream .say pre { overflow-x: auto; }
+  #stream { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  yl-screen { display: block; } #peekhead .side { flex: none; min-height: 44px; }
+  #stream.term { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+
+  /* ---- Offline: what's wrong and the ways out; your computers in Settings ---- */
+  .stuck { flex: none; margin: 8px calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+  .stuck b { display: block; font: 650 18px/1.25 ui-rounded, system-ui; overflow-wrap: anywhere; } .stuck p { margin: 4px 0 0; color: var(--dim); font-size: 14.5px; line-height: 1.4; }
+  .ways { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ways .side { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #232733; } .ways .first { background: var(--yel); border-color: var(--yel); color: #15171e; font-weight: 600; }
+  #panel .stuck { margin: 0; } #hint:empty { visibility: hidden; }
+  #line { transition: min-height .2s ease; } #line.empty { min-height: 0; } #line.empty #hint { display: none; }      /* idle: no hint, and its room folds away */
+  .comp { display: flex; align-items: center; } .comp .row { flex: 1; min-width: 0; } .rm { flex: none; min-height: 44px; padding: 0 16px 0 8px; color: var(--dim); font-size: 14px; }
+  .comp + *, .rows > * + .comp, .row.sure + * { border-top: 1px solid var(--line); } .danger { border-color: #ff8b94; color: #ff8b94; } .sure .side { flex: none; padding: 0 12px; }
+
+  /* ---- Files: the + and the box (src/View.elm `addButton`, `tray`) ---- */
+  #add { flex: none; position: relative; width: 44px; height: 44px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); color: #eef0f5; display: grid; place-items: center; cursor: pointer; }
+  #add svg { width: 22px; height: 22px; } #add::after { content: ''; position: absolute; inset: -8px -6px; }      /* easy to hit */
+  #pick { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .tray { display: flex; gap: 8px; padding: 10px 10px 0; overflow-x: auto; scrollbar-width: none; } .tray::-webkit-scrollbar { display: none; }
+  #box.files #t { padding: 8px 16px 10px; height: 40px; }      /* last line centred 22 px up, like the + and the talk button */
+  .sq { position: relative; flex: none; width: 84px; height: 84px; border-radius: 16px; overflow: hidden; background: #131722; }
+  .sq yl-media, .sq .doc { position: absolute; inset: 0; }
+  .sq .doc { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; background: #20242e; }
+  .sq .doc small { max-width: 100%; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sq .badge { width: 30px; height: 36px; font-size: 9.5px; border-radius: 5px; }
+  .sq .x { position: absolute; top: 5px; right: 5px; z-index: 2; width: 24px; height: 24px; border-radius: 50%; background: rgba(15,17,22,.8); color: #fff; display: grid; place-items: center; }
+  .sq .x svg { width: 12px; height: 12px; } .sq .x::after { content: ''; position: absolute; inset: -8px; }
+  .sq.uploading yl-media, .sq.uploading .doc { opacity: .55; }
+  .sq .up { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
+  .sq .up i { display: block; height: 100%; border-radius: 2px; background: #fff; transition: width .25s; }
+  .sq .failed { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: rgba(15,17,22,.72); color: #fff; font-size: 11px; font-weight: 600; }
+  .sq .failed b { width: 24px; height: 24px; border-radius: 50%; background: #e8453c; display: grid; place-items: center; font-size: 15px; }
+
+  /* <yl-media> (web/look.js): fills what it's in */
+  yl-media { display: block; position: relative; width: 100%; height: 100%; background: linear-gradient(#2a3350, #12151d); }
+  yl-media > img, yl-media > video { display: block; width: 100%; height: 100%; object-fit: cover; }
+  yl-media .play { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(15,17,22,.7); display: grid; place-items: center; pointer-events: none; }
+  yl-media .play svg { width: 20px; height: 20px; margin-left: 2px; } .sq yl-media .play { width: 30px; height: 30px; margin: -15px 0 0 -15px; } .sq yl-media .play svg { width: 13px; height: 13px; }
+  yl-media .len { position: absolute; right: 10px; bottom: 8px; font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); pointer-events: none; } .sq yl-media .len { right: 7px; bottom: 5px; font-size: 11px; }
+
+  /* ---- What you sent with files (src/View.elm `sentFiles`): bare photos and videos, file cards, then your words ---- */
+  #feed .sent { flex: none; align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 82%; margin-top: 22px; transition: opacity .3s; }
+  #feed .sent > yl-rope.you { margin-top: 2px; max-width: 100%; } #feed .sent .old { opacity: 1; }
+  .media { display: grid; gap: 4px; width: 260px; max-width: 100%; border-radius: 20px; overflow: hidden; }
+  .media .tile { display: block; position: relative; min-width: 0; overflow: hidden; border-radius: 6px; }
+  .media.n1 { width: auto; } .media.n1 .tile { border-radius: 20px; }
+  .media.n1 yl-media[kind=image] { width: auto; height: auto; background: #131722; } .media.n1 yl-media[kind=image] > img { width: auto; height: auto; max-width: min(240px, 62vw); max-height: 320px; min-width: 90px; min-height: 90px; }
+  .media.n1 yl-media[kind=video] { width: 180px; height: 210px; }
+  .media.n2 { grid-template-columns: 1fr 1fr; } .media.n2 .tile { height: 150px; }
+  .media.n3 { grid-template-columns: 1fr 1fr; } .media.n3 .tile { height: 128px; } .media.n3 .tile:last-child:nth-child(odd) { grid-column: span 2; }
+  .card { width: 250px; max-width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); text-align: left; }
+  .card .about { min-width: 0; } .card b { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .card small { display: block; font-size: 13px; color: var(--dim); }
+  .badge { flex: none; width: 40px; height: 48px; border-radius: 6px; background: #4a5060; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; letter-spacing: .02em; }
+  .badge.pdf { background: #e8453c; } .badge.sheet { background: #2f9e5b; } .badge.doc { background: #3d6fe0; }
+
+  /* ---- The viewer: full screen, on black (src/View.elm `viewer`) ---- */
+  #viewer { position: fixed; inset: 0; z-index: 4; background: #000; display: flex; flex-direction: column; color: #eef0f5; }
+  .vhead { flex: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left)); }
+  .vhead .ib { color: #eef0f5; } .vhead .ib svg { width: 20px; height: 20px; } .vhead .ib:last-child svg { width: 22px; height: 22px; }
+  .vwho { text-align: center; font-size: 14px; min-width: 0; } .vwho b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .vwho small { display: block; color: var(--dim); font-size: 12px; }
+  #slides { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; } #slides::-webkit-scrollbar { display: none; }
+  .slide { flex: none; width: 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center; }
+  .slide yl-media { background: none; } .slide yl-media > img, .slide yl-media > video { object-fit: contain; }
+  .vdots { flex: none; display: flex; justify-content: center; gap: 2px; padding: 8px 0 10px; } .vdots button { width: 22px; height: 22px; display: grid; place-items: center; }
+  .vdots button::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #4a5060; } .vdots button.on::before { background: #fff; }
+  .vwords { flex: none; margin: 0; padding: 0 24px calc(24px + env(safe-area-inset-bottom)); text-align: center; font-size: 15px; color: #c9ced9; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; -webkit-user-select: text; user-select: text; }
+  .vdots + .vwords { padding-top: 6px; } #slides:last-child { padding-bottom: env(safe-area-inset-bottom); }
+  .sq.uploading yl-media .len { display: none; }      /* the bar is there */
+
+  /* Files dragged over the screen (View.elm `dropZone`): where they go, over everything. Its insides let the drag
+     through, so only leaving the whole screen is a dragleave. */
+  #dropzone { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); background: rgba(15,17,22,.78); }
+  #dropzone > div { pointer-events: none; width: 100%; height: 100%; border: 2.5px dashed var(--yel); border-radius: 30px; background: rgba(255,201,60,.07); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #eef0f5; font: 600 19px/1.3 ui-rounded, system-ui; text-align: center; }
+  #dropzone .plus { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--yel); color: var(--ink); } #dropzone svg { width: 30px; height: 30px; }
+
+  /* An agent needs you (View.elm `needsYou`, `banner`, `answerSheet`): the approved prototype's Direction B, frames 05–16.
+     In the conversation a compact full-width card, folding to one quiet line once answered; another agent's in a slim
+     pill under the header; the answer in a bottom sheet with big numbered rows and its own box and talk button. */
+  #feed .card { flex: none; align-self: stretch; width: 100%; max-width: none; margin-top: 22px; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-radius: 18px; background: var(--card); border: 1px solid rgba(255,201,60,.38); }
+  .card > div { flex: 1; min-width: 0; } .card .q { font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
+  .cap { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--yel); font-weight: 600; margin-bottom: 2px; }
+  .card code { white-space: nowrap; font: 14.5px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; }
+  .ans { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--yel); color: var(--ink); font-weight: 600; font-size: 15px; }
+  /* "You sent /compact", "You stopped notes": a line, not a bubble, as Messages has "… left the conversation" (src/SystemLine.elm) */
+  #feed .sysline { flex: none; align-self: center; max-width: 100%; margin: 14px 8px 0; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #feed .sysline b { font-weight: 600; } #feed .sysline .args { opacity: .65; }
+  #type { position: relative; } #boxhint { position: absolute; inset: 0; padding: 10px 16px; font: 16px/22px -apple-system, system-ui; color: #98a1b3; white-space: pre; overflow: hidden; text-overflow: ellipsis; pointer-events: none; } #boxhint .as-typed { color: transparent; }      /* a skill's argument-hint after "/review " in the box */
+  /* When things were said: a centred line over a message, as Messages (<yl-stamp>, web/look.js). */
+  #feed .stamp { flex: none; display: block; align-self: center; max-width: 100%; margin: 22px 8px -8px; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* A swipe to the left: every message slides over, its time at the right edge; it springs back when you let go. */
+  #feed { touch-action: pan-y; }
+  #feed.swiping > :not(.stamp):not(.card) { translate: var(--swipe, 0px) 0; }
+  #feed.spring > :not(.stamp):not(.card) { transition: translate .3s cubic-bezier(.2, .9, .3, 1), opacity .3s; }
+  .yl-times { position: fixed; overflow: hidden; pointer-events: none; z-index: 1; }
+  .yl-times span { position: absolute; right: calc(14px + env(safe-area-inset-right)); translate: calc(72px + var(--swipe, 0px)) -50%; opacity: var(--o, 0); color: #98a1b3; font-size: 12px; line-height: 16px; white-space: nowrap; }
+  .yl-times.spring span { transition: translate .3s cubic-bezier(.2, .9, .3, 1), opacity .25s; }
+  #feed .doneB { flex: none; align-self: center; margin-top: 20px; max-width: 100%; display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 13px; padding: 6px 12px; border-radius: 14px; background: rgba(255,255,255,.035); }
+  .doneB span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .doneB yl-icon { flex: none; color: var(--ok); } .doneB svg { display: block; width: 14px; height: 14px; } .doneB path { stroke-width: 2.4; }
+
+  /* How your newest words are doing, under them on the right, as in Messages (View.elm `status`): Sending…, Delivered, Read;
+     Not delivered with a red Try again. The dots come below it. */
+  #feed .status { flex: none; align-self: flex-end; margin: 14px 6px 0 0; color: var(--dim); font-size: 12px; line-height: 16px; } #feed .status.bad { color: var(--dim); }
+  #feed .status .again-send { position: relative; padding: 0; color: #ff8b94; font-size: 12px; font-weight: 600; } #feed .status .again-send::after { content: ''; position: absolute; inset: -14px -10px; }
+  /* The working card (View.elm `workCard`): the agent goes on working after it answered you. One compact line (~38px) in
+     the needs-you card's spot: a pulsing blue dot, what it's doing (cut with …), and Peek as small text; a thin border.
+     The whole line is the tap target, and Peek's own reaches 44px. Done: the same line with a green check for a moment,
+     then it fades (.fading, .3s) and folds away (.folding, .25s): it never just vanishes. */
+  #feed .card.work { gap: 9px; min-height: 38px; margin-top: 16px; padding: 0 4px 0 14px; border-radius: 14px; border: 1px solid rgba(122,162,255,.22); font-size: 14px; cursor: pointer; max-height: 60px; overflow: hidden;
+    transition: opacity .3s ease, max-height .25s ease, min-height .25s ease, margin .25s ease, border-width .25s ease, border-color .2s; }
+  .work .dot { background: #7aa2ff; animation: pulse 1.2s ease-in-out infinite; }
+  #feed .work .q { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 14px; line-height: 1.3; }
+  .work .peek { position: relative; flex: none; padding: 0 10px; min-height: 36px; color: #9db9ff; font-size: 14px; font-weight: 600; } .work .peek::after { content: ''; position: absolute; inset: -4px 0; }
+  #feed .card.work.fin { border-color: rgba(62,207,142,.3); cursor: default; padding-right: 14px; } .work.fin yl-icon { display: flex; flex: none; color: var(--ok); } .work.fin svg { display: block; width: 14px; height: 14px; } .work.fin path { stroke-width: 2.4; }
+  .work.fin b { flex: none; color: var(--ok); font-weight: 600; }
+  #feed .card.work.fading { opacity: 0; }
+  #feed .card.work.folding { max-height: 0; min-height: 0; margin-top: 0; border-width: 0; }
+  @keyframes pulse { 50% { opacity: .3; transform: scale(.75); } }
+
+  .banner { flex: none; margin: 0 calc(16px + env(safe-area-inset-right)) 4px calc(16px + env(safe-area-inset-left)); display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 14px; border-radius: 22px; background: #1d1b17; border: 1px solid rgba(255,201,60,.4); font-size: 14.5px; }
+  .banner > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); } .banner > span b { color: #eef0f5; font-weight: 600; }
+  .banner .go { flex: none; min-height: 34px; padding: 0 14px; border-radius: 17px; background: var(--yel); color: var(--ink); font-weight: 600; font-size: 14px; }
+
+  #panel.ask { max-height: 86%; padding: 20px calc(18px + env(safe-area-inset-right)) 0 calc(18px + env(safe-area-inset-left)); display: flex; flex-direction: column; overflow: hidden; }
+  .ask-top { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 4px 6px; color: var(--dim); font-size: 13px; } .ask-top > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ask-top b { color: #eef0f5; font-weight: 600; } .ask-top .side { margin-left: auto; flex: none; }
+  .ask-h { font: 650 22px/1.2 ui-rounded, system-ui; margin: 6px 4px 12px; overflow-wrap: anywhere; }
+  .kind { display: inline-block; margin: 6px 4px 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+  .cmd { margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; background: #0c0e13; border: 1px solid var(--line); font: 14px/1.45 ui-monospace, Menlo, monospace; color: #eef0f5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9.5em; overflow-y: auto; -webkit-user-select: text; user-select: text; }
+  .cmd small { display: block; font: 13px -apple-system, system-ui; color: var(--dim); margin-top: 4px; }
+  .note { margin: -4px 4px 14px; color: var(--dim); font-size: 14px; line-height: 1.4; } .note.bad { margin-top: 6px; color: #ff8b94; } .ask .ways { margin: 0 4px 14px; }
+  .ask .scroll { overflow-y: auto; min-height: 0; flex: 1; padding-bottom: 6px; } .ask .scroll::-webkit-scrollbar { width: 0; }
+  #panel.ask .rows .row { min-height: 62px; padding: 12px 16px; gap: 14px; }
+  .n { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #262a35; color: #eef0f5; font: 600 14px ui-rounded, system-ui; }
+  .ask .row.sel { background: rgba(255,201,60,.09); } .row.sel .n { background: var(--yel); color: var(--ink); } .ask .row.sel b { color: var(--yel); }
+  .row .chk { flex: none; width: 20px; height: 20px; color: var(--yel); } .row .chk svg { display: block; width: 20px; height: 20px; } .row .chk path { stroke-width: 2.4; }
+  .ask .row.other b { color: #eef0f5; font-weight: 500; } .row.other .n { background: transparent; border: 1px dashed #4a5060; color: var(--dim); }
+  .ask .row.no b { font-weight: 500; }
+  .steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 4px 10px; }
+  .step { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13.5px; color: var(--dim); background: #1c2029; border: 1px solid var(--line); }
+  .step.on { color: #eef0f5; border-color: rgba(255,201,60,.6); } .step.ok { color: #eef0f5; } .step yl-icon { color: var(--ok); } .step svg { display: block; width: 13px; height: 13px; } .step path { stroke-width: 2.6; }
+  .stepnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 4px 0; color: var(--dim); font-size: 13px; } .stepnav .back { color: var(--dim); font-size: 13px; text-align: left; } .stepnav .back b { color: #eef0f5; font-weight: 500; }
+  .ask .pick { position: static; padding-top: 12px; background: none; } .pick .first { background: var(--yel); border-color: var(--yel); color: var(--ink); font-weight: 600; } .pick .first:disabled { background: var(--card); border-color: var(--line); color: var(--dim); font-weight: 400; }
+  .sheetbar { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 8px 0 max(18px, env(safe-area-inset-bottom)); background: #14171e; } .sheetbar.empty { padding-top: 0; }
+  .sheetbar .box { flex: 1; min-width: 0; height: 44px; border-radius: 22px; border: 1px solid var(--line); background: var(--card); display: flex; align-items: center; padding: 0 16px; }
+  .sheetbar input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; padding: 0; color: #eef0f5; font: 16px -apple-system, system-ui; } .sheetbar input::placeholder { color: var(--dim); }
+  .sheetbar .lasso { width: 44px; height: 44px; flex: none; touch-action: none; } .sheetbar .lasso svg { width: 25px; height: 25px; }
+  .sayhint { flex: none; display: block; width: 100%; text-align: center; font-size: 13px; color: var(--dim); padding-top: 8px; } .sayhint b { color: var(--yel); font-weight: 500; }
+  .heard { flex: none; align-self: center; max-width: 100%; margin: 8px 0 0; padding: 6px 14px; border-radius: 16px; background: #2a2d36; color: #eef0f5; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---- Session commands (src/View.elm): an agent row's actions (⋯ or a swipe to the left, web/look.js), settings'
+     "This session", the skills sheet, the "/" picker above the box, New chat / End's confirm, and the toast at the top ---- */
+  .arow { position: relative; overflow: hidden; } .arow + .arow, .rows > .arow + *, .rows > * + .arow { border-top: 1px solid var(--line); }
+  .arow > .row { position: relative; z-index: 1; padding-right: 4px; background: var(--card); cursor: pointer; transition: transform .22s cubic-bezier(.2,.9,.3,1); touch-action: pan-y; }
+  .arow.n1.open > .row { transform: translateX(-66px); } .arow.n4.open > .row { transform: translateX(-264px); } .arow.drag > .row { transition: none; }
+  .more { flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--dim); font-size: 20px; letter-spacing: 1px; }
+  .acts { position: absolute; top: 0; right: 0; bottom: 0; display: flex; }
+  .acts button { width: 66px; font-size: 12.5px; font-weight: 600; line-height: 1.15; color: #fff; padding: 0 4px; }
+  .acts .a1 { background: #4a5060; } .acts .a2 { background: #3d6fe0; } .acts .a3 { background: #2f8a5b; } .acts .a4 { background: #c9353f; }
+  .row.red b { color: #ff8b94; }
+  #panel.tall { height: 82%; }
+  #q { display: block; width: 100%; height: 44px; margin: 0 0 12px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--card); color: #fff; font: 16px -apple-system, system-ui; outline: 0; -webkit-user-select: text; user-select: text; }
+  #q::placeholder { color: var(--dim); } #q:focus { border-color: rgba(255,255,255,.26); }
+  .cmdname { font: 600 15px ui-monospace, Menlo, monospace; } .row b.cmdname { font-size: 15px; }
+  footer { position: relative; }
+  #slash { position: absolute; left: calc(16px + env(safe-area-inset-left)); right: calc(16px + env(safe-area-inset-right)); bottom: calc(100% + 6px); z-index: 1; max-height: 300px; overflow-y: auto; border-radius: 18px; background: #1d2029; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  #slash .row { min-height: 48px; padding: 7px 14px; gap: 10px; } #slash .row.hi { background: rgba(255,255,255,.06); }
+  #slash small { font-size: 12.5px; } #slash .kind { flex: none; margin-left: auto; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  #slash .more-skills { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12.5px; }
+  #confirm { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 30px; background: rgba(0,0,0,.55); }
+  #confirm > div { width: 100%; max-width: 360px; padding: 20px; border-radius: 22px; background: #1d2029; border: 1px solid var(--line); text-align: center; }
+  #confirm b { display: block; font: 650 19px/1.25 ui-rounded, system-ui; overflow-wrap: anywhere; } #confirm p { margin: 6px 0 16px; color: var(--dim); font-size: 14.5px; }
+  #confirm .btnrow { display: flex; gap: 10px; } #confirm .side { flex: 1; } #confirm .danger { background: #c9353f; border-color: #c9353f; color: #fff; font-weight: 600; }
+  #toast { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); z-index: 7; max-width: calc(100% - 40px); padding: 10px 16px; border-radius: 20px; background: #2a2e3a; border: 1px solid var(--line); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transform: translate(-50%, -8px); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); } #toast:empty { visibility: hidden; }
+  /* The bar (View.elm `statusBar`) pins to the top of the conversation, out of the way of the newest messages. It is the
+     only status there is: the header says the name and nothing else. One node for every state, so a change is a
+     transition (colours, .25s); what's inside is new per state and fades in. It grows in from nothing when it appears,
+     as Done folds away, so the feed never jumps. */
+  #feed .card.work { order: -1; position: sticky; top: 6px; z-index: 2; margin-top: 0; margin-bottom: 6px; background: #1b2030; box-shadow: 0 6px 18px rgba(0,0,0,.45);
+    animation: barIn .25s ease-out; transition: opacity .25s ease-in, transform .25s ease-in, max-height .25s ease, min-height .25s ease, margin .25s ease, border-width .25s ease, border-color .25s, background-color .25s; }
+  #feed .card.work > :not(.dot) { animation: barSay .25s ease; }
+  /* In: it fades in sliding down into place (.25s, ease-out). Out (Done, after its 1.5 s): it fades out sliding up (.25s,
+     ease-in); then, unseen, its space folds away so nothing below jumps. */
+  @keyframes barIn { from { opacity: 0; transform: translateY(-12px); } }
+  #feed .card.work.fading { opacity: 0; transform: translateY(-12px); }
+  /* Any other bar going (Machine `barOut`, .52s): the same slide up and fade, then, unseen, its space folds away. */
+  #feed .card.work.leaving { opacity: 0; transform: translateY(-12px); pointer-events: none; max-height: 0; min-height: 0; margin-bottom: 0; border-width: 0;
+    transition: opacity .25s ease-in, transform .25s ease-in, max-height .25s ease .25s, min-height .25s ease .25s, margin .25s ease .25s, border-width .25s ease .25s; }
+  @keyframes barSay { from { opacity: 0; } }
+  /* Offline: a red dot that holds still, and Try again (the whole line tries). Connecting: a grey dot, pulsing slowly. */
+  #feed .card.work.off { border-color: rgba(255,139,148,.32); background: #221b20; } .work.off .dot { background: #ff8b94; animation: none; } .work.off .peek { color: #ff8b94; }
+  #feed .card.work.conn { border-color: var(--line); cursor: default; padding-right: 14px; } .work.conn .dot { background: var(--gray); animation: pulse 1.8s ease-in-out infinite; }
+  #feed .card.work.needs { border-color: rgba(255,201,60,.3); cursor: default; padding-right: 14px; } .work.needs .dot { background: var(--yel); animation: none; }
+  @media (prefers-reduced-motion: reduce) { #feed .card.work, #feed .card.work > *, #feed .card.work .dot { animation: none; } #feed .card.work.fading, #feed .card.work.leaving { transform: none; } }
+
+  /* Glass, as in iOS Messages: the header floats over the conversation, which scrolls under it, behind a blur that fades
+     to the background at the very top. Its three parts are glass pills: Settings and Talk back round, the name in its own
+     pill in the middle. The bar (View.elm `statusBar`) is a glass pill too, sized to what it says, just under them. The
+     feed runs to the top of the screen; its top padding keeps the first message clear of the header at rest. In the
+     demo, its label sits above the header, so the header stays in the flow there. */
+  .yl { position: relative; --head: calc(66px + env(safe-area-inset-top)); --glass: rgba(255,255,255,.08); --glass-line: rgba(255,255,255,.14); }
+  .yl:not(:has(.demo)) header { position: absolute; top: 0; left: 0; right: 0; z-index: 1; }
+  header { isolation: isolate; }
+  header::before { content: ''; position: absolute; inset: 0 0 -18px 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(var(--bg) env(safe-area-inset-top), rgba(15,17,22,.7) 55%, rgba(15,17,22,0));
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    -webkit-mask: linear-gradient(#000 60%, transparent); mask: linear-gradient(#000 60%, transparent); }
+  header .ib, #who { background: var(--glass); border: .5px solid var(--glass-line); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); color: #eef0f5; }
+  header .ib { width: 44px; height: 44px; }
+  #who { justify-self: center; max-width: 100%; min-height: 44px; padding: 0 18px; border-radius: 22px; display: flex; align-items: center; }
+  #who b { font-size: 17px; }
+  .yl:not(:has(.demo)) #feed { padding-top: calc(var(--head) + 8px); }
+  .yl:not(:has(.demo)) .banner { position: absolute; top: var(--head); left: 0; right: 0; z-index: 1; margin-top: 0; }
+  .banner { background: rgba(40,35,20,.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+  .yl:not(:has(.demo)):has(.banner) #feed { padding-top: calc(var(--head) + 58px); }
+
+  #feed .card.work { align-self: stretch; width: 100%; max-width: none; min-height: 44px; border-radius: 22px; padding-left: 16px;
+    background: rgba(27,32,48,.92); border: .5px solid rgba(122,162,255,.3); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  /* sticky measures from the feed's content edge, inside its padding, which already clears the header (and the pill):
+     top 0 puts it 8px under them. */
+  .yl:not(:has(.demo)) #feed .card.work { top: 0; }
+  #feed .card.work.fin { border-color: rgba(62,207,142,.35); padding-right: 16px; }
+  #feed .card.work.off { background: rgba(40,26,31,.92); border-color: rgba(255,139,148,.35); }
+  #feed .card.work.conn { background: rgba(32,36,46,.92); border-color: var(--glass-line); padding-right: 16px; }
+  /* Connecting is the first thing on a cold start and can be over in a blink: it's there from the first frame, never grown in. */
+  #feed .card.work.conn, #feed .card.work.conn > :not(.dot) { animation: none; }
+  #feed .card.work.folding { min-height: 0; border-width: 0; }
+
+  /* Less transparency, or less motion: solid fills, no blur. */
+  @media (prefers-reduced-transparency: reduce), (prefers-reduced-motion: reduce) {
+    header::before { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask: none; mask: none; inset: 0; }
+    header .ib, #who { background: #20242e; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .banner { background: #1d1b17; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    #feed .card.work { background: #1b2030; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    #feed .card.work.off { background: #221b20; } #feed .card.work.conn { background: #20242e; }
+  }
+
+  /* Reactions, as in iMessage (View.elm `reactBits`). Hold a message: it lifts over a dimmed screen with the tapback bar,
+     a dark glass pill, over it (+ opens a grid and a field for any emoji). The reaction you picked sits on the message's
+     top corner, on the side away from the middle. */
+  #feed .scrim { position: fixed; inset: 0; z-index: 3; background: rgba(5,6,9,.55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: dim .18s ease; }
+  @keyframes dim { from { opacity: 0; } }
+  #feed yl-rope.lifted { z-index: 4; scale: 1.03; transition: scale .18s cubic-bezier(.3, 1.4, .6, 1); filter: drop-shadow(0 8px 22px rgba(0,0,0,.5)); }
+  #feed .reply.lifted { transform-origin: 0 100%; } #feed .you.lifted { transform-origin: 100% 100%; }
+  .picker { position: absolute; bottom: calc(100% + 10px); z-index: 1; width: max-content; max-width: calc(100vw - 40px); white-space: normal; line-height: 1; animation: pop .2s cubic-bezier(.3, 1.4, .6, 1); }
+  .reply .picker { left: -4px; transform-origin: 20% 100%; } .you .picker { right: -4px; transform-origin: 80% 100%; }
+  .picker .pill, .picker .grid { background: rgba(38,41,50,.82); border: .5px solid var(--glass-line); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+  .picker .pill { display: flex; gap: 2px; padding: 4px 6px; border-radius: 26px; }
+  .picker .tb { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-size: 25px; line-height: 1; transition: transform .12s ease, background .12s ease; }
+  .picker .tb:active { transform: scale(1.25); } .picker .tb.on { background: rgba(122,162,255,.38); }
+  .picker .plus { color: var(--dim); font-size: 28px; font-weight: 300; background: rgba(255,255,255,.08); }
+  .picker .plus[aria-expanded=true] { color: #fff; background: rgba(122,162,255,.38); }   /* lit while Apple's emoji keyboard (or the grid) is up */
+  .picker yl-emoji-picker { display: none; }   /* the keyboard is the app's: nothing on the page */
+  .picker .grid { position: absolute; top: calc(100% + 8px); left: 0; right: 0; display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; gap: 2px; padding: 8px 6px; border-radius: 20px; }
+  .picker .grid .tb { width: 40px; height: 40px; font-size: 23px; }
+  .picker .any { grid-column: 1 / -1; width: 100%; height: 40px; margin-top: 4px; padding: 0 14px; border: 0; border-radius: 20px; background: rgba(255,255,255,.08); color: #fff; font: 16px -apple-system, system-ui; outline: 0; -webkit-user-select: text; user-select: text; }
+  .picker .any::placeholder { color: var(--dim); }
+  /* The badge, as iMessage's tapback: a small bubble cut out of the message by a ring of the page's colour (its own
+     background; the face, tinted blue as your own, is ::after inside it), with two "thought" dots trailing toward the
+     message (::before, under the face, so the bigger one merges into it). It pops in when you add it. */
+  #feed .tapback { --tb: #2c3c62; position: absolute; top: -23px; z-index: 1; min-width: 33px; height: 33px; padding: 0 8.5px; border-radius: 17px; display: grid; place-items: center; font-size: 17px; line-height: 1; white-space: nowrap;
+    background: var(--bg); pointer-events: none; animation: tapback .34s cubic-bezier(.34, 1.56, .64, 1) both; }
+  #feed .tapback::after { content: ""; position: absolute; inset: 2.5px; z-index: -1; border-radius: 14px; background: var(--tb); box-shadow: inset 0 .5px 0 rgba(255,255,255,.1); }
+  #feed .tapback::before { content: ""; position: absolute; z-index: -1; bottom: -11px; width: 20px; height: 20px;
+    background: radial-gradient(circle at 12px 7px, var(--tb) 4px, var(--bg) 4.5px 6.5px, transparent 7px), radial-gradient(circle at 5.5px 14.5px, var(--tb) 2.1px, var(--bg) 2.6px 4.4px, transparent 4.9px); }
+  #feed .reply .tapback { right: -21px; transform-origin: 15% 100%; } #feed .reply .tapback::before { left: -3px; }
+  #feed .you .tapback { left: -21px; transform-origin: 85% 100%; } #feed .you .tapback::before { right: -3px; scale: -1 1; }
+  @keyframes tapback { from { scale: .2; opacity: 0; } 60% { opacity: 1; } }
+  /* A message with a badge has room above it for the badge (23px of it is above the message), as in Messages. */
+  #feed :is(.you, .reply).reacted { margin-top: 38px; } #feed .sent:has(> .reacted) { margin-top: 38px; }
+  .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  @media (prefers-reduced-motion: reduce) { #feed yl-rope.lifted { scale: none; } .picker, #feed .tapback, #feed .scrim { animation: none; } }
+  @media (prefers-reduced-transparency: reduce) {
+    #feed .scrim { background: rgba(5,6,9,.75); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .picker .pill, .picker .grid { background: #262932; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+
+  /* Permissions (src/Perms.elm, the iPhone app only): settings' rows, Notifications' checks and its test, our ask before
+     iOS's (with a little lock screen), and the card in the chat when the microphone is off. */
+  .row.perm em { font-size: 14px; } .row.perm.on em { color: var(--ok); } .row.perm.bad em { color: #ff8b94; }
+  .row[aria-disabled=true] { opacity: .45; }
+  .chk { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  .chk.ok { background: rgba(62,207,142,.16); color: var(--ok); } .chk.no { background: rgba(255,139,148,.16); color: #ff8b94; } .chk.wait { background: rgba(255,255,255,.08); color: var(--dim); }
+  .chk.run { border: 2px solid rgba(255,255,255,.14); border-top-color: var(--yel); animation: chkspin .8s linear infinite; } @keyframes chkspin { to { transform: rotate(360deg); } }
+  .row .retry { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; background: rgba(255,255,255,.08); color: var(--yel); font-size: 14px; font-weight: 600; }
+  .big { display: block; width: 100%; min-height: 50px; margin-top: 14px; border-radius: 25px; font-weight: 650; font-size: 16px; } .big:disabled { opacity: .45; }
+  .big.y { background: var(--yel); color: var(--ink); } .big.g { background: var(--card); border: 1px solid var(--line); } .big.t { margin-top: 4px; color: var(--dim); font-weight: 500; }
+  .pnote { margin: 8px 6px 0; color: var(--dim); font-size: 13px; line-height: 1.4; }
+  .offer { text-align: center; padding: 4px 6px 0; } .offer h1 { margin: 6px 0 8px; } .offer p { margin: 0 6px 6px; color: var(--dim); font-size: 15.5px; line-height: 1.45; }
+  .lock { position: relative; margin: 0 auto 22px; max-width: 300px; height: 170px; border-radius: 26px; overflow: hidden; background: linear-gradient(160deg, #2b3550, #18203a 55%, #241a33); }
+  .lock .time { position: absolute; top: 12px; left: 0; right: 0; font: 300 44px/1 -apple-system, system-ui; color: rgba(255,255,255,.9); }
+  .notif { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 16px; background: rgba(40,42,52,.82); animation: notif .6s cubic-bezier(.2,.9,.3,1) .3s both; }
+  .notif .ic { flex: none; width: 34px; height: 34px; border-radius: 8px; background: radial-gradient(circle, transparent 7px, var(--yel) 7.5px, var(--yel) 10px, transparent 10.5px), var(--ink); } .notif b { font-size: 14px; } .notif span { display: block; font-size: 13.5px; line-height: 1.3; color: #e4e6ee; }
+  @keyframes notif { from { transform: translateY(30px); opacity: 0; } }
+  .miccard { flex: none; margin: 0 calc(16px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left)); padding: 12px 14px; border-radius: 18px; background: var(--card); border: 1px solid rgba(255,139,148,.4); font-size: 14.5px; } .miccard b { color: #ff8b94; }
+  .miccard .acts { display: flex; gap: 8px; margin-top: 10px; } .mpill { min-height: 36px; padding: 0 14px; border-radius: 18px; background: var(--yel); color: var(--ink); font-weight: 650; font-size: 14px; } .mpill.g { background: transparent; color: var(--dim); font-weight: 500; }
+  @media (prefers-reduced-motion: reduce) { .notif { animation: none; } }
+
+  /* Another agent replied, finished or needs you (View.elm `dropView`): a banner that slides down from the top, as iOS shows
+     another app's message. Glass like the header, over everything but the sheets' own dim; pulled up it follows the finger. */
+  .drop { position: fixed; z-index: 8; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right));
+    display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 12px 10px 12px; border-radius: 22px; cursor: pointer;
+    background: rgba(38,42,54,.78); border: .5px solid rgba(255,255,255,.14); -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8);
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); animation: drop-in .42s cubic-bezier(.2,1.1,.3,1) both; transition: transform .25s ease-out, opacity .25s; touch-action: none; }
+  .drop.held { transition: none; }
+  .drop.out { animation: drop-out .28s ease-in both; }
+  @keyframes drop-in { from { translate: 0 calc(-100% - 20px - env(safe-area-inset-top)); opacity: .4; } }
+  @keyframes drop-out { to { translate: 0 calc(-100% - 20px - env(safe-area-inset-top)); opacity: 0; } }
+  .drop .av { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; position: relative; background: #3a4050; color: #eef0f5; font: 650 17px/1 ui-rounded, system-ui; }
+  .drop .av::after { content: ''; position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #262a36; background: var(--gray); }
+  .drop .av.done::after { background: var(--ok); } .drop .av.blocked::after { background: var(--yel); }
+  .drop .dw { flex: 1; min-width: 0; }
+  .drop .dh { display: flex; align-items: baseline; gap: 6px; min-width: 0; } .drop .dh b { font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .drop .dh small { flex: none; color: var(--dim); font-size: 13px; }
+  .drop p { margin: 1px 0 0; font-size: 14.5px; line-height: 1.3; color: #d6dae4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .drop .go { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; background: var(--yel); color: var(--ink); font-weight: 600; font-size: 14px; }
+  @media (prefers-reduced-transparency: reduce), (prefers-reduced-motion: reduce) { .drop { background: #262a36; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+  @media (prefers-reduced-motion: reduce) { .drop, .drop.out { animation: none !important; } .drop.out { opacity: 0; } }

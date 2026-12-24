@@ -3,10 +3,10 @@ import AppKit
 // The menu-bar icon: what you need all the time. The rest is in Settings. Built fresh each time it opens.
 @MainActor final class Menu: NSObject, NSMenuDelegate, NSWindowDelegate {
   private var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-  private let talk: Talk, phone: Phone, setup: Setup, settings: SettingsWindow, computers: Computers, update: Update
+  private let talk: Talk, phone: Phone, setup: Setup, settings: SettingsWindow, computers: Computers, update: Update, chat: Chat
 
-  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ settings: SettingsWindow, _ computers: Computers, _ update: Update) {
-    self.talk = talk; self.phone = phone; self.setup = setup; self.settings = settings; self.computers = computers; self.update = update
+  init(_ talk: Talk, _ phone: Phone, _ setup: Setup, _ settings: SettingsWindow, _ computers: Computers, _ update: Update, _ chat: Chat) {
+    self.talk = talk; self.phone = phone; self.setup = setup; self.settings = settings; self.computers = computers; self.update = update; self.chat = chat
     super.init(); dress()
     talk.agentsMenu = { [weak self] in self?.agentsMenu() }
   }
@@ -42,6 +42,9 @@ import AppKit
     m.addItem(.separator())
     if talk.isSpeaking { m.addItem(row("Stop speaking") { [talk] in talk.hush() }) }
     m.addItem(talk.isUp ? row("Close convo") { [talk] in talk.close() } : row("Open convo") { [talk] in talk.openToType() })
+    // The whole conversation, as on the phone (Chat.swift): under this icon, or in a window of its own.
+    m.addItem(row("Chat") { [weak self] in RunLoop.main.perform { MainActor.assumeIsolated { if let self, let b = self.item.button { self.chat.pop(from: b) } } } })      // once the menu has gone
+    m.addItem(row("Chat in a Window") { [chat] in chat.open() })
     m.addItem(.separator())
     m.addItem(row("Settings…", key: ",") { [settings] in settings.open() })
     m.addItem(row("Quit Yo Lasso", key: "q") { NSApp.terminate(nil) })
