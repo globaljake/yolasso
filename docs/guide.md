@@ -96,6 +96,13 @@ In the lasso menu, **Open on your phone** shows this Mac's code, and with others
    the agent does, tap the sliders at the top, then **Open the session**: its real terminal, live, in its colours and with its
    scrollback. It's only to look at and copy from. Pinch to make it bigger.
 
+7. When an agent asks you something or wants a permission, a card shows it right away. Answer in a tap.
+8. Type `/` in the box for commands and skills: `/compact`, `/clear`, or one of the agent's own skills. You can also stop an agent.
+9. React to a message with any emoji from your keyboard, as in Messages. Times show in the chat; swipe left for each message's.
+
+**Notifications** (iPhone app): turn them on in the phone's Settings to hear when an agent needs you, when one you talked to in
+the last hour replies, and if you like, when any other one is done. The check screen there shows the iPhone permission and sends a test. Nothing is sent while you have the app open in front of you.
+
 In the browser, keep it handy with **Share → Add to Home Screen**.
 
 **Several computers.** Each one hosting the phone companion app has its own code. Once you've opened your Mac's, the sliders at
@@ -152,6 +159,10 @@ a list of the last 50 visits on your computer: which agent and when, never what 
 - **On your phone,** your phone's browser turns your voice into text, and may send the audio to Apple or Google for that.
 - Your words go to the agent you're talking to, such as Claude Code. Its maker's privacy policy covers what it does with them.
 - Replies are read out by a voice that runs on your computer.
+- **Notifications,** if you turn them on, go from your computer through a small relay of ours to Apple's push service and your
+  iPhone. They hold the agent's name, the computer's name and, unless you turn off "The question itself", the start of its
+  question (about 300 characters) or reply (about 150). The relay passes those words on without storing or logging them. It keeps
+  your phone's push token, its push environment and a hash of its key, and forgets the phone when you turn notifications off. How it works: [`relay/`](../relay/README.md).
 - The speech model, the voices and, on Linux, the programs it needs are downloaded from Hugging Face, GitHub and nodejs.org.
 - Your phone reaches the computer through Tailscale, which only your own devices can use. The link in the code also holds a
   secret key. Anyone with both could talk to every agent in that computer's Rex or Herdr, their other machines included, so don't share it.
