@@ -92,6 +92,8 @@ assert.deepEqual(conversation(claude).map((i) => !!i.late).indexOf(true), 2);
   const second = followed(first.was, more); assert.deepEqual(second.line.news, ['Helper 150 finished.']);
   assert.deepEqual(followed(second.was, more).line.news, [], 'told once');
   assert.deepEqual(followed(first.was, null), { line: null, was: first.was }, 'no answer: wait');
+  const lined = followed({}, { id: 'c', at: 1, said: '', items: [{ kind: 'answer', text: 'Ship it', question: 'Ship it now?', at: 5 }, { kind: 'outside', text: 'Add it', more: ['You: Add it'], turns: 1, messages: 2, summary: 'Added it.', from: 6, at: 6, to: 7 }] });
+  assert.deepEqual(lined.line.chat, [{ kind: 'answer', text: 'Ship it', at: 5, question: 'Ship it now?' }, { kind: 'outside', text: 'Add it', at: 6, messages: 2, summary: 'Added it.' }], 'the bar gets the phone\'s lines (0.8.7)');
 }
 // The phone's lines (`lines`): what you answered it, and one line for each stretch typed straight into its terminal.
 {

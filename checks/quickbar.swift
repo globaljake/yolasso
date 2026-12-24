@@ -133,6 +133,18 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     bar.ui("reset"); bar.ui("chat", ["of": "t9 a", "items": [], "said": "Shipped the fix; the checks pass."]); wait(0.3)
     expect(shown("#lately") && js("document.getElementById('lately').textContent") == "Lately: Shipped the fix; the checks pass.", "lately: \(js("document.getElementById('lately').textContent"))"); shot("lately")
     bar.ui("chat", ["of": "t9 a", "items": [["kind": "you", "text": "Hi"], ["kind": "say", "text": "Hello."]], "said": "Hello."]); wait(0.3); expect(!shown("#lately"), "a conversation takes its place")
+    // 0.8.7, as on the phone: a question you answered, and what was typed straight into its terminal, with Catch me up.
+    bar.ui("reset"); bar.ui("chat", ["of": "t11 a", "items": [["kind": "you", "text": "Can we hide the bar?"], ["kind": "say", "text": "Yes, in 0.8.6."], ["kind": "answer", "text": "Ship it", "question": "Release 0.8.6?"],
+      ["kind": "outside", "text": "Add the switcher", "messages": 5, "summary": "Added the @ switcher and shipped 0.8.6."], ["kind": "you", "text": "Catch me up"], ["kind": "say", "text": "Here's where things are."],
+      ["kind": "outside", "text": "Fix the bar", "messages": 3]]]); bar.ui("type", ["key": "Right Option", "name": "trading"]); wait(0.4)
+    expect(js("document.querySelector('#feed > .answer')?.textContent") == "You answered “Ship it” · Release 0.8.6?", "you answered: \(js("document.querySelector('#feed > .answer')?.textContent"))")
+    expect(js("[...document.querySelectorAll('#feed > .outside')].map((e) => e.textContent).join('|')") == "5 messages in the terminal“Added the @ switcher and shipped 0.8.6.”|3 messages in the terminal↻ Catch me up" && js("document.querySelector('#feed > .outside .catch').offsetParent === null ? 1 : 0") == "1", "the terminal's lines: \(js("[...document.querySelectorAll('#feed > .outside')].map((e) => e.textContent).join('|')"))"); shot("catchup")
+    expect(js("document.querySelectorAll('#feed > .sysline .back').length") == "0", "no bubble behind those lines")
+    got = []; _ = js("document.querySelector('#feed > .outside:last-of-type .catch').click(); 1"); wait(0.15)
+    expect(last("submit") as? String == "Catch me up" && js("document.querySelector('#feed > .outside:last-of-type .catch').offsetParent === null ? 1 : 0") == "1", "a click sends Catch me up, and the button goes; the line stays")
+    bar.ui("chat", ["of": "t11 a", "items": [["kind": "outside", "text": "More", "messages": 2]]]); wait(0.3); got = []
+    _ = js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })); 1"); wait(0.15)
+    expect(last("submit") as? String == "Catch me up", "⌘↵ does it too, while it's there"); bar.ui("untype")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

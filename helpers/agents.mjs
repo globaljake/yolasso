@@ -272,14 +272,14 @@ export const followed = (was, r) => {
   if (r.items && (r.id || id !== '')) {
     const late = r.items.filter((i) => i.late), same = id !== undefined && (id === r.id || id === '' || r.was === id);
     const news = same ? late.filter((i) => !heard.has(i.id)) : [];
-    line = { id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files, at }) => ({ kind, text, ...(files && { files }), ...(at > 0 && { at }) })), news: news.map((i) => i.text) };
+    line = { id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files, at, question, messages, summary }) => ({ kind, text, ...(files && { files }), ...(at > 0 && { at }), ...(question && { question }), ...(messages && { messages }), ...(summary && { summary }) })), news: news.map((i) => i.text) };
     next = new Set(late.map((i) => i.id));
   }
   return { line, was: { id: r.id, at: r.at, heard: next } };
 };
 async function follow(terminal) {
   for (let was = {}; process.ppid !== 1; await new Promise((r) => setTimeout(r, machineOf(terminal) ? 2000 : 1500))) {
-    const r = await talk(terminal, was.id, was.at).catch(() => null), step = followed(was, r);
+    const r = await talk(terminal, was.id, was.at, true).catch(() => null), step = followed(was, r);      // with the phone's lines (0.8.7): what you answered, and the terminal's
     if (step.line) console.log(JSON.stringify(step.line));
     was = step.was;
   }

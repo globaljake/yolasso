@@ -69,6 +69,11 @@
   #feed > .stamp:first-child { margin-top: 0; } #feed > .stamp b, .sysline b { font-weight: 600; }
   #feed > .sysline { flex: none; align-self: center; max-width: 100%; margin: 12px 8px 0; color: var(--dim); font-size: 11px; line-height: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sysline .args { opacity: .65; }
+  /* the terminal's line (0.8.7), as on the phone: centred and dim, the recap in italics under it, and a yellow Catch me up, until it's used */
+  #feed > .sysline.outside, #feed > .sysline.answer { white-space: normal; max-width: 86%; } #feed > .sysline.answer b { color: #c8cdd8; }
+  .sysline .recap { display: block; margin-top: 3px; font-style: italic; opacity: .85; }
+  .sysline .catch { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 11px; border: 1px solid #343a48; border-radius: 13px; background: transparent; color: var(--yel); font: 600 11.5px -apple-system, system-ui; cursor: pointer; }
+  .sysline .catch { display: flex; width: max-content; margin: 6px auto 0; } .sysline .catch:hover { background: #1b1e26; } .sysline .catch[hidden] { display: none; }
   #feed > .dlv { flex: none; align-self: flex-end; margin: 11px 34px 0 0; color: var(--dim); font-size: 11px; line-height: 15px; }
   #feed > .hid, body:not(.typing):not(.open) #feed > :is(.stamp, .dlv) { display: none; }
   /* a reaction on its top corner, as in Messages, with the two little bubbles toward the message */
@@ -311,7 +316,7 @@ __SYNC__
       requestAnimationFrame(step);
     }
   };
-  const unrope = (d) => { clearTimeout(d.settling); d.classList.remove('roped', 'thrown'); d.g = 1; if (d.offsetWidth) filled(d); };      // filled at once
+  const unrope = (d) => { clearTimeout(d.settling); d.classList.remove('roped', 'thrown'); d.g = 1; if (d.offsetWidth && !d.matches('.sysline')) filled(d); };      // a line between them has no bubble      // filled at once
   // The answer grows out of the "working" dots it takes the place of: their rope grows from their size (w0 × h0) to the
   // answer's, still a rope, from the same corner, with the words coming in as it grows. Then it's like a rope just drawn.
   const growOut = (d, w0, h0) => {
@@ -368,7 +373,15 @@ __SYNC__
 
   // Add to the conversation, as on the phone: a filled bubble from the start, whatever it is; only the "working" dots are thrown
   // in their rope. A command you sent is a line ("You sent /compact"). `at`: when it was said (ms), for the times over them.
-  const add = (cls, txt, still, files, at = Date.now()) => {
+  const add = (cls, txt, still, files, at = Date.now(), item) => {
+    // 0.8.7, as on the phone: a question you answered ("You answered “Ship it” · Release 0.8.6?"), and the messages typed straight
+    // into its terminal since you last talked through Yo Lasso, with Claude Code's recap and a Catch me up button (`catchUps`).
+    if (cls === 'answer' || cls === 'outside') {
+      const p = document.createElement('div'); p.className = `sysline ${cls}`; p.setAttribute('role', 'note'); p.at = at; p.raw = txt; p.item = item;
+      p.innerHTML = cls === 'answer' ? `You answered <b>“${esc(txt)}”</b>${item?.question ? ` · ${esc(item.question)}` : ''}`
+        : `${item?.messages || 0} message${item?.messages === 1 ? '' : 's'} in the terminal${item?.summary ? `<span class="recap">“${esc(item.summary)}”</span>` : ''}<button class="catch" type="button"></button>`;
+      $('feed').appendChild(p); return p;
+    }
     if (cls === 'command') { const p = document.createElement('p'); p.className = 'sysline'; p.setAttribute('role', 'note'); p.at = at; p.raw = txt; p.innerHTML = sysline(txt); $('feed').appendChild(p); return p; }
     const d = document.createElement('div'); d.className = cls; d.at = at; if (cls.includes('wait')) roped(d);
     if (files?.length) { const a = d.appendChild(document.createElement('div')); a.className = 'att'; files.forEach((f) => a.append(fileEl(f))); }
@@ -416,7 +429,22 @@ __SYNC__
       : days <= 6 ? [f({ weekday: 'long' }), ' '] : d.getFullYear() === n.getFullYear() ? [f({ weekday: 'short', month: 'short', day: 'numeric' }), ' at '] : [f({ month: 'short', day: 'numeric', year: 'numeric' }), ' at '];
     return `<b>${esc(name)}</b>${esc(between + time)}`;
   };
+  // Catch me up: only on the newest terminal line with nothing said through Yo Lasso after it. Once used, or on an older line,
+  // there's no button: just the line. It sends the words "Catch me up" as you would (Talk.swift send).
+  let caught = null;      // the line whose button you clicked, until your words are in the conversation
+  const catchUps = () => {
+    const lines = [...$('feed').querySelectorAll(':scope > .outside')], last = lines.at(-1);
+    const after = last && [...$('feed').children].slice([...$('feed').children].indexOf(last) + 1).some((e) => e.matches('.you'));
+    for (const l of lines) {
+      const b = l.querySelector('.catch'), on = l === last && !after && caught !== l.raw;
+      b.hidden = !on; b.classList.toggle('done', !on); b.textContent = on ? '↻ Catch me up' : ''; b.disabled = !on; b.setAttribute('aria-label', 'Catch me up: ask it what went on in the terminal');
+    }
+    return lines.length && last && !after && caught !== last.raw ? last : null;
+  };
+  const catchUp = () => { const l = catchUps(); if (!l) return false; caught = l.raw; spoke = false; catchUps(); post({ submit: 'Catch me up' }); return true; };
+  $('feed').addEventListener('click', (e) => { if (e.target.closest('.catch')) { e.stopPropagation(); catchUp(); } }, true);
   const decorate = () => {
+    catchUps();
     const f = $('feed'); f.querySelectorAll(':scope > :is(.stamp, .dlv)').forEach((e) => e.remove());
     f.querySelectorAll(':scope > * > .tapback').forEach((e) => e.remove());
     const all = [...f.children], msgs = all.filter((e) => e.matches('.you, .reply, .sysline') && !e.matches('.wait'));
@@ -480,7 +508,7 @@ __SYNC__
   // What's there: clickable, words, or something to drag the bar by.
   const what = (x, y) => {
     const e = document.elementFromPoint(x, y), at = (s) => e?.closest(s);
-    return at('#dot, #who, #tb, .again, .copy, a, #tray button, #menu .it, #ask .opt') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
+    return at('#dot, #who, #tb, .again, .copy, a, #tray button, .catch:not(.done), #menu .it, #ask .opt') || (!isOpen && at('#feed')) ? 'click' : (isOpen && at('.w')) || (at('#t') && !$('t').readOnly) ? 'words' : 'drag';
   };
 
   // Going quiet: after `ms` ask the app to put the bar away. It may say "not yet" (mouse on it, still talking),
@@ -535,7 +563,7 @@ __SYNC__
       if (m.said !== undefined) { lately = m.items.length ? '' : m.said; $('lately').innerHTML = lately && `<b>Lately:</b> ${esc(lately)}`; layout(); resize(); }
       if (of && !m.of.startsWith(of)) unselect(); else if (still()) return calm(() => ui.chat(m), 'chat');
       if (of && !m.of.startsWith(of)) { $('feed').innerHTML = ''; dots = null; low = true; resize(); } of = m.of; answer = null; const first = !$('feed').childElementCount, made = [];
-      if (!sync($('feed'), m.items, (i) => made[made.push(add(i.kind === 'say' ? 'reply' : i.kind === 'command' ? 'command' : 'you', i.text, first, i.files, i.at || 0)) - 1])) return;
+      if (!sync($('feed'), m.items, (i) => made[made.push(add(i.kind === 'say' ? 'reply' : ['command', 'answer', 'outside'].includes(i.kind) ? i.kind : 'you', i.text, first, i.files, i.at || 0, i)) - 1])) return;
       if (made.length > 1) made.forEach(unrope);      // several at once is no arrival: filled, nothing moves
       const t = $('feed').lastElementChild.textContent; if ($('t').readOnly && restTimer) rest(READ_MS(t)); resize();
     },
@@ -592,7 +620,7 @@ __SYNC__
   // Pressing and moving drags the bar from anywhere (Bar.swift), but not from a speaker, from your words while you type, or from
   // the words of an open conversation: those you select. There the bar waits to hear which of the two it is.
   window.addEventListener('mousedown', (e) => {
-    if (e.target.closest?.('.again, .copy, #tb, #tray button') || (e.target === $('t') && !$('t').readOnly && document.hasFocus())) return post({ still: true });
+    if (e.target.closest?.('.again, .copy, #tb, #tray button, .catch:not(.done)') || (e.target === $('t') && !$('t').readOnly && document.hasFocus())) return post({ still: true });
     had = picked(); onWords = e.button === 0 && isOpen && !!e.target.closest?.('.w');
     if (onWords) { link = e.target.closest('a') && document.caretRangeFromPoint(e.clientX, e.clientY); if (link) { link.x = e.clientX; link.y = e.clientY; e.preventDefault(); getSelection().removeAllRanges(); } return post({ still: true }); }
     post({ drag: true }); e.preventDefault();
@@ -742,6 +770,7 @@ __SYNC__
   // A key while typing. true: it's been dealt with.
   const typed2 = (e) => {
     const t = $('t'), v = t.value.trim(), stop = () => { e.preventDefault(); return true; };
+    if (e.key === 'Enter' && e.metaKey && !e.isComposing && catchUp()) return stop();      // ⌘↵: Catch me up, while it's there
     if (menu) {
       const n = menu.rows?.length || 0;
       if (e.key === 'ArrowDown') { menu.sel = (menu.sel + 1) % Math.max(n, 1); showMenu(); return stop(); }

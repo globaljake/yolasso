@@ -66,6 +66,10 @@ comes up there from then on.
 It also comes up by itself when your agent says something on its own, and when it needs you: click an answer, tap your key to type
 one, or press Esc to put it away. A question stays until it's answered or you press Esc.
 
+If you've typed to the agent straight in its terminal since you last talked through Yo Lasso, the bar says how many messages
+there were, with Claude Code's recap when there is one. Click **Catch me up**, or press ⌘↵ while you're typing, and it tells you
+what went on. Questions you answered show as a line too ("You answered …").
+
 Click the conversation to open it and scroll through all of it. When nothing has happened for 15 seconds, it's small again and then
 goes away as usual.
 

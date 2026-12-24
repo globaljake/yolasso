@@ -260,7 +260,13 @@ enum Drop {
           // One frame for the page to draw it, then the fade.
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
             guard let self, n == self.arriving, self.visible, self.swipe == nil else { return }
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; self.panel.animator().alphaValue = 1 }) { MainActor.assumeIsolated { if n == self.arriving { self.fading = false; self.panel.alphaValue = 1 } } }
+            let began = ProcessInfo.processInfo.systemUptime      // stepped here, as the swipe is: a window's own animation may not run for a window off the screen
+            let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] t in MainActor.assumeIsolated {
+              guard let self, n == self.arriving, self.swipe == nil else { return t.invalidate() }
+              let k = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.12); self.panel.alphaValue = 1 - pow(1 - k, 2)
+              if k >= 1 { self.fading = false; t.invalidate() }
+            } }
+            RunLoop.main.add(t, forMode: .common)
           }
         } }
       }
