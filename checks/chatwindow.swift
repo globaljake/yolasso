@@ -1,6 +1,7 @@
 // Checks the chat's window and popover (Chat.swift) with a made-up phone that points at the page server checks/chat.mjs starts
 // (a pretend Herdr): the page comes once the key is there, it moves between the window and the popover and stays one page,
-// links go to your browser, and once closed for long enough the page and the server go.
+// links go to your browser, opened again it shows what the agent said while it was closed (within about a second), and once
+// closed for long enough the page and the server go.
 //   mkdir -p .build/w && swiftc -swift-version 5 -parse-as-library checks/chatwindow.swift Sources/YoLasso/Chat.swift -o .build/w/chatwindow && node checks/chat.mjs
 import AppKit
 import WebKit
@@ -44,6 +45,7 @@ func log(_ s: String) { print("log: \(s)") }
 
     // The popover: the same page, under a button (the menu-bar icon's, here a window's).
     let page = web()
+    let occ = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:"); if page?.responds(to: occ) == true { page?.perform(occ, with: nil) }      // far off the screen, but shown: the page is visible, as in the app
     let b = NSWindow(contentRect: .init(x: -30000, y: 300, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: false), button = NSButton(frame: .init(x: 0, y: 0, width: 40, height: 40))
     b.contentView = button; b.orderFrontRegardless()
     chat.pop(from: button)
@@ -56,6 +58,16 @@ func log(_ s: String) { print("log: \(s)") }
     wait(1); w?.close(); b.close()
     expect(until(2) { !chat.isOpen } && phone.done == 0, "closed: the page stays a while")
     if chat.isOpen { print("  window \(w?.isVisible == true), popover still up") }
+    // While it's closed the agent says more: opened again, the newest message is there and in view, within about a second.
+    let chatFile = URL(fileURLWithPath: real).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".claude/projects/p/chat-t1.jsonl")
+    let now = ISO8601DateFormatter().string(from: Date())
+    let more = [#"{"type":"user","timestamp":"\#(now)","message":{"content":"/yolasso-converse Anything new?"}}"#, #"{"type":"assistant","timestamp":"\#(now)","message":{"id":"n1","content":[{"type":"text","text":"Newest while closed."}]}}"#, #"{"type":"system","subtype":"turn_duration","timestamp":"\#(now)"}"#].joined(separator: "\n") + "\n"
+    if let h = try? FileHandle(forWritingTo: chatFile) { h.seekToEndOfFile(); h.write(Data(more.utf8)); try? h.close() }
+    wait(3)
+    let opened = Date(); chat.open()
+    let shown = "(() => { const t = document.createTreeWalker(document.getElementById('feed') || document.body, NodeFilter.SHOW_TEXT); let n, e; while ((n = t.nextNode())) if (n.data.includes('Newest while closed')) e = n.parentElement; if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()"
+    expect(until(3) { js(page, shown) == "1" } && Date().timeIntervalSince(opened) < 1.5, "opened again: the newest message, in view, within about a second (\(String(format: "%.1f", Date().timeIntervalSince(opened))) s)")
+    w?.close()
     b.orderOut(nil); w?.orderOut(nil)
     try? FileManager.default.removeItem(atPath: later)
     exit(failed ? 1 : 0)
