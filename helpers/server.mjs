@@ -38,6 +38,7 @@ import { promptIn, answerIn } from './prompts.mjs';
 import { skillsFor, commandIn } from './commands.mjs';
 import * as events from './events.mjs';
 import * as push from './push.mjs';
+import { pick as pickBundle, webRoot } from './web-bundle.mjs';
 
 const run = promisify(execFile);
 const DIR = import.meta.dirname, BRIDGE = path.join(DIR, 'bridge.mjs');
@@ -118,22 +119,31 @@ if (FED) {
 }
 const SOUNDS = ['start', 'send', 'back', 'reply', 'error'].map((c) => `/sounds/cue-${c}.wav`);
 const XTERM = { '/xterm/xterm.js': 'text/javascript', '/xterm/xterm.css': 'text/css', '/xterm/LICENSE': 'text/plain' };      // it changes only with the app: the page asks for it by version
-// The phone app's conversation (built from the private yolasso-phone repo, only its built files are in helpers/app), for the
-// Mac's chat window (Sources/YoLasso/Chat.swift). `?mac=1` adds the Mac's own touches: helpers/mac-chat.css and .js.
-const APP = path.join(DIR, 'app'), APP_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
-const APP_FILES = Object.fromEntries([...(() => { try { return fs.readdirSync(APP); } catch { return []; } })().filter((f) => APP_TYPES[path.extname(f)]).map((f) => [`/app/${f}`, path.join(APP, f)]),
-  ['/app/mac.css', path.join(DIR, 'mac-chat.css')], ['/app/mac.js', path.join(DIR, 'mac-chat.js')]]);
-const appPage = (html, mac) => (mac ? html.replace('</head>', '<link rel="stylesheet" href="mac.css">\n<script type="module" src="mac.js"></script>\n</head>') : html);
-const appFile = (p) => (q, res) => {
-  const f = p === '/app/' ? path.join(APP, 'index.html') : APP_FILES[p], type = APP_TYPES[path.extname(f)] ?? 'text/plain';
-  let body; try { body = fs.readFileSync(f, 'utf8'); } catch { return send(res, 404, 'text/plain', 'not found'); }
-  send(res, 200, type + '; charset=utf-8', p === '/app/' ? appPage(body, q('mac') === '1') : body);
+// The phone app's conversation (built from the private yolasso-phone repo; only its built files are here), for the Mac's chat
+// window (Sources/YoLasso/Chat.swift): the newest signed bundle from yolasso.app/phone that checks out (web-bundle.mjs,
+// checked again at each page load), else the one that came with the app in helpers/app. `?mac=1` adds the Mac's own
+// touches: helpers/mac-chat.css and .js. Only the bundle's own top-level page files are served, never its manifest.
+const APP_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const MAC = { 'mac.css': path.join(DIR, 'mac-chat.css'), 'mac.js': path.join(DIR, 'mac-chat.js') };
+let bundle; const choose = () => (bundle = pickBundle(webRoot(process.env.YOLASSO_DATA), path.join(DIR, 'app')));
+choose();
+const appFileOf = (name) => {
+  if (MAC[name]) return MAC[name];
+  if (!/^[\w.-]+$/.test(name) || name.startsWith('.') || !APP_TYPES[path.extname(name)] || ['manifest.json', 'capacitor.js'].includes(name) || !bundle.files.includes(name)) return null;
+  return path.join(bundle.dir, name);
 };
-const OPEN = ['GET /', 'GET /app/', ...Object.keys(APP_FILES).map((p) => `GET ${p}`), 'GET /icon.png', 'GET /ping', ...SOUNDS.map((p) => `GET ${p}`), ...Object.keys(XTERM).map((p) => `GET ${p}`)];
+const appPage = (html, mac) => (mac ? html.replace('</head>', '<link rel="stylesheet" href="mac.css">\n<script type="module" src="mac.js"></script>\n</head>') : html);
+const appFile = (name, q, res) => {
+  if (name === '') choose();      // a page load: the newest bundle from here on
+  const f = appFileOf(name || 'index.html'); if (!f) return send(res, 404, 'text/plain', 'not found');
+  let body; try { body = fs.readFileSync(f, 'utf8'); } catch { return send(res, 404, 'text/plain', 'not found'); }
+  send(res, 200, APP_TYPES[path.extname(f)] + '; charset=utf-8', name === '' ? appPage(body, q('mac') === '1') : body);
+};
+const isApp = (at) => /^GET \/app\/[^/]*$/.test(at);
+const OPEN = ['GET /', 'GET /icon.png', 'GET /ping', ...SOUNDS.map((p) => `GET ${p}`), ...Object.keys(XTERM).map((p) => `GET ${p}`)];
 const routes = {
   'GET /': (q, res) => send(res, 200, 'text/html; charset=utf-8', page().html),
   'GET /icon.png': (q, res) => send(res, 200, 'image/png', fs.readFileSync(path.join(DIR, 'icon.png'))),
-  'GET /app/': appFile('/app/'), ...Object.fromEntries(Object.keys(APP_FILES).map((p) => [`GET ${p}`, appFile(p)])),
   ...Object.fromEntries(SOUNDS.map((p) => [`GET ${p}`, (q, res) => send(res, 200, 'audio/wav', fs.readFileSync(path.join(DIR, p)))])),
   ...Object.fromEntries(Object.entries(XTERM).map(([p, type]) => [`GET ${p}`, (q, res) => { res.writeHead(200, { 'content-type': type + '; charset=utf-8', 'cache-control': 'max-age=31536000, immutable', 'referrer-policy': 'no-referrer' }); res.end(fs.readFileSync(path.join(DIR, p))); }])),
   'GET /ping': (q, res) => send(res, 200, 'text/plain', 'yolasso'),
@@ -258,8 +268,8 @@ http.createServer({ maxHeaderSize: 1 << 18 }, async (req, res) => {      // a lo
   const open = at === 'GET /ping' || (at === 'GET /' && req.headers['sec-fetch-mode'] === 'navigate') || mine;
   if (site && !['same-origin', 'none'].includes(site) && !open) return send(res, 403, 'text/plain', 'not from here');
   const k = req.headers['x-yolasso-key'] ?? url.searchParams.get('k');
-  if (!mine && (!OPEN.includes(at) || url.searchParams.has('k') ? !same(k) : false)) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code on your computer again.');
-  const route = routes[at];
+  if (!mine && (!(OPEN.includes(at) || isApp(at)) || url.searchParams.has('k') ? !same(k) : false)) return send(res, 403, 'text/plain', 'This link no longer works. Scan the code on your computer again.');
+  const route = isApp(at) ? (q, res) => appFile(url.pathname.slice(5), q, res) : routes[at];
   if (!route) return send(res, 404, 'text/plain', 'not found');
   try { await route(q, res, req); } catch { if (!res.headersSent) send(res, 500, 'text/plain', 'something went wrong'); else res.end(); }
 }).listen(+PORT, '127.0.0.1');

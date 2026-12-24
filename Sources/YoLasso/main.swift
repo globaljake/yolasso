@@ -47,7 +47,7 @@ app.run()
         talk.listenForKeys()
         if let landed { update.say(back: landed == "back"); settings.open(.about) } else if !atLogin { settings.openAgain() }
       } else { setup.open() }
-      update.start()
+      update.start(); ChatPage.start()
       if Settings.phone { phone.start() } else { phone.learnNet() }      // the check on your other computers' links needs this Mac's network
       if Bundle.main.bundlePath.contains("/Applications/") { Login.first() }
     }
