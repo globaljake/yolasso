@@ -1,8 +1,9 @@
 // Checks notifications on the phone (helpers/push.mjs) all the way to Apple: this computer's side, sending to the real relay
 // code (relay/src/index.js, run here with node:sqlite for its database), which sends to a pretend Apple. What's sent and when:
-// a question once, a permission prompt once, a reply from an agent you talked to (and then no done), done only if asked
-// for, nothing to a phone that's open, the short words when you asked for them, and a phone Apple no longer knows
-// forgotten on both sides.
+// a question once, a permission prompt once, each new bubble in a Yo Lasso conversation once (a reply to what you said, or
+// what the agent says later on its own), nothing for an agent's turn that made no bubble, none while the phone shows that
+// agent (but sent while it shows another, or said so too long ago), questions not sent to a phone that's open, the short
+// words when you asked for them, and a phone Apple no longer knows forgotten on both sides.
 //   node checks/push.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ import relay from '../relay/src/index.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 process.env.YOLASSO_PUSH_WAIT = '50';      // read when push.mjs loads
+process.env.YOLASSO_PUSH_LOOKS = '0,30';
 const push = await import('../helpers/push.mjs');
 
 // The relay's database, its key, and Apple.
@@ -38,18 +40,22 @@ let listener = null, streams = 0;
 const events = { listen: (fn) => { listener = fn; return () => { listener = null; }; }, streams: () => streams };
 const say = async (ev) => { listener?.(ev); await sleep(5); };
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-push-'));
-let said = { t3: 'Moved the cookie check into the API, and the tests pass.' }, talkedTo = {};
-const about = async (t, kind) => ({ name: { t1: 'api-server', t2: 'notes', t3: 'web' }[t] ?? '', question: t === 't1' ? 'Keep the old cookie for a week?' : '', ...(kind === 'reply' && { said: said[t] ?? '' }) });
-const talked = (t) => talkedTo[t] ?? 0;
-push.init(DIR, { about, talked, send: toRelay, events });
+// Each agent's bubbles in your Yo Lasso conversation, as server.mjs gives them (talk: the phone's own rules). t2 has none.
+const conv = { t1: [], t2: [], t3: [{ text: 'An old answer, from before Yo Lasso started.', at: Date.now() - 60000 }] };
+const about = async (t) => ({ name: { t1: 'api-server', t2: 'notes', t3: 'web' }[t] ?? '', question: t === 't1' ? 'Keep the old cookie for a week?' : '' });
+const bubbles = async (t) => conv[t] ?? [];
+let clock = Date.now() + 1000;
+const bubble = (t, text) => conv[t].push({ text, at: ++clock });
+const turn = async (t) => { await say({ type: 'status', terminal: t, status: 'working', since: clock }); await say({ type: 'status', terminal: t, status: 'done', since: clock + 1 }); await sleep(10); };
+push.init(DIR, { about, bubbles, send: toRelay, events });
 
 assert.equal(listener, null, 'no phone: nothing listens');
-assert.deepEqual(push.target('iphone-1'), { target: false, questions: true, replies: true, done: false, full: true });
+assert.deepEqual(push.target('iphone-1'), { target: false, questions: true, replies: true, full: true });
 assert.equal(push.setTarget({ phone: '../x', secret })[0], 400);
 assert.equal(push.setTarget({ phone: 'iphone-1', secret: 'short' })[0], 400);
 assert.equal(push.setTarget({ phone: 'iphone-1', secret, relay: 'http://push.example' })[0], 400, 'https only');
-assert.equal(push.setTarget({ phone: 'iphone-1', done: true })[0], 404, 'flags need a target first');
-assert.deepEqual(push.setTarget({ phone: 'iphone-1', secret, relay: 'https://push.example', computer: 'https://mac.example.ts.net' }), [200, { ok: true, target: true, questions: true, replies: true, done: false, full: true }]);
+assert.equal(push.setTarget({ phone: 'iphone-1', replies: true })[0], 404, 'flags need a target first');
+assert.deepEqual(push.setTarget({ phone: 'iphone-1', secret, relay: 'https://push.example', computer: 'https://mac.example.ts.net' }), [200, { ok: true, target: true, questions: true, replies: true, full: true }]);
 assert.ok(listener, 'a phone to tell: it listens');
 assert.equal(fs.statSync(path.join(DIR, 'push.json')).mode & 0o777, 0o600);
 assert.equal(JSON.parse(fs.readFileSync(path.join(DIR, 'push.json'), 'utf8')).phones['iphone-1'].secret, secret);
@@ -72,77 +78,66 @@ await sleep(80);
 assert.equal(apple.length, 1);
 assert.deepEqual(apple[0].body.aps.alert, { title: 'notes needs you', body: '' });
 
-// Done: not unless asked for; then once a minute at most.
+// Messages. A turn that made no bubble (work typed in its terminal, a [lasso: nothing new]): nothing. An old bubble,
+// from before this started: nothing.
 apple = [];
-await say({ type: 'status', terminal: 't1', status: 'working', since: 3 });
-await say({ type: 'status', terminal: 't1', status: 'done', since: 4 });
-assert.equal(apple.length, 0);
-push.setTarget({ phone: 'iphone-1', done: true });
-await say({ type: 'status', terminal: 't1', status: 'working', since: 5 });
-await say({ type: 'status', terminal: 't1', status: 'idle', since: 6 });
-await say({ type: 'status', terminal: 't1', status: 'working', since: 7 });
-await say({ type: 'status', terminal: 't1', status: 'done', since: 8 });
-assert.equal(apple.length, 1);
-assert.equal(apple[0].body.yolasso.kind, 'done');
-
-// A reply: an agent you talked to lately finished. "<agent>: <what it said>", and not also a done (done is on here).
-apple = [];
-talkedTo.t3 = Date.now() - 60000;
-await say({ type: 'status', terminal: 't3', status: 'working', since: 1 });
-await say({ type: 'status', terminal: 't3', status: 'done', since: 2 });
-await sleep(20);
-assert.equal(apple.length, 1, 'one event, one notification');
+await turn('t2'); await turn('t3');
+assert.equal(apple.length, 0, 'no new bubble: nothing');
+// A reply to what you said: "<agent>: <its words>", once.
+bubble('t3', 'Moved the cookie check into the API, and the tests pass.');
+await turn('t3');
+assert.equal(apple.length, 1, 'one bubble, one notification');
 assert.deepEqual(apple[0].body, { aps: { alert: { title: 'web', body: 'Moved the cookie check into the API, and the tests pass.' }, sound: 'default', 'thread-id': 't3' }, yolasso: { kind: 'reply', terminal: 't3', computer: 'https://mac.example.ts.net' } });
-// A status that flickers: the same words again soon aren't sent again; new words after 5 s are.
-await say({ type: 'status', terminal: 't3', status: 'working', since: 3 });
-await say({ type: 'status', terminal: 't3', status: 'idle', since: 4 });
-assert.equal(apple.length, 1, 'same reply: once');
-// Long replies are cut to about 150 characters.
-said.t3 = 'word '.repeat(80);
-const realNow = Date.now; Date.now = () => realNow() + 6000;
-await say({ type: 'status', terminal: 't3', status: 'working', since: 5 });
-await say({ type: 'status', terminal: 't3', status: 'done', since: 6 });
+await turn('t3');
+assert.equal(apple.length, 1, 'the same bubble: once');
+// Its words written down a moment after its status says done: still sent, once.
+await say({ type: 'status', terminal: 't3', status: 'working', since: 1 });
+await say({ type: 'status', terminal: 't3', status: 'idle', since: 2 });
+bubble('t3', 'The build finished: all green.');
+await sleep(60);
+assert.equal(apple.length, 2, 'looked at again');
+assert.equal(apple[1].body.aps.alert.body, 'The build finished: all green.');
+// Two bubbles since: the newest. Long words are cut to about 150 characters.
+bubble('t3', 'First.'); bubble('t3', 'word '.repeat(80));
+await turn('t3');
+assert.equal(apple.length, 3);
+assert.ok(apple[2].body.aps.alert.body.length <= 150 && apple[2].body.aps.alert.body.endsWith('…'));
+// The app in front, showing that agent: nothing, and not later either. Showing another agent: sent.
+apple = []; streams = 1;
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+bubble('t3', 'Looking now.'); await turn('t3');
+assert.equal(apple.length, 0, 'in front, on that agent: no push');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't1' });
+await turn('t3');
+assert.equal(apple.length, 0, 'seen there: not sent later');
+bubble('t3', 'Another one.'); await turn('t3');
+assert.equal(apple.length, 1, 'in front, on another agent: sent');
+// It said so more than 45 s ago (gone without saying): sent. Then here: false.
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+const realNow = Date.now; Date.now = () => realNow() + push.HERE_FOR + 1000;
+bubble('t3', 'Still there?'); clock = Date.now(); await turn('t3');
 Date.now = realNow;
-assert.equal(apple.length, 2);
-assert.ok(apple[1].body.aps.alert.body.length <= 150 && apple[1].body.aps.alert.body.endsWith('…'));
-// Talked to more than an hour ago: a done, not a reply.
+assert.equal(apple.length, 2, 'said so too long ago: sent');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+push.setTarget({ phone: 'iphone-1', here: false });
+bubble('t3', 'Gone to the background.'); await turn('t3');
+assert.equal(apple.length, 3, 'in the background: sent');
+// here: true without showing (the app's own word, as it comes to the front): which agent isn't known, so sent.
+push.setTarget({ phone: 'iphone-1', here: true });
+bubble('t3', 'Back.'); await turn('t3');
+assert.equal(apple.length, 4);
+push.setTarget({ phone: 'iphone-1', here: false });
+// Messages off: none. The words themselves off: "<agent> sent a message".
 apple = [];
-talkedTo.t3 = Date.now() - 2 * 3600e3; Date.now = () => realNow() + 70000;
-await say({ type: 'status', terminal: 't3', status: 'working', since: 7 });
-await say({ type: 'status', terminal: 't3', status: 'done', since: 8 });
-Date.now = realNow;
-assert.equal(apple.length, 1);
-assert.equal(apple[0].body.yolasso.kind, 'done');
-// Replies off: an agent you talked to is a done (done is on).
-apple = []; talkedTo.t3 = Date.now(); said.t3 = 'Something new.';
 push.setTarget({ phone: 'iphone-1', replies: false });
 assert.equal(push.target('iphone-1').replies, false);
-Date.now = () => realNow() + 140000;
-await say({ type: 'status', terminal: 't3', status: 'working', since: 9 });
-await say({ type: 'status', terminal: 't3', status: 'done', since: 10 });
-Date.now = realNow;
-assert.equal(apple.length, 1);
-assert.equal(apple[0].body.yolasso.kind, 'done');
-push.setTarget({ phone: 'iphone-1', replies: true, done: false });
-// Done off, replies on: an agent you didn't talk to says nothing.
-apple = [];
-await say({ type: 'status', terminal: 't2', status: 'working', since: 11 });
-await say({ type: 'status', terminal: 't2', status: 'done', since: 12 });
+bubble('t3', 'Quiet.'); await turn('t3');
 assert.equal(apple.length, 0);
-// The question itself off: "<agent> replied", no words.
-push.setTarget({ phone: 'iphone-1', full: false });
-said.t3 = 'Private words.'; Date.now = () => realNow() + 200000;
-await say({ type: 'status', terminal: 't3', status: 'working', since: 13 });
-await say({ type: 'status', terminal: 't3', status: 'done', since: 14 });
-Date.now = realNow;
-assert.deepEqual(apple[0].body.aps.alert, { title: 'web replied', body: '' });
-// Open in front of you: nothing (the app's own banner shows it).
-apple = []; push.setTarget({ phone: 'iphone-1', full: true, done: true, here: true }); streams = 1; said.t3 = 'Looking now.';
-Date.now = () => realNow() + 300000;
-await say({ type: 'status', terminal: 't3', status: 'working', since: 15 });
-await say({ type: 'status', terminal: 't3', status: 'done', since: 16 });
-Date.now = realNow;
-assert.equal(apple.length, 0, 'open: no push');
+push.setTarget({ phone: 'iphone-1', replies: true, full: false });
+bubble('t3', 'Private words.'); await turn('t3');
+assert.deepEqual(apple[0].body.aps.alert, { title: 'web sent a message', body: '' });
+push.setTarget({ phone: 'iphone-1', full: true });
+assert.deepEqual(await push.newest('t3'), conv.t3.at(-1));
 push.setTarget({ phone: 'iphone-1', here: false }); streams = 0;
 
 // The phone is open in front of you (it said so, and it's streaming): nothing. Gone to the background: again.
@@ -160,7 +155,7 @@ assert.equal(apple.length, 2, 'in the background: sent');
 // Only the agent's name, when you asked for that.
 apple = [];
 push.setTarget({ phone: 'iphone-1', full: false, questions: true });
-assert.deepEqual(push.target('iphone-1'), { target: true, questions: true, replies: true, done: true, full: false });
+assert.deepEqual(push.target('iphone-1'), { target: true, questions: true, replies: true, full: false });
 await say({ type: 'ask', terminal: 't1', at: 300 });
 assert.deepEqual(apple[0].body.aps.alert, { title: 'api-server needs you', body: '' });
 // Questions off: none.
@@ -185,7 +180,7 @@ assert.equal(db.prepare('SELECT count(*) n FROM devices').get().n, 0);
 // Kept across restarts; forgotten with secret null.
 appleSays = () => new Response(null, { status: 200 });
 push.setTarget({ phone: 'iphone-3', secret, relay: 'https://push.example' });
-push.init(DIR, { about, talked, send: toRelay, events });
+push.init(DIR, { about, bubbles, send: toRelay, events });
 assert.equal(push.target('iphone-3').target, true);
 assert.ok(listener);
 push.setTarget({ phone: 'iphone-3', secret: null });

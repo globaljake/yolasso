@@ -131,8 +131,9 @@ In the lasso menu, **Open on your phone** shows this Mac's code, and with others
 8. Type `/` in the box for commands and skills: `/compact`, `/clear`, or one of the agent's own skills. You can also stop an agent.
 9. React to a message with any emoji from your keyboard, as in Messages. Times show in the chat; swipe left for each message's.
 
-**Notifications** (iPhone app): turn them on in the phone's Settings to hear when an agent needs you, when one you talked to in
-the last hour replies, and if you like, when any other one is done. The check screen there shows the iPhone permission and sends a test. Nothing is sent while you have the app open in front of you.
+**Notifications** (iPhone app): turn them on in the phone's Settings. As in Messages, you hear about every message an agent sends
+you in Yo Lasso (its answer to what you said, or what it tells you later on its own), and when an agent needs you. Both are on
+to start; each has its own switch. No notification comes for the conversation you have open in front of you; another agent's message shows as a banner at the top. Work that never becomes a message (a turn typed in its terminal) sends nothing. The check screen there shows the iPhone permission and sends a test.
 
 In the browser, keep it handy with **Share → Add to Home Screen**.
 

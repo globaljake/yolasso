@@ -21,7 +21,7 @@ if (cmd === 'send' && t === 't9') process.exit(0);
 if (cmd === 'exec') { const { spawnSync } = await import('node:child_process'), i = process.argv.indexOf('sh', 3); process.exit(spawnSync('/bin/sh', process.argv.slice(i + 1), { stdio: 'inherit' }).status); }      // another machine: here
 if (cmd === 'get') console.log(JSON.stringify({ address: t, state: 'live', name: { t1: 'trading', t2: 'notes' }[t], cwd: '/x', status: { app: 'claude-code', state: 'idle' }, status_ms: 1, foreground: { pid: +t.slice(1) } }));
 if (cmd === 'send') { add({ type: 'user', message: { content: said } }); spawn(process.execPath, [process.argv[1], 'answer', t, said], { detached: true, stdio: 'ignore' }).unref(); }
-if (cmd === 'answer') { const [k] = Object.keys(SAYS).filter((k) => said.startsWith(k)); await new Promise((r) => setTimeout(r, k === 'slow' ? 1200 : 200)); add({ type: 'assistant', message: { content: [{ type: 'text', text: SAYS[k] ?? 'Hello.' }] } }, { type: 'system', subtype: 'turn_duration' }); }`;
+if (cmd === 'answer') { const [k] = Object.keys(SAYS).filter((k) => said.startsWith(k)); await new Promise((r) => setTimeout(r, k === 'slow' ? 1200 : 200)); add({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: SAYS[k] ?? 'Hello.' }] } }, { type: 'system', subtype: 'turn_duration' }); }`;
 // The pretend `rex`: only the script that follows a terminal (stream.mjs), which says how it starts and then a change every 100ms.
 const REX = `import fs from 'node:fs';
 const a = process.argv.slice(2), e = a[a.indexOf('-e') + 1] ?? ''; if (!a.includes('do') || !e.includes('yolasso-stream')) process.exit(1);
@@ -99,7 +99,7 @@ try {
   // The same conversation for whoever asks. Asking often at the same time is fine.
   const talks = await Promise.all(Array.from({ length: 12 }, () => ask('GET', `/talk?${k}&t=t1`))); assert.equal(new Set(talks.map((r) => r.body)).size, 1); assert.equal(JSON.parse(talks[0].body).items.at(-1).text, 'Hello.');
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(at('data/talked.json'), 'utf8'))[0]).sort(), ['at', 'chat', 'machine', 'name', 'terminal']); assert.ok(!fs.readFileSync(at('data/talked.json'), 'utf8').includes('move me'));
-  // What an agent said last, for the phone's banner: its name, its words, and that you talked to it lately (a reply, not a done).
+  // What an agent said last, for the phone's banner: its name, its newest bubble in your Yo Lasso conversation, and that it's new (a message: push.mjs).
   { const l = JSON.parse((await ask('GET', `/last?${k}&t=t1`)).body); assert.equal(l.name, 'trading'); assert.equal(l.said, 'Hello.'); assert.equal(l.lately, true);
     assert.equal(JSON.parse((await ask('GET', `/last?${k}&t=t2`)).body).lately, false); assert.equal((await ask('GET', `/last?${k}&t=..`)).code, 400); assert.equal((await ask('GET', '/last?t=t1')).code, 403); }
   // What you hear when you're moved to an agent: the last thing it said, also when you only typed to it, or its open question.

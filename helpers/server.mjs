@@ -51,17 +51,18 @@ const KEY = key(), same = (a) => { const [x, y] = [a ?? '', KEY].map((s) => cryp
 
 process.env.YOLASSO_DATA = path.dirname(path.resolve(KEY_FILE));      // the voices you picked are beside the key too, shared with the app
 files.clean();      // files you sent more than 30 days ago
-// Notifications on the phone when its app is closed (push.mjs): an agent's name, and what it asks or said last. An agent you
-// talked to lately (history.mjs: every message, from the phone or the app; answers from the phone here) gets a reply, not a done.
-const answeredAt = new Map(), talkedAt = (t) => Math.max(answeredAt.get(t) ?? 0, talked().find((l) => l.terminal === t)?.at ?? 0);
+// Notifications on the phone when its app isn't in front (push.mjs): an agent's name, what it asks, and its bubbles in your
+// Yo Lasso conversation with it (talk: the phone's own chat), for an agent you talked to through Yo Lasso (history.mjs: every
+// message, from the phone or the Mac; answers from the phone here). Others have no conversation, so nothing is read for them.
+const answeredAt = new Map(), yours = (t) => answeredAt.has(t) || talked().some((l) => l.terminal === t);
+const bubbles = async (t) => (yours(t) ? ((await talk(t)).items ?? []).filter((i) => i.kind === 'say' && i.at > 0).map(({ text, at }) => ({ text, at })) : []);
 push.init(process.env.YOLASSO_DATA, {
+  bubbles,
   about: async (t, kind) => {
-    if (kind === 'reply') { const r = await lastReply(t).catch(() => null); return { name: r?.name ?? '', said: r?.said ?? '' }; }
-    if (kind === 'done') return { name: await getTerminal(t).then((x) => entry(x).name, () => '') };
+    if (kind === 'reply') return { name: await getTerminal(t).then((x) => entry(x).name, () => '') };
     const [name, p] = await Promise.all([getTerminal(t).then((x) => entry(x).name, () => ''), promptIn(t).catch(() => null)]);
     return { name, question: p?.questions?.[0]?.question || p?.title || p?.summary || '' };
   },
-  talked: talkedAt,
 });
 
 // A file's own address: signed with the key, for that file only.
@@ -177,8 +178,14 @@ const routes = {
   // still asking the same thing (`id`); then the screen is read again to see that it's gone.
   'GET /prompt': chat((q) => promptIn(q('t'))),
   // What an agent said last, for the phone's banner when another agent finishes: {terminal, name, said, at, lately}. `lately`:
-  // you talked to it in the last hour, so it's a reply (as push.mjs has it), not just a done.
-  'GET /last': chat(async (q) => ({ ...(await lastReply(q('t'))), lately: Date.now() - talkedAt(q('t')) < push.TALKED })),
+  // it has a new bubble in your Yo Lasso conversation (in the last 2 minutes; `said` is that), as a notification would
+  // (push.mjs). Its words can come a moment after its status says it's done: looked at up to three times.
+  'GET /last': chat(async (q) => {
+    const t = q('t'), r = await lastReply(t), fresh = (b) => b && Date.now() - b.at < 120e3;
+    let b = await push.newest(t);
+    for (let i = 0; yours(t) && !fresh(b) && i < 2; i++) { await new Promise((ok) => setTimeout(ok, 1200)); b = await push.newest(t); }
+    return fresh(b) ? { ...r, said: b.text, at: b.at, lately: true } : { ...r, lately: false };
+  }),
   'POST /answer': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
     if (!isTerminal(m?.terminal) || typeof m.id !== 'string' || !/^[0-9a-f]{12}$/.test(m.id) || !Array.isArray(m.answers) || !m.answers.length || m.answers.length > 10) return send(res, 400, 'text/plain', 'terminal, id and answers needed');

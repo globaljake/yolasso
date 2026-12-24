@@ -1,18 +1,21 @@
-// Notifications on your phone when the app is closed: a question (always, unless you turned it off), a reply from an agent
-// you talked to (unless you turned it off) and, if you asked for it, any agent that's done. They go through the push relay (relay/ in this repository: it holds Apple's key, this computer
-// never does). Each phone registers with the relay itself and gets a secret back; it gives this computer that secret here
-// (POST /push-target), and this computer sends with it. Kept in push.json beside the key, readable by you only:
-//   {phones: {<phone id>: {secret, relay, computer, questions, replies, done, full, at}}}
-// While any phone has a target, events.mjs keeps looking (as it does while a phone is watching), so a question is seen
-// with nobody watching. Nothing goes to a phone that is in front of you: it said it's open (here) and an /events stream is
-// still open. A question is sent once (by its terminal and time); a permission prompt (blocked, with no question) once each
-// time it stops; a done (working to done or idle) at most once a minute per agent.
-// A reply and a done are the same event (an agent's turn ended), told one way only: an agent you talked to in the last hour
-// (from the phone or the Mac: history.mjs) is a reply, "<agent>: <what it said>", if replies are on; any other agent, or
-// with replies off, is a done, if that's on. The same words twice from one agent (a status that flickers) go once.
-// Each phone gets one or the other for an event, never both.
-//   GET  /push-target?phone=        what this computer has for that phone: {target, questions, replies, done, full}
-//   POST /push-target {phone, secret?, relay?, computer?, questions?, replies?, done?, full?, here?}   secret null: forget it
+// Notifications on your phone when the app isn't in front of you, as Messages does: every message an agent sends you in
+// a Yo Lasso conversation (a bubble the phone's chat would show: its answer to what you said, or what it says later on its
+// own, e.g. when a helper finished), and a question (or another wait for you). Both on unless you turned them off. They go
+// through the push relay (relay/ in this repository: it holds Apple's key, this computer never does). Each phone registers
+// with the relay itself and gets a secret back; it gives this computer that secret here (POST /push-target), and this
+// computer sends with it. Kept in push.json beside the key, readable by you only:
+//   {phones: {<phone id>: {secret, relay, computer, questions, replies: messages, full, at}}}
+// While any phone has a target, events.mjs keeps looking (as it does while a phone is watching), so nothing is missed
+// with nobody watching. A question is sent once (by its terminal and time); a permission prompt (blocked, with no question)
+// once each time it stops; nothing for either while the phone is open (it said so, here, and an /events stream is open).
+// A message: when an agent's turn ends, its conversation (agents.mjs talk, the phone's own rules: no bubble for
+// [lasso: nothing new], your reactions or the system lines) is looked at for bubbles newer than the last one told; the
+// newest goes, "<agent>: <its words>". Each bubble once. None while the phone is in front showing that agent: the app says
+// where it is (here, and which agent it shows, again with every /events beat while it's open); that counts for HERE_FOR
+// only, so a phone that went away without saying so gets its messages. Another agent on screen: sent (the app shows its
+// own banner then, and iOS keeps the notification quiet). Activity that isn't a bubble (a turn typed in its terminal) sends nothing.
+//   GET  /push-target?phone=        what this computer has for that phone: {target, questions, replies, full}
+//   POST /push-target {phone, secret?, relay?, computer?, questions?, replies?, full?, here?, showing?}   secret null: forget it
 //   POST /push-test {phone}         one test notification: {ok, status, why}
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,33 +23,36 @@ import * as live from './events.mjs';
 
 export const RELAY = 'https://push.yolasso.app';
 const PHONE = /^[\w.-]{1,64}$/, SECRET = /^[A-Za-z0-9_-]{43}$/, RELAY_URL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i;
-export const TALKED = 3600e3;      // talked to within this long: its turn ending is a reply
-const DONE_GAP = 60000, REPLY_GAP = 5000, SAME_GAP = 120000, SEEN = 200, TITLE = 120, BODY = 300, REPLY = 150, BLOCKED_WAIT = +process.env.YOLASSO_PUSH_WAIT || 1500;
+export const HERE_FOR = 45000;      // what the app said about where it is counts this long (it says it again every 15 s)
+const FRESH = 15 * 60e3, SEEN = 200, TITLE = 120, BODY = 300, REPLY = 150, BLOCKED_WAIT = +process.env.YOLASSO_PUSH_WAIT || 1500;
+// A turn's end can come before its words are in its chat: looked at again after these (ms).
+const LOOKS = (process.env.YOLASSO_PUSH_LOOKS ?? '0,1500,4000,10000').split(',').map(Number);
 
 let file = null, phones = {}, stopListening = null, sender = (url, init) => fetch(url, init), events = live;
-const here = new Map();             // phone -> true while it says it's open
+const here = new Map();             // phone -> {on: it said it's open, at: when it said so, showing: the agent on screen}
 const seen = new Set();             // asks already sent: `${terminal} ${at}`
 const was = new Map();              // terminal -> its last status
-const doneAt = new Map();           // terminal -> when its last done went
 const asked = new Set();            // terminals told about while they're blocked
-const replied = new Map();          // terminal -> {at, said}: its last reply told
-let describe = async () => ({ name: '', question: '', said: '' }), talkedAt = () => 0;
+const told = new Map();             // terminal -> `at` of its newest bubble told (or seen while you looked)
+let describe = async () => ({ name: '', question: '' }), bubblesOf = async () => [], startedAt = Date.now();
 
 const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.stringify({ phones }), { mode: 0o600 }); fs.renameSync(file + '.new', file); };
 
-// `dir`: where the key is. `about(terminal, kind)`: {name, question, said: its last reply} for the words, `talked(terminal)`:
-// when you last talked to it (ms, 0 never); server.mjs gives both. Checks give their own `send` (fetch) and `events` ({listen, streams}).
-export function init(dir, { about, talked, send, events: ev } = {}) {
+// `dir`: where the key is. `about(terminal, kind)`: {name, question} for the words; `bubbles(terminal)`: the agent's bubbles
+// in your Yo Lasso conversation with it, oldest first, [{text, at}] ([] when there's none); server.mjs gives both. Bubbles
+// from before this started are old. Checks give their own `send` (fetch) and `events` ({listen, streams}).
+export function init(dir, { about, bubbles, send, events: ev } = {}) {
   stop(); events = ev ?? live;
   file = path.join(dir, 'push.json');
   try { phones = JSON.parse(fs.readFileSync(file, 'utf8')).phones ?? {}; } catch { phones = {}; }
   for (const [id, p] of Object.entries(phones)) if (!PHONE.test(id) || !SECRET.test(p?.secret ?? '')) delete phones[id];
   if (about) describe = about;
-  if (talked) talkedAt = talked;
+  if (bubbles) bubblesOf = bubbles;
+  startedAt = Date.now();
   if (send) sender = send;
   keep();
 }
-export function stop() { stopListening?.(); stopListening = null; here.clear(); seen.clear(); was.clear(); doneAt.clear(); asked.clear(); replied.clear(); }
+export function stop() { stopListening?.(); stopListening = null; here.clear(); seen.clear(); was.clear(); asked.clear(); told.clear(); }
 
 // Looking runs while there's anyone to tell.
 function keep() {
@@ -57,27 +63,29 @@ function keep() {
 
 export const target = (phone) => {
   const p = phones[phone];
-  return { target: !!p, questions: p?.questions ?? true, replies: p?.replies ?? true, done: p?.done ?? false, full: p?.full ?? true };
+  return { target: !!p, questions: p?.questions ?? true, replies: p?.replies ?? true, full: p?.full ?? true };
 };
 
 // POST /push-target. -> [code, body]
 export function setTarget(m) {
   if (!PHONE.test(m?.phone ?? '')) return [400, { ok: false, why: 'which phone?' }];
   const id = m.phone, p = phones[id];
-  if (typeof m.here === 'boolean') here.set(id, m.here);
+  if (typeof m.here === 'boolean') here.set(id, { on: m.here, at: Date.now(), showing: !m.here ? null : typeof m.showing === 'string' ? m.showing.slice(0, 300) : here.get(id)?.showing ?? null });
   if (m.secret === null) { delete phones[id]; save(); keep(); return [200, { ok: true, ...target(id) }]; }
   if (m.secret !== undefined && !SECRET.test(String(m.secret))) return [400, { ok: false, why: 'secret' }];
   if (m.relay !== undefined && !RELAY_URL.test(String(m.relay))) return [400, { ok: false, why: 'relay' }];
   if (!p && m.secret === undefined) return typeof m.here === 'boolean' ? [200, { ok: true, ...target(id) }] : [404, { ok: false, why: 'no target yet' }];
   const flag = (k, d) => (typeof m[k] === 'boolean' ? m[k] : p?.[k] ?? d);
   phones[id] = { secret: m.secret ?? p.secret, relay: m.relay ?? p?.relay ?? RELAY, computer: String(m.computer ?? p?.computer ?? '').slice(0, 200),
-    questions: flag('questions', true), replies: flag('replies', true), done: flag('done', false), full: flag('full', true), at: Date.now() };
+    questions: flag('questions', true), replies: flag('replies', true), full: flag('full', true), at: Date.now() };
   save(); keep();
   return [200, { ok: true, ...target(id) }];
 }
 
 // A phone that's open in front of you: it said so, and it's still listening.
-const looking = (id) => here.get(id) === true && events.streams() > 0;
+const looking = (id) => here.get(id)?.on === true && events.streams() > 0;
+// ...and showing this agent, as it said lately.
+const showing = (id, terminal) => { const h = here.get(id); return looking(id) && h.showing === terminal && Date.now() - h.at < HERE_FOR; };
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 async function deliver(id, note) {
@@ -102,29 +110,29 @@ async function needs(terminal, kind) {
   for (const id of wants) await deliver(id, phones[id].full && question ? { kind: 'ask', title: cut(who, TITLE), body: cut(question, BODY), terminal } : { kind: 'ask', title: cut(`${who} needs you`, TITLE), body: '', terminal });
 }
 
-// An agent's turn ended: for each phone not looking, a reply (an agent you talked to lately, replies on) or a done (done on),
-// never both. Each kind has its own gap: a done once a minute per agent; a reply 5 s apart at least, and the same words
-// from one agent not again within 2 minutes.
+// An agent's turn ended: its newest bubble since the last one told, if any, to each phone that wants messages and isn't
+// showing that agent. Looked at again a few times, as its words can be written down after its status says it's done.
 async function finished(terminal) {
-  const now = Date.now(), lately = now - (talkedAt(terminal) || 0) < TALKED, how = {};
-  for (const id of Object.keys(phones)) {
-    if (looking(id)) continue;
-    const p = phones[id];
-    if (lately && (p.replies ?? true)) how[id] = 'reply'; else if (p.done) how[id] = 'done';
-  }
-  const want = (k) => Object.keys(how).filter((id) => how[id] === k);
-  if (!want('reply').length && !want('done').length) return;
-  const words = await describe(terminal, want('reply').length ? 'reply' : 'done').catch(() => ({ name: '', said: '' })), who = words.name || 'An agent';
-  const said = String(words.said ?? '').replace(/\s+/g, ' ').trim(), last = replied.get(terminal), doneOk = now - (doneAt.get(terminal) ?? 0) >= DONE_GAP;
-  if (want('reply').length && !(last && (now - last.at < REPLY_GAP || (said && last.said === said && now - last.at < SAME_GAP)))) {
-    replied.set(terminal, { at: now, said });
-    for (const id of want('reply')) await deliver(id, phones[id].full && said ? { kind: 'reply', title: cut(who, TITLE), body: cut(said, REPLY), terminal } : { kind: 'reply', title: cut(`${who} replied`, TITLE), body: '', terminal });
-  }
-  if (want('done').length && doneOk) {
-    doneAt.set(terminal, now);
-    for (const id of want('done')) await deliver(id, phones[id].full ? { kind: 'done', title: cut(who, TITLE), body: 'Done.', terminal } : { kind: 'done', title: cut(`${who} is done`, TITLE), body: '', terminal });
+  for (const ms of LOOKS) {
+    if (ms) await new Promise((r) => setTimeout(r, ms).unref?.());
+    if (!Object.values(phones).some((p) => p.replies ?? true)) return;
+    if (await tell(terminal)) return;
   }
 }
+async function tell(terminal) {
+  const list = await bubblesOf(terminal).catch(() => []), floor = Math.max(told.get(terminal) ?? 0, startedAt, Date.now() - FRESH);
+  const b = list.filter((x) => x?.at > floor && String(x.text ?? '').trim()).at(-1);
+  if (!b) return false;
+  told.set(terminal, b.at);
+  const wants = Object.keys(phones).filter((id) => (phones[id].replies ?? true) && !showing(id, terminal));
+  if (!wants.length) return true;
+  const { name } = await describe(terminal, 'reply').catch(() => ({ name: '' })), who = name || 'An agent';
+  const said = String(b.text).replace(/\s+/g, ' ').trim();
+  for (const id of wants) await deliver(id, (phones[id]?.full ?? true) ? { kind: 'reply', title: cut(who, TITLE), body: cut(said, REPLY), terminal } : { kind: 'reply', title: cut(`${who} sent a message`, TITLE), body: '', terminal });
+  return true;
+}
+// The newest bubble in a conversation, for the app's own banner (GET /last): {text, at} or null.
+export async function newest(terminal) { return (await bubblesOf(terminal).catch(() => [])).filter((x) => x?.at > 0 && String(x.text ?? '').trim()).at(-1) ?? null; }
 
 // What happened -> who gets told, and what.
 async function heard(ev) {

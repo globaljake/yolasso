@@ -30,8 +30,8 @@ Yo Lasso is a free, open-source Mac menu-bar app, with an iPhone app.
 The same conversation is on your iPhone, so you can step away from your desk and carry on.
 
 - **Question cards, right away.** When an agent asks something or wants a permission, a card shows it the moment it's asked, and you answer in a tap.
-- **Lock-screen notifications.** Your iPhone can tell you when an agent needs you, replies or finishes (iPhone app). A check
-  screen shows the permission and sends a test.
+- **Lock-screen notifications.** Your iPhone tells you, as Messages does, when an agent sends you a message in
+  Yo Lasso or needs you, unless you have that conversation open (iPhone app). A check screen shows the permission and sends a test.
 - **Commands and skills.** Stop an agent, or run `/compact`, `/clear` or one of its skills from the phone.
 - **Reactions and times.** React to a message with any emoji from your keyboard, as in Messages. Times show in the chat; swipe left for each message's.
 - **Smooth switching.** Move between agents from the phone, and it stays where you put it.
