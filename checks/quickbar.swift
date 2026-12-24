@@ -7,7 +7,7 @@ import AppKit
 import WebKit
 
 struct Key { let title = "Right Option" }
-enum Settings { static let key = Key(); static var talkBack = true, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
+enum Settings { static let key = Key(); static var talkBack = true, hinted = false, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
 enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; static let data = NSTemporaryDirectory() + "yolasso-quickbar-\(getpid())" }
 
 @main @MainActor struct Check {
@@ -123,6 +123,16 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     expect(!panel.isKeyWindow && js("document.getElementById('t').readOnly ? 1 : 0") == "1" && !shown("#keys"), "closed: the keyboard goes back, the field is the hint again")
     bar.ui("type", ["key": "Right Option", "name": "trading"]); expect(js("document.getElementById('t').value") == "half a thought", "opened again: the draft is there")
     lost = 0; panel.resignKey(); expect(lost == 1, "another window taking the keyboard is heard (a click elsewhere closes it)")
+    // 0.8.6: a question it came up with by itself, not opened for typing: there to click, and Esc closes it.
+    bar.ui("untype"); bar.ui("ask", ["kind": "choice", "id": "q9", "summary": "Push it?", "questions": [["question": "Push the bundle now?", "options": [["label": "Yes"], ["label": "Not yet"]]]]]); bar.ui("asking", true); wait(0.3)
+    expect(shown("#ask") && js("document.querySelector('#ask .hint').textContent").contains("Click an answer") && js("document.getElementById('t').placeholder") == "trading needs you", "asking by itself: \(js("document.querySelector('#ask .hint')?.textContent"))")
+    got = []; _ = js("document.querySelector('#ask .opt[data-i=\"1\"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 1"); wait(0.15)
+    expect(((last("answer") as? [String: Any])?["answers"] as? [[String: Any]])?.first?["pick"] as? Int == 2, "a click answers")
+    bar.ui("asking", false); bar.ui("ask", ["kind": "none"]); expect(!shown("#ask"), "and it goes")
+    // No conversation through Yo Lasso with it yet: where it left off, dim, in its place. Never waits for anything.
+    bar.ui("reset"); bar.ui("chat", ["of": "t9 a", "items": [], "said": "Shipped the fix; the checks pass."]); wait(0.3)
+    expect(shown("#lately") && js("document.getElementById('lately').textContent") == "Lately: Shipped the fix; the checks pass.", "lately: \(js("document.getElementById('lately').textContent"))"); shot("lately")
+    bar.ui("chat", ["of": "t9 a", "items": [["kind": "you", "text": "Hi"], ["kind": "say", "text": "Hello."]], "said": "Hello."]); wait(0.3); expect(!shown("#lately"), "a conversation takes its place")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

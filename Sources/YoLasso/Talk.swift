@@ -32,7 +32,7 @@ import AVFoundation
     agents.changed = { [self] in
       bar.ui("who", ["name": agents.target?.name ?? "no agent"])
       if typing { showAgents() }
-      if open || followed != nil { follow() }      // you may have picked another one on your phone
+      follow()      // from the start (0.8.6): the bar opens with its messages at once, and comes up when it needs you; you may have picked another one on your phone
     }
     agents.refresh()
     bar.swipedAway = { [self] in log("swiped away"); close() }
@@ -87,7 +87,7 @@ import AVFoundation
     }
   }
 
-  func keyChanged() { bar.ui("hint", "Hold \(Settings.key.title) to talk") }
+  func keyChanged() { bar.ui("hint", ["hint": Bar.hint, "key": Settings.key.title]) }
 
   // ---- you ----
 
@@ -113,7 +113,7 @@ import AVFoundation
                level: { [self] v in if g == gen, talking { bar.ui("level", v) } })
   }
   private func deafened(_ why: String) {
-    log("ears: \(why)"); talking = false; finishing = false; keys.escape(on: false); Sounds.play(.error)
+    log("ears: \(why)"); talking = false; finishing = false; keys.escape(on: asking != nil); Sounds.play(.error)
     bar.ui("idle"); bar.ui("event", ["ev": "error", "text": why])
   }
 
@@ -157,7 +157,7 @@ import AVFoundation
     let g = gen, tap = !clicked && pressed.timeIntervalSinceNow > -1.2      // too short to say anything: they may not know to hold it
     ears.finish { [self] words in
       guard g == gen else { return }
-      talking = false; finishing = false; keys.escape(on: false)
+      talking = false; finishing = false; keys.escape(on: asking != nil)
       bar.ui("words", words)
       bar.value { [self] all in   // with anything you had typed before talking
         guard g == gen else { return }
@@ -174,11 +174,12 @@ import AVFoundation
   }
   private func cancel() {
     gen += 1; if talking { ears.cancel(); Sounds.play(.back) }; keys.reset()
-    talking = false; finishing = false; keys.escape(on: false); bar.ui("idle", ["stopped": true])
+    talking = false; finishing = false; keys.escape(on: asking != nil); bar.ui("idle", ["stopped": true])
   }
   // Esc closes the bar, but not an open conversation: there it drops what you were saying. Typing, it drops your words, then closes.
   private func escape() {
     if !bar.selected.isEmpty { bar.unselect() } else if typing, talking { cancel() } else if typing { closeTyping() }
+    else if asking != nil, !talking { close() }      // the question it came up for: Esc puts it away
     else if bar.opened { cancel(); bar.giveKeyboardBack() } else { close() }
   }
 
@@ -192,7 +193,8 @@ import AVFoundation
   func closeTyping() {
     guard typing else { return }
     typing = false; bar.ui("untype"); bar.giveKeyboardBack()
-    if bridge == nil, !talking, files.isEmpty { close() } else { bar.ui("rest", 2000) }
+    if asking != nil { bar.ui("asking", true) }      // it's still asking
+    if bridge == nil, !talking, files.isEmpty, asking == nil { close() } else { bar.ui("rest", 2000) }
   }
   // The @ list: every agent, how it's doing, and where.
   private func showAgents() {
@@ -227,7 +229,10 @@ import AVFoundation
     guard let t = agents.target?.terminal else { return }
     Sounds.play(.send)
     quick(["answer", t, id, json(answers)]) { [self] r in
-      if r["ok"] as? Bool == true { bar.ui("ask", r["prompt"] as? [String: Any] ?? ["kind": "none"]); bar.ui("note", ["text": "Answered"]) }
+      if r["ok"] as? Bool == true {
+        let next = r["prompt"] as? [String: Any] ?? ["kind": "none"]; bar.ui("ask", next); bar.ui("note", ["text": "Answered"])
+        if next["kind"] as? String ?? "none" == "none" { settleAsk() } else if asking != nil { asking = next["id"] as? String ?? asking }
+      }
       else { Sounds.play(.error); bar.ui("note", ["text": r["why"] as? String ?? "That didn't go", "bad": true]); if let p = r["prompt"] as? [String: Any] { bar.ui("ask", p) } }
     }
   }
@@ -250,6 +255,7 @@ import AVFoundation
     bar.ui("you", ["text": words, "of": shown!, "files": sending]); if !typing { bar.giveKeyboardBack() }      // typing: you may say more
     if demo != nil { return }
     log("send to \(to.terminal), \(words.count) characters, \(sending.count) files")
+    if !Settings.hinted { Settings.hinted = true; keyChanged() }      // the first-run hint has done its job
     Settings.last = "mac"; follow()
     var last: String?, moved = false, ended = false, filled = Date(), n = 0
     let ids = sending.compactMap { $0["id"] as? String }      // as the server passes the phone's: bridge.mjs makes the "(Attached: …)" line
@@ -324,15 +330,40 @@ import AVFoundation
     }, ended: { [self] _ in followed = nil })
     worker = Run(Paths.node, [Paths.helper("working.mjs"), t], line: { [self] s in
       guard followed == t, let m = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
-      work = m; showWork()
+      work = m; showWork(); needsYou(m["needs"] as? Bool == true, of: t)
     })
   }
+  // ---- it needs you: the bar comes up by itself with its question, without the keyboard, and stays until it's answered or you
+  // press Esc. A question you closed doesn't come back; the next one does. ----
+
+  private var asking: String?, closedAsk: String?
+  private func needsYou(_ on: Bool, of t: String) {
+    guard on else { if asking != nil { settleAsk() }; return }
+    guard asking == nil, tryOut == nil, demo == nil, !deaf, !talking, !typing, agents.target?.terminal == t else { return }
+    quick(["prompt", t]) { [self] r in
+      let kind = r["kind"] as? String ?? "none", id = r["id"] as? String ?? r["summary"] as? String ?? kind
+      guard kind != "none", r["ok"] as? Bool != false, id != closedAsk, asking == nil, followed == t, agents.target?.terminal == t, !talking, !typing, tryOut == nil else { return }
+      log("it needs you"); asking = id
+      if !open { bar.ui("reset"); shown = nil }
+      bar.show(); open = true; away = false; sync()
+      bar.ui("ask", r); bar.ui("asking", true); keys.escape(on: true)
+    }
+  }
+  // Answered, here or anywhere else: it goes, as a reply does.
+  private func settleAsk() {
+    guard asking != nil else { return }
+    asking = nil; bar.ui("asking", false)
+    if !typing { bar.ui("ask", ["kind": "none"]) }
+    if !talking { keys.escape(on: false) }
+    if open, !typing, !talking { bar.ui("rest", 2000) }
+  }
+
   // The working card, while no reply to you is on its way (then the bar has its dots). The bar shows it only after its answer.
   private func showWork() { guard open, bridge == nil, let work else { return }; bar.ui("work", work) }
   // Show it, unless a reply to you is on its way.
   private func sync() {
     guard open, bridge == nil, let chat else { return }
-    shown = chat.of; bar.ui("chat", ["of": chat.of, "items": chat.items]); showWork()
+    shown = chat.of; bar.ui("chat", ["of": chat.of, "items": chat.items, "said": chat.said]); showWork()
   }
   // Read it out once you're not talking or typing, and no reply is on its way. Not if you've since moved to another agent,
   // or to your phone.
@@ -420,11 +451,12 @@ import AVFoundation
     if talking { ears.cancel(); Sounds.play(.back) }
     talking = false; finishing = false
     stopSpeech(); bridge?.stop(); bridge = nil
+    if let a = asking { closedAsk = a; asking = nil; bar.ui("asking", false) }      // closed: that question doesn't come back
     keys.escape(on: false); bar.hide(); open = false; away = false
     files = []; showFiles()      // the x is "never mind" for them too
   }
 
-  private var inUse: Bool { bar.menuOpen || bar.dragging || !files.isEmpty || (!bar.selected.isEmpty && bar.hasKeyboard) || bar.mouseOver || talking || bridge != nil || speech != nil || filler != nil || greeting != nil }
+  private var inUse: Bool { bar.menuOpen || bar.dragging || !files.isEmpty || (!bar.selected.isEmpty && bar.hasKeyboard) || bar.mouseOver || talking || bridge != nil || speech != nil || filler != nil || greeting != nil || asking != nil }
 
   // An open conversation that nothing has happened with for a while goes back to a glance, which then fades out as always.
   var openFor = 15.0

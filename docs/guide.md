@@ -57,8 +57,14 @@ after a reply to hear it again. You can also choose **Open convo** in the lasso 
 The circle's color says what's going on: yellow is ready, red is listening, green is sending, blue is working, and purple is speaking.
 Click a link to open it, and right-click a message to copy it. In an open conversation you can also select words and press ⌘C.
 
-The bar shows the last thing you said and its answer, and goes away by itself. You can also swipe it away with two fingers, or click
-the x that shows when your mouse is on it. Drag it from anywhere to move it, except from the words of an open conversation.
+The bar isn't on your screen until you use it: the lasso icon in the menu bar shows how things are. When it comes up, it's always the
+same size at the top of your screen, like Spotlight, and only grows downward. It shows the last thing you said and its answer, and
+goes away by itself after a few seconds; it stays while your mouse is on it. You can also swipe it away with two fingers, or click
+the x that shows when your mouse is on it. Drag it from anywhere to move it, except from the words of an open conversation, and it
+comes up there from then on.
+
+It also comes up by itself when your agent says something on its own, and when it needs you: click an answer, tap your key to type
+one, or press Esc to put it away. A question stays until it's answered or you press Esc.
 
 Click the conversation to open it and scroll through all of it. When nothing has happened for 15 seconds, it's small again and then
 goes away as usual.

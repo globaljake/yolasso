@@ -142,12 +142,9 @@ enum Drop {
   private let panel: Panel, page: Page
   private var height = 46.0, swipe: Swipe?
 
-  // Concept A, the Spotlight bar: at rest a pill 470 wide at the top centre of the screen, 92 under the menu bar; opened for
-  // typing (`wide`) it grows to 640 about its middle, with a taller top line (56; the lasso's middle moves with it).
-  private let width = 470.0, openWidth = 640.0, margin = 12.0, below = 92.0
-  private var wide = false
-  private var shown: Double { wide ? openWidth : width }
-  private var rowHeight: Double { wide ? 56 : 44 }
+  // Spotlight's way (0.8.6): nothing on the screen at rest (the menu-bar icon says how it is), and when it's up, one size in every
+  // state: 640 wide at the top centre, 92 under the menu bar, with its 56 tall top line. Only what's under that line grows, downward.
+  private let width = 640.0, margin = 12.0, below = 92.0, rowHeight = 56.0
   private let pad = 24.0      // clear space around the card for its shadow (same number in bar.html)
   private var lasso: Spot!, x: Spot!, editable = false, nameWidth = 0.0
   var mouse: () -> CGPoint { get { panel.mouse } set { panel.mouse = newValue } }
@@ -178,11 +175,11 @@ enum Drop {
     panel.resigned = { [weak self] in if self?.selected.isEmpty == false { self?.unselect(); self?.borrowed = false; self?.selected = "" }; self?.lostKeyboard() }
     panel.dropped = { [weak self] p, moved in
       guard let self else { return }
-      if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad + (shown - width) / 2, y: top - panel.frame.maxY + pad) } else { place() }
+      if moved { Settings.pos = CGPoint(x: panel.frame.minX + pad, y: top - panel.frame.maxY + pad) } else { place() }
       // A click on words you can edit: then you want to type.
       if !moved, editable, !panel.isKeyWindow, p.y > card.maxY - rowHeight, p.x > card.minX + 45, p.x < card.maxX - nameWidth { takeKeyboard() }
     }
-    let first = ["hint": "Hold \(Settings.key.title) to talk", "talkBack": Settings.talkBack] as [String: Any]
+    let first = ["hint": Bar.hint, "key": Settings.key.title, "talkBack": Settings.talkBack] as [String: Any]
     let html = (try? String(contentsOf: Bundle.main.url(forResource: "bar", withExtension: "html")!, encoding: .utf8)) ?? ""
     let sync = (try? String(contentsOfFile: Paths.helper("sync.js"), encoding: .utf8)) ?? ""
     page.loadHTMLString(html.replacingOccurrences(of: "__SYNC__", with: sync).replacingOccurrences(of: "__INIT__", with: Bar.json(first)), baseURL: nil)
@@ -191,7 +188,8 @@ enum Drop {
       let s = Spot(.init(x: x, y: page.isFlipped ? y : page.bounds.height - y - size, width: size, height: size), name, click)
       s.autoresizingMask = page.isFlipped ? .maxYMargin : .minYMargin; page.addSubview(s); return s
     }
-    lasso = spot(31, 31, 32, "Talk") { [weak self] in self?.message(["talk": true]) }
+    // The lasso's middle where bar.html draws it: the card's edge 1 + padding 12 + half of 34 across, half of the 56 line down.
+    lasso = spot(38, 37, 32, "Talk") { [weak self] in self?.message(["talk": true]) }
     x = spot(14, 14, 24, "Close") { [weak self] in self?.message(["close": true]) }; x.isHidden = true
     place()
   }
@@ -217,21 +215,12 @@ enum Drop {
 
   // ---- calling the page ----
 
+  // How to talk, on the top line while nothing's going on: only until you've talked to an agent from this Mac once.
+  static var hint: String { Settings.hinted ? "" : "Hold \(Settings.key.title) to talk" }
   static func json(_ v: Any) -> String {
     (try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed])).map { String(decoding: $0, as: UTF8.self) } ?? "null"
   }
-  func ui(_ fn: String, _ arg: Any? = nil) {
-    if fn == "type" || fn == "untype" { widen(fn == "type") }
-    page.evaluateJavaScript("ui.\(fn)(\(arg.map(Bar.json) ?? ""))")
-  }
-  // Opened for typing: wider, about its middle, and the lasso where the taller top line draws it (bar.html `.typing #row`).
-  private func widen(_ on: Bool) {
-    guard wide != on else { return }
-    wide = on; place()
-    let c = on ? 12.0 + 17 : 7.0 + 15, y = on ? 28.0 : 22      // the lasso's middle in the card: padding + half its size; half the line
-    let size = lasso.frame.width, at = pad + 1 + c - size / 2, top = pad + 1 + y - size / 2
-    lasso.setFrameOrigin(.init(x: at, y: page.isFlipped ? top : page.bounds.height - top - size))
-  }
+  func ui(_ fn: String, _ arg: Any? = nil) { page.evaluateJavaScript("ui.\(fn)(\(arg.map(Bar.json) ?? ""))") }
   func value(_ got: @escaping (String) -> Void) { page.evaluateJavaScript("ui.value()") { v, _ in got(v as? String ?? "") } }
   func picture(_ got: @escaping (NSImage?) -> Void) { page.takeSnapshot(with: nil) { i, _ in got(i) } }
 
@@ -240,25 +229,43 @@ enum Drop {
   private var top: Double { Double(NSScreen.screens.first?.frame.maxY ?? 0) }   // screen heights count up from the bottom; ours count down
   private func place() {
     guard swipe == nil, let screen = NSScreen.screens.first else { return }   // mid-swipe it is off its spot; it lands at the new size
-    let h = min(max(44, height), 620), v = screen.visibleFrame
-    if panel.grab != nil { return panel.setFrame(.init(x: panel.frame.minX, y: panel.frame.maxY - h - 2 * pad, width: shown + 2 * pad, height: h + 2 * pad), display: true) }      // it's in your hand
+    let h = min(max(rowHeight, height), 620), v = screen.visibleFrame
+    if panel.grab != nil { return panel.setFrame(.init(x: panel.frame.minX, y: panel.frame.maxY - h - 2 * pad, width: width + 2 * pad, height: h + 2 * pad), display: true) }      // it's in your hand
     let p = Settings.pos.flatMap(seen) ?? CGPoint(x: v.midX - width / 2, y: top - v.maxY + below)
-    // Low on the screen a conversation goes up a little, instead of off the bottom.
+    // Its top stays put and it grows down; low on the screen a conversation goes up a little, instead of off the bottom.
     var y = top - p.y - h
-    if h > 44, let s = NSScreen.screens.first(where: { $0.frame.contains(.init(x: p.x + width / 2, y: top - p.y - 1)) }) { y = max(y, min(top - p.y - 44, s.visibleFrame.minY + margin)) }
-    // Wider while it's open, about the same middle, and still on its screen.
-    var x = p.x - (shown - width) / 2
-    if wide, let s = NSScreen.screens.first(where: { $0.frame.contains(.init(x: p.x + width / 2, y: top - p.y - 1)) })?.visibleFrame { x = min(max(x, s.minX + margin), max(s.minX + margin, s.maxX - shown - margin)) }
-    panel.setFrame(.init(x: x - pad, y: y - pad, width: shown + 2 * pad, height: h + 2 * pad), display: true)
+    if h > rowHeight, let s = NSScreen.screens.first(where: { $0.frame.contains(.init(x: p.x + width / 2, y: top - p.y - 1)) }) { y = max(y, min(top - p.y - rowHeight, s.visibleFrame.minY + margin)) }
+    panel.setFrame(.init(x: p.x - pad, y: y - pad, width: width + 2 * pad, height: h + 2 * pad), display: true)
   }
   // Where you put it, unless that's on a screen that's gone: enough of its top line has to be in sight to grab it. It's back there with the screen.
   var screens = { NSScreen.screens.map(\.frame) }
   func seen(_ p: CGPoint) -> CGPoint? {
-    let line = NSRect(x: p.x, y: top - p.y - 44, width: width, height: 44)
+    let line = NSRect(x: p.x, y: top - p.y - rowHeight, width: width, height: rowHeight)
     return screens().contains { let r = $0.intersection(line); return r.width >= 60 && r.height >= 20 } ? p : nil
   }
+  // Coming on screen: no flicker (0.8.6). The window is put up see-through, the page then lays out what it's about to show (the
+  // ui calls that come with this show run first: Talk.appear, openToType) and says how tall that is, the window takes that size,
+  // and only then does it fade in, a pure 120 ms fade of the window. Nothing it showed before can flash, nor a size it had.
+  private var arriving = 0      // each show and hide counts: a later one cancels an earlier fade-in
+  private(set) var fading = false
   func show() {
-    cancelSwipe(); place(); panel.alphaValue = 1; panel.orderFrontRegardless(); visible = true; look(mouse())
+    cancelSwipe(); place()
+    if !visible {
+      arriving += 1; let n = arriving; fading = true
+      panel.alphaValue = 0; panel.orderFrontRegardless()
+      DispatchQueue.main.async { [weak self] in
+        self?.page.evaluateJavaScript("ui.appear()") { h, _ in MainActor.assumeIsolated {
+          guard let self, n == self.arriving, self.visible else { return }
+          if let h = (h as? NSNumber)?.doubleValue, h > 0 { self.height = h; self.place() }
+          // One frame for the page to draw it, then the fade.
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+            guard let self, n == self.arriving, self.visible, self.swipe == nil else { return }
+            NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; self.panel.animator().alphaValue = 1 }) { MainActor.assumeIsolated { if n == self.arriving { self.fading = false; self.panel.alphaValue = 1 } } }
+          }
+        } }
+      }
+    } else if !fading { panel.alphaValue = 1; panel.orderFrontRegardless() }
+    visible = true; look(mouse())
     guard watch == nil else { return }
     let see = { [weak self] in MainActor.assumeIsolated { if let self { self.look(self.mouse(), pressed: NSEvent.pressedMouseButtons != 0) } } }
     let t = Timer(timeInterval: 1 / 30, repeats: true) { _ in see() }
@@ -266,7 +273,7 @@ enum Drop {
     moves = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { _ in see() }      // at once when it comes onto the bar, so a quick press isn't lost
   }
   func shrink() { opened = false; x.isHidden = !spots[0]; ui("shrink") }
-  func hide() { panel.orderOut(nil); visible = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false }
+  func hide() { arriving += 1; fading = false; panel.orderOut(nil); if visible { ui("away") }; visible = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false }
 
   // ---- where the mouse is, also while you're in another app: only then does the x show, and only on the bar do clicks count ----
 
@@ -350,6 +357,6 @@ enum Drop {
   }
   private func cancelSwipe() {
     guard let s = swipe else { return }
-    s.timer?.invalidate(); swipe = nil; panel.alphaValue = 1; place()
+    s.timer?.invalidate(); swipe = nil; if !fading { panel.alphaValue = 1 }; place()
   }
 }

@@ -158,6 +158,21 @@ export const watchItems = (e) => {
     return item('do', [b.name + (i.description ? ': ' + i.description : ''), what].filter(Boolean).join('\n'), 400).map((x) => (ask ? { ...x, ask } : x));
   });
 };
+// Pure: one transcript entry -> the lines the phone shows of it (chats.mjs conversation, `lines`): a question it asked
+// (AskUserQuestion) and what you picked, wherever you answered it, [{kind: 'answer', text: the answers, question: the one
+// question it asked ('' for several), id, at}]; or Claude Code's own recap of what went on while you were away
+// ("※ recap: …" in its terminal), [{kind: 'recap', text, id, at}]. [] for anything else.
+export const linesOf = (e) => {
+  if (!e || e.isSidechain) return [];
+  if (e.type === 'system' && e.subtype === 'away_summary' && typeof e.content === 'string') {
+    const text = e.content.replace(/\s*\(turn off recaps in \/config\)\s*$/, '').trim();
+    return text ? [{ kind: 'recap', text: short(text, 400), id: `${e.uuid}:recap`, ...atOf(e) }] : [];
+  }
+  const r = e.toolUseResult, answers = r && typeof r === 'object' && r.answers && typeof r.answers === 'object' ? Object.values(r.answers).filter((a) => typeof a === 'string' && a.trim()) : [];
+  if (e.type !== 'user' || !answers.length) return [];
+  const qs = Array.isArray(r.questions) ? r.questions : [];
+  return [{ kind: 'answer', text: short(answers.join(', ').replace(/\s+/g, ' ').trim(), 200), question: qs.length === 1 ? short(String(qs[0].question ?? ''), 200) : '', id: `${e.uuid}:answer`, ...atOf(e) }];
+};
 // Pure: the end of a transcript -> the scripts still running: [{kind: 'script', id, text, detail}]. A Bash call runs until
 // its result arrives; one sent to the background runs until its task notification does (or it's stopped).
 export const scriptsIn = (text, since = 0) => {
@@ -214,7 +229,7 @@ async function watchOther(t, from, id) {
 // `said` is what you hear when you're moved to it: its question if it's waiting on one, or else the conversation's last answer.
 // Without a conversation yet, it's the last thing the agent said at all.
 const MOST = 8 * 1024 * 1024, talks = new Map();      // terminal -> {id, at, items, ask, changed, ends, read, looked, turn, next}
-const KEPT = ['you', 'say', 'end', 'app', 'command'];
+const KEPT = ['you', 'say', 'end', 'app', 'command', 'answer', 'recap'];
 async function catchUp(terminal, c) {
   if (!c.id || Date.now() - c.looked > (machineOf(terminal) ? 10000 : 4000)) {
     const t = await getTerminal(terminal), claude = appOf(t) === 'claude-code', chat = claude ? await claudeIn(t) : await chatOf(t);
@@ -224,7 +239,7 @@ async function catchUp(terminal, c) {
     else if (id !== c.id) Object.assign(c, { id, at: 0, items: [], ask: '', changed: 0, ends: claude });
     c.read = !claude ? (from) => readChat(chat, from, MOST) : async (from) => {
       const { buf, start } = await placeFor(terminal).tail(chat.file, from, MOST), end = buf.lastIndexOf(10) + 1;
-      return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : watchItems(e).map((i) => ({ ...i, id: e.uuid, ...atOf(e) })); } catch { return []; } }) };
+      return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return e.subtype === 'turn_duration' ? [{ kind: 'end' }] : [...watchItems(e).map((i) => ({ ...i, id: e.uuid, ...atOf(e) })), ...linesOf(e)]; } catch { return []; } }) };
     };
     c.looked = Date.now();
   }
@@ -232,31 +247,41 @@ async function catchUp(terminal, c) {
   const { at, items } = await c.read(c.at), all = items.filter((i) => KEPT.includes(i.kind));
   const asked = c.ask; for (const i of items) if (i.ask || i.kind !== 'do') c.ask = i.ask ?? '';      // answered, or it went on
   c.ends ||= all.some((i) => i.kind === 'end');
-  if (!c.at || c.ask !== asked || all.some((i) => i.kind === 'end' || i.kind === 'command' || i.aloud || (i.kind === 'say' && !c.ends))) c.changed = at;
+  if (!c.at || c.ask !== asked || all.some((i) => i.kind === 'end' || i.kind === 'command' || i.kind === 'answer' || i.kind === 'recap' || i.aloud || (i.kind === 'say' && !c.ends))) c.changed = at;
   const had = new Set(c.items.map((i) => i.id).filter(Boolean));      // a new file can start with copies of the old one's lines
   c.at = at; c.items = [...c.items, ...all.filter((i) => !i.id || !had.has(i.id))].slice(-4000);
 }
-export async function talk(terminal, id = '', at = 0) {
+export async function talk(terminal, id = '', at = 0, lines = false) {
   const c = talks.get(terminal) ?? { id: '', at: 0, items: [], ask: '', changed: 0, looked: 0, turn: Promise.resolve() };
   talks.delete(terminal); talks.set(terminal, c); if (talks.size > 8) talks.delete(talks.keys().next().value);
   await (c.next ??= c.turn = c.turn.catch(() => {}).then(() => { c.next = null; return catchUp(terminal, c); }));      // one at a time, and whoever asks meanwhile shares the next: a slow computer gets no queue
   if (id && id === c.id && at >= c.changed) return { id, at: c.at };
-  const items = conversation(c.items, c.ends), answer = (i) => i.kind === 'say' && unmark(i.text).trim();
+  const items = conversation(c.items, c.ends, lines), answer = (i) => i.kind === 'say' && unmark(i.text).trim();
   return { id: c.id, ...(c.was && { was: c.was }), at: c.at, items: items.slice(-60), said: c.ask || unmark((items.findLast(answer) ?? c.items.findLast(answer))?.text ?? '').trim() };
 }
 // For the Mac app, a line of JSON each time it changes, until the app is gone: {id, said, chat: the end of that conversation,
 // news: what the agent said since the last line in turns of its own}. Your files are in `files`: the bar shows them by id. A command
 // you sent (`kind: 'command'`, its text as typed) is a line of its own there, as on the phone; `at`: when it was said (ms).
+// Pure: one step of following. `was`: {id, at, heard} from the step before ({} at first); `r`: what talk() gave. -> {line: what
+// to print, or null; was: for the next step}. The first line carries no news: what it said on its own before you looked is old.
+// (Until 0.8.6 `heard` began undefined, so an agent that had said something on its own killed the follower at its first line,
+// and the bar showed no messages at all.)
+export const followed = (was, r) => {
+  const { id, heard = new Set() } = was; if (!r) return { line: null, was };
+  let line = null, next = heard;
+  if (r.items && (r.id || id !== '')) {
+    const late = r.items.filter((i) => i.late), same = id !== undefined && (id === r.id || id === '' || r.was === id);
+    const news = same ? late.filter((i) => !heard.has(i.id)) : [];
+    line = { id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files, at }) => ({ kind, text, ...(files && { files }), ...(at > 0 && { at }) })), news: news.map((i) => i.text) };
+    next = new Set(late.map((i) => i.id));
+  }
+  return { line, was: { id: r.id, at: r.at, heard: next } };
+};
 async function follow(terminal) {
-  let id, at, heard;
-  for (; process.ppid !== 1; await new Promise((r) => setTimeout(r, machineOf(terminal) ? 2000 : 1500))) {
-    const r = await talk(terminal, id, at).catch(() => null); if (!r) continue;
-    if (r.items && (r.id || id !== '')) {
-      const late = r.items.filter((i) => i.late), news = id === r.id || id === '' || r.was === id ? late.filter((i) => !heard.has(i.id)) : [];
-      console.log(JSON.stringify({ id: r.id, said: r.said, chat: r.items.slice(-20).map(({ kind, text, files, at }) => ({ kind, text, ...(files && { files }), ...(at > 0 && { at }) })), news: news.map((i) => i.text) }));
-      heard = new Set(late.map((i) => i.id));
-    }
-    ({ id, at } = r);
+  for (let was = {}; process.ppid !== 1; await new Promise((r) => setTimeout(r, machineOf(terminal) ? 2000 : 1500))) {
+    const r = await talk(terminal, was.id, was.at).catch(() => null), step = followed(was, r);
+    if (step.line) console.log(JSON.stringify(step.line));
+    was = step.was;
   }
 }
 // Pure: one `hc get` -> one entry. `since`: when its status last changed (ms; Herdr counts again from when its

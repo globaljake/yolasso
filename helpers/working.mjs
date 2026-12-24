@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Is the agent still at it, and what is it doing, in a line? For the Mac app's working card (Resources/bar.html `ui.work`): the
 // agent works on after it has answered you. The phone page reads the same off /watch (helpers/phone.html `lookIn`).
-//   node working.mjs <terminal>   a line of JSON each time it changes, until the app is gone: {working, doing}
+//   node working.mjs <terminal>   a line of JSON each time it changes, until the app is gone: {working, doing, needs?}
 // `working`: its status says so, or something it started in the background still runs (a script, one of its own agents).
 // `doing`: its last tool, in a line ("Run the checks", "Read View.elm"), or what runs in the background; "" when nothing says.
 import { watch } from './agents.mjs';
@@ -25,7 +25,7 @@ async function follow(terminal) {
   let at = 0, id = '', last = '', said = '';
   for (; process.ppid !== 1; await new Promise((r) => setTimeout(r, machineOf(terminal) ? 3000 : 1500))) {
     const w = await watch(terminal, at, id).catch(() => null); if (!w) continue;
-    const now = workOf(w.fresh ? { ...w } : w, w.fresh ? '' : last), line = JSON.stringify({ working: now.working, doing: now.doing });
+    const now = workOf(w.fresh ? { ...w } : w, w.fresh ? '' : last), line = JSON.stringify({ working: now.working, doing: now.doing, ...(w.status === 'blocked' && { needs: true }) });      // needs: it waits for you (the bar comes up with the question)
     ({ at, id } = w); last = now.last;
     if (line !== said) { console.log(line); said = line; }
   }

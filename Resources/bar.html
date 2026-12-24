@@ -5,9 +5,9 @@
   /* PAD (24px, also in Bar.swift) is clear space around the card, so the shadow fades out inside the window */
   #card { position: absolute; left: 24px; right: 24px; top: 24px; background: var(--bg); border: 1px solid var(--line);
           border-radius: 23px; box-shadow: 0 5px 17px rgba(0,0,0,.32), 0 1px 3px rgba(0,0,0,.28); overflow: hidden; }
-  /* pops in when you talk, fades away once the conversation goes quiet */
-  #card { transform-origin: 50% 0; transition: opacity .18s ease-out, transform .22s cubic-bezier(.2,1.3,.4,1); }
-  #card.away { opacity: 0; transform: translateY(-10px) scale(.96); transition: opacity .25s ease-in, transform .25s ease-in; }
+  /* Spotlight's way: it comes in as a 120 ms fade of its window (Bar.swift show), already drawn; it fades out once it's quiet */
+  #card { transition: opacity .12s ease-out; }
+  #card.away { opacity: 0; transition: opacity .18s ease-in; }
 
   /* one line: the mark, your words or what is happening now, and who you are talking to. Settings are in the menu-bar icon. */
   #row { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px 0 7px; }
@@ -126,9 +126,8 @@
   .workcard.fading { opacity: 0; transition: opacity .3s ease; } .workcard.folding { opacity: 0; height: 0 !important; padding-top: 0; padding-bottom: 0; border-width: 0; transition: height .25s ease, padding .25s ease, border-width .25s ease; }
   /* Opened for typing (a tap of the talk key), Spotlight's way: the pill grows down into a panel, its top line where it was. The
      last few messages, the / and @ lists, what it's asking you, and a status line. Each part is one element with one class. */
-  #card { transition: opacity .18s ease-out, transform .22s cubic-bezier(.2,1.3,.4,1), border-color .15s, box-shadow .15s; }
-  .typing #card { border-color: rgba(255,201,60,.35); box-shadow: 0 0 0 3px rgba(255,201,60,.08), 0 14px 40px rgba(0,0,0,.5); animation: pop .16s cubic-bezier(.2,1.3,.4,1); }
-  @keyframes pop { from { transform: scale(.985); } }
+  #card { transition: opacity .12s ease-out, border-color .12s, box-shadow .12s; }
+  .typing #card { border-color: rgba(255,201,60,.35); box-shadow: 0 0 0 3px rgba(255,201,60,.08), 0 14px 40px rgba(0,0,0,.5); }
   .typing #t { caret-color: var(--yel); }
   #esc { display: none; flex: none; font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; line-height: 17px; white-space: nowrap; }
   .typing #esc { display: inline; }
@@ -141,7 +140,7 @@
   #hf svg { width: 11px; height: 11px; }
   #meter { align-items: center; gap: 2px; height: 20px; } #meter i { width: 3px; height: 3px; border-radius: 2px; background: #ff4d5a; transition: height .06s linear; }
   #lhint { display: none; padding: 0 16px 9px 47px; font-size: 11px; color: var(--dim); } .listening #lhint { display: block; } #lhint b { color: #c7ccd8; font-weight: 500; }
-  #menu, #ask, #status, #keys, #note { display: none; } .typing #menu.on, .typing #ask.on, .typing #status.on, .typing #note.on { display: block; } .typing #keys { display: flex; }
+  #menu, #ask, #status, #keys, #note { display: none; } .asking #ask.on, .typing #menu.on, .typing #ask.on, .typing #status.on, .typing #note.on { display: block; } .typing #keys { display: flex; }
   .typing.menu #feed, .typing.menu #ask, .typing.menu #status, .typing.menu #work, .typing #work, .listening #keys { display: none !important; }
   .typing #feed > .past { display: block; } .typing #feed { padding: 2px 14px 22px; max-height: 380px; overflow-y: auto; cursor: inherit; } .typing #feed.cut { -webkit-mask: none; } .typing #feed::-webkit-scrollbar { width: 0; }
   .typing #feed > .past.hid { display: none; }
@@ -165,20 +164,20 @@
   #note { margin: -4px 16px 8px; font-size: 12px; color: var(--dim); } #note.bad { color: #ff8b94; }
   #keys { gap: 12px; padding: 0 16px 9px; font-size: 11px; color: var(--dim); } #keys b { color: #c7ccd8; font-weight: 500; } #keys .r { margin-left: auto; }
 
-  /* ---- Concept A, the Spotlight bar (picked 2026-12-23): the numbers are the concept's. At rest a pill 470 wide at the top
-     centre (Bar.swift). Opened for typing it's 640 wide (Bar.swift), a taller top line with big light words, a divider, then the
+  /* ---- Concept A, the Spotlight bar (picked 2026-12-23): the numbers are the concept's. Since 0.8.6 one size in every state,
+     640 wide (Bar.swift) with the same tall top line and big light words, so nothing jumps; typing adds a divider, then the
      list, or the conversation (the phone's bubbles) and its status line, then the keys. */
-  #row { padding: 0 14px 0 7px; } #who { max-width: 170px; }
-  .typing #card { border-radius: 22px; background: rgba(15,17,22,.97); box-shadow: 0 0 0 .5px rgba(255,255,255,.06), 0 10px 22px rgba(0,0,0,.45); }      /* the concept's 60 px shadow, inside the 24 px around the card; nearly solid, as the phone's page, so its bubbles read on any desktop (the concept's .9 leaned on a blur a page can't do) */
-  .typing #row { height: 56px; padding: 0 14px 0 12px; }
-  .typing #dot { width: 34px; height: 34px; } .typing #dot .la { width: 21px; height: 21px; }
-  .typing #t { font-size: 20px; font-weight: 300; letter-spacing: -.01em; }
-  .typing #tb { width: 30px; height: 30px; margin-right: 0; }
+  #who { max-width: 170px; }
+  #card, .typing #card { border-radius: 22px; background: rgba(15,17,22,.97); box-shadow: 0 0 0 .5px rgba(255,255,255,.06), 0 10px 22px rgba(0,0,0,.45); }      /* the concept's 60 px shadow, inside the 24 px around the card; nearly solid, so its bubbles read on any desktop */      /* the concept's 60 px shadow, inside the 24 px around the card; nearly solid, as the phone's page, so its bubbles read on any desktop (the concept's .9 leaned on a blur a page can't do) */
+  #row { height: 56px; padding: 0 14px 0 12px; }
+  #dot { width: 34px; height: 34px; } #dot .la { width: 21px; height: 21px; }
+  #t { font-size: 20px; font-weight: 300; letter-spacing: -.01em; }
+  #tb { width: 30px; height: 30px; margin-right: 0; }
   #sep { display: none; height: 1px; background: var(--line); margin: 0 0 8px; } .typing #sep { display: block; }
   .typing #feed { padding: 0 18px 12px; max-height: 330px; }
   .typing #menu { padding: 0 8px 8px; max-height: 300px; }
   .typing #keys { padding: 0 18px 10px; }
-  .typing #ask { margin: 0 18px 10px; }
+  .typing #ask, .asking #ask { margin: 0 18px 10px; }
   .typing #feed:has(~ #ask.on) { max-height: 170px; }      /* a question: the concept keeps it in the conversation's 330 */
   #ask .q small { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; } #ask .q small i { width: 6px; height: 6px; }
   /* the status line */
@@ -191,7 +190,12 @@
   #meter { gap: 2.5px; } .handsfree #meter i { background: var(--yel); }
   .handsfree #card, .typing.handsfree #card { border-color: rgba(255,201,60,.5); box-shadow: 0 0 0 3px rgba(255,201,60,.1), 0 10px 22px rgba(0,0,0,.45); }
   #hf { height: 22px; box-sizing: border-box; gap: 5px; padding: 0 8px; border-radius: 11px; background: rgba(255,201,60,.14); color: var(--yel); font-size: 12px; font-weight: 650; letter-spacing: 0; }
-  #lhint { display: none; gap: 12px; padding: 0 18px 10px; } body:not(.typing) #lhint { padding: 0 16px 9px 47px; } .listening #lhint { display: flex; } #lhint .r { margin-left: auto; }
+  #lhint { display: none; gap: 12px; padding: 0 18px 10px; } .listening #lhint { display: flex; } #lhint .r { margin-left: auto; }
+  /* Nothing said through Yo Lasso with this agent yet: where it left off (its last words, helpers/agents.mjs `said`), dim, in
+     place of the conversation. Never waits for anything: it's in what the follower already sends. */
+  #lately { display: none; margin: 2px 18px 12px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.04); border: .5px solid var(--line); color: var(--dim); font-size: 13px; line-height: 1.4; }
+  #lately.on { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } #lately b { color: #c7ccd8; font-weight: 600; }
+  .typing.menu #lately { display: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style></head>
 <body>
@@ -210,6 +214,7 @@
   <div id="menu" role="listbox"></div>
   <div id="note" role="status"></div>
   <div id="feed"></div>
+  <div id="lately" role="note"></div>
   <div id="ask"></div>
   <div id="work" role="status"></div>
   <div id="status"></div>
@@ -225,16 +230,17 @@ __SYNC__
   const post = (m) => window.webkit?.messageHandlers?.voice?.postMessage(m);
   const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const md = (s) => linked(s, (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>'));
-  let HINT = INIT.hint;
+  let HINT = INIT.hint, KEY = INIT.key || '';      // HINT: the top line when nothing's going on; only until you've talked once (Settings.hinted)
 
   // What shows, and how tall that is. At a glance that's your last words, the newest answer, and an error after it.
   let isOpen = false, low = true;      // low: the open conversation is at its end, and stays there when something is added
+  let lately = '';      // where it left off, while there's no conversation to show
   const layout = () => {
     // The dots, or an answer still in its rope, above your last words (you said more while it worked): those show too.
     decorate();
     const f = $('feed'), all = [...f.children].filter((e) => !e.matches('.stamp, .dlv, .hid')), you = all.findLastIndex((e) => e.matches('.you')), say = all.findLastIndex((e) => e.matches('.reply')), hot = all.findIndex((e) => e.matches('.wait, .reply.roped'));
     const from = you < 0 ? say : hot >= 0 && hot < you ? hot : you;
-    f.classList.toggle('on', all.length > 0);
+    f.classList.toggle('on', all.length > 0); $('lately').classList.toggle('on', !all.length && !!lately);
     if (typing) all.forEach((e) => e.classList.remove('past', 'dim', 'mid'));      // typing: all of it, scrolled to its end
     else all.forEach((e, i) => { e.classList.toggle('past', i < from); e.classList.toggle('mid', i > from && i < say && !e.matches('.you')); });
     for (const e of all) if (e.matches('.you, .reply') && !e.growing && e.offsetWidth && e.size !== `${e.offsetWidth} ${e.offsetHeight}`) { if (e.size) e.classList.remove('thrown'); e.size = `${e.offsetWidth} ${e.offsetHeight}`; ropes(e); }      // thrown once: not again when it only grows
@@ -494,8 +500,13 @@ __SYNC__
 
   window.ui = {   // called by Talk.swift
     rest,
-    hint(s) { HINT = s; },
+    hint(m) { HINT = m.hint; KEY = m.key || KEY; },
     away() { $('card').classList.add('away'); },
+    // It came up by itself for a question (Talk.swift needsYou): the question under its top line, to click, without the keyboard.
+    asking(on) { document.body.classList.toggle('asking', on); if (on && !typing) say('idle', `${who || 'Your agent'} needs you`); else if (!typing) say('idle', HINT); showAsk(); resize(); },
+    // Coming onto the screen (Bar.swift show): from see-through, so it fades and scales in, whatever comes next.
+    // Coming onto the screen (Bar.swift show), after what it's to show: drawn at once, as it ends up, and how tall that is. The window fades.
+    appear() { const c = $('card'); c.style.transition = 'none'; c.classList.remove('away'); layout(); const h = c.offsetHeight; c.offsetHeight; requestAnimationFrame(() => { c.style.transition = ''; }); setTimeout(() => { c.style.transition = ''; }, 50); post({ h }); return h; },
     who(m) { $('who').textContent = m.name; $('who').setAttribute('aria-label', `Talking to ${m.name}. Switch agent`); post({ name: $('card').getBoundingClientRect().right - $('tb').getBoundingClientRect().left }); },      // the name and the speaker: a click there doesn't take the keyboard
     // Talk back on or off, and whether this Mac is reading something out loud right now.
     speaker(m) { talkOn = !!m.on; if (!talkOn && lit.size) light(); const b = $('tb'); b.classList.toggle('off', !m.on); b.classList.toggle('speak', !!m.speaking); b.setAttribute('aria-checked', String(!!m.on)); b.setAttribute('aria-label', m.on ? 'Talk back on' : 'Talk back off'); },
@@ -521,6 +532,7 @@ __SYNC__
     news(m) { wake(); closed(); lastReply = m.text; resize(); },   // said by the agent on its own; `chat` has shown it
     // The conversation in the agent's log, with what you said on your phone. `of`: its terminal and which chat.
     chat(m) {
+      if (m.said !== undefined) { lately = m.items.length ? '' : m.said; $('lately').innerHTML = lately && `<b>Lately:</b> ${esc(lately)}`; layout(); resize(); }
       if (of && !m.of.startsWith(of)) unselect(); else if (still()) return calm(() => ui.chat(m), 'chat');
       if (of && !m.of.startsWith(of)) { $('feed').innerHTML = ''; dots = null; low = true; resize(); } of = m.of; answer = null; const first = !$('feed').childElementCount, made = [];
       if (!sync($('feed'), m.items, (i) => made[made.push(add(i.kind === 'say' ? 'reply' : i.kind === 'command' ? 'command' : 'you', i.text, first, i.files, i.at || 0)) - 1])) return;
@@ -571,7 +583,7 @@ __SYNC__
         case 'done': delivery = ''; now('idle', HINT); if ($('t').readOnly) rest(READ_MS(lastReply)); calm(() => wait(false)); quietUntil = Date.now() + 1500; setTimeout(() => applyWork(lastWork), 1600);
           setTimeout(() => { const was = [...lit]; light(); was.forEach(fade); }, 800); break;      // not read out after all (talked on the phone since, or you talk): its rope fades
         case 'error': delivery = ''; if (mine) delete mine.k; now('idle', 'Not sent'); calm(() => wait(false)); light();      // it never left: not in the log
-          calm(() => add('err', `${e.text} ${HINT.replace(/ to talk$/, ' to try again.')}`)); if ($('t').readOnly) rest(12000); break;
+          calm(() => add('err', `${e.text} Hold ${talkKey()} to try again.`)); if ($('t').readOnly) rest(12000); break;
       }
       resize();
     },
@@ -641,7 +653,7 @@ __SYNC__
 
   // ---- opened for typing: / lists the skills and commands, @ the agents, both fuzzy; a question is answered with 1–9, ↑↓ ↵ or words ----
   let typing = false, draft = '', keyName = '', who = '', agentList = [], current = '', skillList = [], menu = null, ask = null, askSel = 0;
-  const talkKey = () => keyName || HINT.replace(/^Hold (.+) to talk$/, '$1');
+  const talkKey = () => keyName || KEY;
   const lhint = () => { $('lhint').innerHTML = document.body.classList.contains('handsfree') ? `<span><b>tap ${esc(talkKey())}</b> send</span><span><b>esc</b> cancel</span><span class="r">hands-free: keep talking</span>` : `<span><b>release ${esc(talkKey())}</b> send</span><span><b>esc</b> cancel</span>`; };
   const unsaid = () => { $('t').placeholder = answerable() && who ? `Answer ${who}, or press 1–${ask.questions[0].options.length}…` : who ? `Message ${who}…` : 'Type a message'; };
   const ACTIONS = [{ name: 'stop', description: 'Stop it (Escape)', action: 'stop' }, { name: 'compact', description: 'Summarise and free context', action: 'compact' }, { name: 'clear', description: 'Start a fresh conversation', action: 'clear' }];
@@ -682,11 +694,11 @@ __SYNC__
   const answerable = () => ask && ['permission', 'trust', 'choice'].includes(ask.kind) && ask.questions?.length === 1 && !ask.questions[0].many;
   const byWords = () => answerable() && (ask.kind === 'permission' || ask.questions[0].options.some((o) => o.other));
   const showAsk = () => {
-    const box = $('ask'); box.classList.toggle('on', !!ask && typing); if (!ask) return (box.innerHTML = '');
+    const box = $('ask'), up = document.body.classList.contains('asking'); box.classList.toggle('on', !!ask && (typing || up)); if (!ask) return (box.innerHTML = '');
     if (!answerable()) { box.innerHTML = `<div class="q"><small><i></i>Needs you</small>${esc(ask.summary || 'It needs you')}</div><div class="hint">Answer it in the chat window or its terminal</div>`; return; }
     const q = ask.questions[0];
     box.innerHTML = `<div class="q"><small><i></i>Needs you</small>${esc(q.question || ask.title || ask.summary || '')}</div>` + q.options.map((o, i) => `<div class="opt ${i === askSel ? 'sel' : ''}" data-i="${i}"><span class="n">${i + 1}</span><span>${esc(o.label)}</span>${o.description ? `<span class="d">${esc(o.description)}</span>` : ''}</div>`).join('')
-      + `<div class="hint">1–${q.options.length} or ↑↓ then ↵${byWords() ? ' · or type an answer' : ''}</div>`;
+      + `<div class="hint">${typing ? `1–${q.options.length} or ↑↓ then ↵${byWords() ? ' · or type an answer' : ''}` : `Click an answer · tap ${esc(talkKey())} to type · esc to close`}</div>`;
   };
   const pickAsk = (i) => {
     const o = ask.questions[0].options[i]; if (!o) return;

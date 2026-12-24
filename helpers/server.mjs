@@ -171,7 +171,7 @@ const routes = {
   // A reply is read out up to 2,000 characters.
   'GET /tts': async (q, res) => { try { const v = q('v') || voices.voiceOf(q('t')), wav = await say(q('text').slice(0, 2000), v); res.setHeader('x-voice', encodeURIComponent(v)); send(res, 200, 'audio/wav', wav); } catch { send(res, 502, 'text/plain', 'speech failed'); } },
   'GET /watch': chat(async (q) => withLinks(await watch(q('t'), +q('at') || 0, q('id'), q('sub')))),
-  'GET /talk': chat(async (q) => ({ ...withLinks(await talk(q('t'), q('id'), +q('at') || 0)), last: last() })),
+  'GET /talk': chat(async (q) => ({ ...withLinks(await talk(q('t'), q('id'), +q('at') || 0, q('lines') === '1')), last: last() })),
   'GET /screen': chat((q) => screen(q('t'))),
   // An agent that needs you: what it's asking (prompts.mjs), and your answer, as key presses. The answer goes only if it's
   // still asking the same thing (`id`); then the screen is read again to see that it's gone.

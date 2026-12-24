@@ -138,12 +138,26 @@ export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alo
 // what it told you later in turns of its own, e.g. when a helper finished (`late`, once that turn is over). `whole`: without
 // an answer that may still change, as its turn isn't over. `at`: when it was said (ms), when the chat says; an answer's is
 // when its last words came.
-export const conversation = (items, whole) => {
-  const out = []; let open = false, last = null, answered = false;
+// `lines` (the phone asks for them): two more kinds of line, where they happened. {kind: 'answer', text, question}: a
+// question it asked (AskUserQuestion) and what you picked, wherever you answered it. {kind: 'outside', text, more, from, to,
+// turns, messages: yours and its answers there, summary?}: one line for each stretch of turns typed straight into its terminal, not through Yo Lasso, with what you
+// asked there and what it last said (`outsideOf`). `summary`: Claude Code's own recap ({kind: 'recap'}, agents.mjs linesOf)
+// written in that stretch, or after it and before your next words through Yo Lasso; the latest one.
+export const conversation = (items, whole, lines = false) => {
+  const out = []; let open = false, last = null, answered = false, aside = null, recapped = null;
   for (const i of items) {
     const at = i.at > 0 ? { at: i.at } : {};
-    if (i.kind === 'command') { open = false; last = null; answered = false; out.push({ kind: 'command', name: i.name, args: i.args, text: i.text, ...at }); }      // a line of its own, not something said
-    else if (i.kind === 'you') { open = !!i.aloud; last = null; answered = false; if (open) out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }), ...at }); }
+    if (i.kind === 'command') { open = false; last = null; answered = false; aside = null; out.push({ kind: 'command', name: i.name, args: i.args, text: i.text, ...at }); }      // a line of its own, not something said
+    else if (i.kind === 'answer') { if (lines) { out.push({ kind: 'answer', text: i.text, question: i.question ?? '', ...at }); if (open && !answered) last = null; } }      // its words after the question come after the line
+    else if (i.kind === 'you') {
+      open = !!i.aloud; last = null; answered = false;
+      if (open) { aside = recapped = null; out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }), ...at }); }
+      else if (lines && !/^\s*(\[Request interrupted|This session is being continued)/.test(i.text)) {
+        if (!aside) out.push(recapped = aside = { kind: 'outside', turns: [], ...(i.at > 0 && { from: i.at }) });
+        aside.turns.push({ you: i.text || (i.files?.length ? 'Sent files' : ''), say: '' }); if (i.at > 0) aside.to = i.at;
+      }
+    }
+    else if (i.kind === 'recap') { if (lines && recapped && i.text) recapped.summary = i.text; }
     else if (i.kind === 'app') { answered = false; last = out.at(-1)?.kind === 'say' ? out.at(-1) : null; }      // it looked something up: the answer is still to come
     else if (i.kind === 'end' && last) { if (answered) out.push(last); answered = true; last = null; }
     else if (i.kind === 'say' && open) {
@@ -152,8 +166,20 @@ export const conversation = (items, whole) => {
       else if (last) Object.assign(last, { text }, at);
       else out.push(last = { kind: 'say', text, ...at });
     }
+    else if (i.kind === 'say' && aside?.turns.length) { aside.turns.at(-1).say = unmark(i.text); if (i.at > 0) aside.to = i.at; }
   }
-  return out.filter((i) => (i.text || i.files?.length) && !(whole && i === last && !answered));
+  return out.map((i) => (i.kind === 'outside' ? outsideOf(i) : i)).filter((i) => (i.text || i.files?.length) && !(whole && i === last && !answered));
+};
+// Pure: a stretch of turns typed in the terminal -> its line: `text`, what you asked there in a few words; `more`, each turn
+// in a line or two (what you asked, then the first sentence of what it last said). Cheap: no model, only the words.
+const first = (s) => (s ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+const cut = (s, n) => { s = s.replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+const sentence = (s) => first(s).replace(/^[#>*\-\s]+/, '').match(/^.*?[.!?](?=\s|$)/)?.[0] ?? first(s).replace(/^[#>*\-\s]+/, '');
+export const outsideOf = ({ turns, from, to, summary }) => {
+  const asked = turns.map((t) => cut(first(t.you), 48)).filter(Boolean);
+  const text = asked.length <= 2 ? asked.join('; ') : `${asked[0]}; ${asked[1]} and ${asked.length - 2} more`;
+  const more = turns.slice(-4).flatMap((t) => [`You: ${cut(first(t.you), 90)}`, ...(t.say ? [`→ ${cut(sentence(t.say), 120)}`] : [])]);
+  return { kind: 'outside', text: cut(text, 110), more: turns.length > 4 ? [`…and ${turns.length - 4} turns before`, ...more] : more, turns: turns.length, messages: turns.length + turns.filter((t) => t.say).length, ...(summary && { summary }), ...(from && { from, at: from }), ...((to ?? from) && { to: to ?? from }) };
 };
 
 // ---- effects ---------------------------------------------------------------------------------------------------

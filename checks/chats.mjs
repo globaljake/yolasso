@@ -5,8 +5,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { READ, ALOUD, NOTE, atOf, commandOf, appOf, statusOf, titleOf, likeliest, conversation, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
-import { entry, watchItems, inOrder, meant, find, listFor } from '../helpers/agents.mjs';
+import { READ, ALOUD, NOTE, atOf, commandOf, appOf, statusOf, titleOf, likeliest, conversation, outsideOf, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
+import { entry, watchItems, inOrder, meant, find, listFor, followed, linesOf } from '../helpers/agents.mjs';
 import { buildMessage, hasRules, NEAR, FAR } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
 import { computers, placeOf, shape } from '../helpers/rex.mjs';
@@ -72,6 +72,49 @@ const claude = [user('Typed at the desk'), says('A long answer'), end, cmd('Did 
   { type: 'attachment', attachment: { type: 'queued_command', prompt: '/yolasso-converse And this?' } }, says('That too.'), user('<task-notification>x</task-notification>')].flatMap((e) => (e.kind ? [e] : watchItems(e)));
 assert.deepEqual(conversation(claude).map((i) => i.text), ['Did it work?', 'Yes, all of it.', 'Later news.', 'Catch me up', 'All done.', 'Plain way', 'Sure.', 'And this?', 'That too.']);
 assert.deepEqual(conversation(claude).map((i) => !!i.late).indexOf(true), 2);
+// Following it for the Mac's bar (agents.mjs follow), on a long, tool-heavy chat shaped like a real Claude Code one: 150 turns of
+// yours, each with tool calls and results, and ones it took on its own after a helper finished. The first line has its last 20
+// messages and no news; until 0.8.6 such a chat killed the follower at once, and the bar opened with no messages at all.
+{
+  const tool = (n) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `tu${n}`, name: 'Bash', input: { command: `node checks/run.mjs ${n}` } }] } });
+  const result = (n) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `tu${n}`, content: 'ok\n'.repeat(40) }] } });
+  const lines = []; for (let n = 0; n < 150; n++) {
+    lines.push(cmd(`Step ${n}: what's next?`), says('Looking.'), tool(n), result(n), tool(n + 1000), result(n + 1000), says(`Step ${n} is done.`), end);
+    if (n % 7 === 3) lines.push(user('<task-notification>helper finished</task-notification>'), says(`Helper ${n} finished: all green.`), end);
+  }
+  const items = conversation(lines.flatMap((e) => (e.kind ? [e] : watchItems(e)))).map((i, k) => ({ ...i, ...(i.late && { id: `late${k}` }) }));
+  assert.ok(items.length > 300 && items.some((i) => i.late), 'long, with news of its own');
+  const r = { id: 'chat-1', at: 5, items: items.slice(-60), said: 'Step 149 is done.' };
+  const first = followed({}, r);
+  assert.equal(first.line.chat.length, 20); assert.ok(first.line.chat.some((i) => i.kind === 'you') && first.line.chat.some((i) => i.kind === 'say'));
+  assert.equal(first.line.chat.at(-1).text, 'Step 149 is done.'); assert.deepEqual(first.line.news, []);
+  const more = { ...r, at: 6, items: [...r.items, { kind: 'say', text: 'Helper 150 finished.', late: true, id: 'late-new' }].slice(-60) };
+  const second = followed(first.was, more); assert.deepEqual(second.line.news, ['Helper 150 finished.']);
+  assert.deepEqual(followed(second.was, more).line.news, [], 'told once');
+  assert.deepEqual(followed(first.was, null), { line: null, was: first.was }, 'no answer: wait');
+}
+// The phone's lines (`lines`): what you answered it, and one line for each stretch typed straight into its terminal.
+{
+  const T = Date.parse('2026-12-24T10:00:00Z'), at = (n) => ({ timestamp: new Date(T + n * 1000).toISOString() }), read = (e) => (e.kind ? [e] : [...watchItems(e).map((i) => ({ ...i, ...(e.timestamp && { at: Date.parse(e.timestamp) }) })), ...linesOf(e)]);
+  const ask = { type: 'assistant', message: { content: [{ type: 'text', text: 'One thing first.' }, { type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Ship it now?', options: [] }] } }] } };
+  const picked = { type: 'user', uuid: 'u9', ...at(3), message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'Your questions have been answered: "Ship it now?"="Ship it". You can now continue.' }] }, toolUseResult: { questions: [{ question: 'Ship it now?' }], answers: { 'Ship it now?': 'Ship it' } } };
+  const chat = [cmd('Ready?'), ask, picked, { ...says('Shipped.'), ...at(4) }, end,
+    { ...user('Add the @ switcher to iOS\nand test it'), ...at(10) }, says('Working.'), { ...says('Added the @ switcher. Tests pass.'), ...at(20) }, end,
+    { ...user('Now ship Mac 0.8.5'), ...at(30) }, { ...says('Shipped Mac 0.8.5! Notarized too.'), ...at(40) }, end, user('[Request interrupted by user]'),
+    { type: 'system', subtype: 'away_summary', uuid: 'r1', content: 'Added the @ switcher and shipped Mac 0.8.5. (turn off recaps in /config)', ...at(50) },
+    cmd('What happened?'), says('Two things.'), end, { type: 'system', subtype: 'away_summary', uuid: 'r2', content: 'Not about a stretch.', ...at(60) }].flatMap(read);
+  assert.deepEqual(conversation(chat).map((i) => i.kind), ['you', 'say', 'you', 'say'], 'without lines: as before');
+  const lined = conversation(chat, false, true);
+  assert.deepEqual(lined.map((i) => i.kind), ['you', 'say', 'answer', 'say', 'outside', 'you', 'say']);
+  assert.deepEqual(lined[2], { kind: 'answer', text: 'Ship it', question: 'Ship it now?', at: T + 3000 });
+  assert.deepEqual(lined[4], { kind: 'outside', text: 'Add the @ switcher to iOS; Now ship Mac 0.8.5', more: ['You: Add the @ switcher to iOS', '→ Added the @ switcher.', 'You: Now ship Mac 0.8.5', '→ Shipped Mac 0.8.5!'], turns: 2, messages: 4, summary: 'Added the @ switcher and shipped Mac 0.8.5.', from: T + 10000, at: T + 10000, to: T + 40000 });
+  assert.deepEqual(linesOf({ ...picked, toolUseResult: 'User declined to answer' }), [], 'declined: no line');
+  assert.deepEqual(linesOf({ ...picked, isSidechain: true }), [], 'a helper of its own: not yours');
+  assert.deepEqual(linesOf({ type: 'system', subtype: 'away_summary', content: 'x', isSidechain: true }), [], 'a helper\'s recap: not shown');
+  assert.equal(conversation([{ ...user('Typed'), ...at(1) }, says('Ok.'), end, { kind: 'recap', text: 'Old recap' }, { kind: 'recap', text: 'Newer recap' }].flatMap(read), false, true)[0].summary, 'Newer recap', 'the latest');
+  const many = outsideOf({ turns: Array.from({ length: 6 }, (_, n) => ({ you: `Turn ${n}`, say: '' })) });
+  assert.equal(many.text, 'Turn 0; Turn 1 and 4 more'); assert.equal(many.more[0], '…and 2 turns before'); assert.equal(many.more.length, 5);
+}
 // When each was said (0.8): the chat's own time, an answer's from its last words, a command's too; none when it doesn't say.
 {
   const T = Date.parse('2026-12-23T20:07:00Z'), t = (n) => T + n * 1000;

@@ -9,7 +9,7 @@ func AXIsProcessTrusted() -> Bool { true }
 enum AVCaptureDevice { enum Status { case authorized, notDetermined }; enum Kind { case audio }; static func authorizationStatus(for _: Kind) -> Status { .authorized }; static func requestAccess(for _: Kind, completionHandler _: @escaping (Bool) -> Void) {} }
 struct Agent { var terminal: String, name: String; var app: String? = nil, machine: String? = nil, space: String? = nil; var hello: String? = nil; var status: String? = nil; var place: String { space ?? "" } }
 struct Key { let title = "key", rawValue = "key" }
-enum Settings { static var talkBack = true, fill = false, sounds = true, last: String? = "mac"; static let key = Key() }
+enum Settings { static var talkBack = true, fill = false, sounds = true, hinted = false, last: String? = "mac"; static let key = Key() }
 enum Paths { static let node = "node"; static func helper(_ p: String) -> String { p }; static func model() -> String? { nil } }
 // The talk key, through the real Gesture, on a made-up clock. down(): a press held long enough to talk.
 @MainActor final class Keys {
@@ -48,6 +48,7 @@ enum Voice {
   @MainActor static func say(_ text: String, in voice: String, ended: @escaping (Int32) -> Void = { _ in }) -> Run { Run("", ["voice", voice, text], ended: ended) }
 }
 @MainActor final class Bar {
+  static var hint: String { Settings.hinted ? "" : "Hold key to talk" }
   var message: ([String: Any]) -> Void = { _ in }, swipedAway = {}, hasKeyboard = false, menuOpen = false, mouseOver = false, opened = false, up = false, did: [String] = []
   var dropped: ([URL]) -> Void = { _ in }, dragging = false, last: [String: [String: Any]] = [:]      // last: what each ui call was given last
   var lostKeyboard = {}, keyboard: [Bool] = [], lastArg: [String: Any] = [:]
@@ -241,6 +242,26 @@ enum Voice {
     t.keys.doubleTap(); t.keys.escape(); expect(!t.ears.on && t.bar.up && played == [.start, .back] && Run.all.filter { $0.args.contains("bridge.mjs") && $0.on }.isEmpty, "Esc drops it without sending, and you can type")
     t.bar.message(["escape": true]); expect(!t.bar.up, "Esc again closes it")
     t.keys.press(); t.keys.shortcut(); expect(!t.ears.on && !t.bar.up, "a press that was a shortcut (Option-E) drops the microphone, nothing shows")
+    // It needs you (0.8.6): the bar comes up by itself with the question, no keyboard, and stays until it's answered or you press Esc.
+    t = start(); answer(t); Run.running("voice")?.end(); t.close(); t.bar.did = []
+    let needs = { () -> Run? in Run.all.last { $0.on && $0.args == ["working.mjs", "t1"] } }
+    let asks = { (id: String) in let p = Run.all.last { $0.args == ["quick.mjs", "prompt", "t1"] && $0.on }; p?.say(["ok": true, "kind": "choice", "id": id, "questions": [["question": "Push?", "options": [["label": "Yes"], ["label": "No"]]]]]); p?.end() }
+    needs()?.say(["working": false, "doing": "", "needs": true]); asks("q7")
+    expect(t.bar.up && t.bar.lastArg["asking"] as? Bool == true && t.bar.last["ask"]?["id"] as? String == "q7" && !t.bar.hasKeyboard, "it needs you: the bar shows the question by itself, and leaves your keyboard alone")
+    t.bar.message(["rest": true]); wait(0.4); expect(t.bar.up, "and doesn't fade while it waits")
+    t.bar.message(["answer": ["id": "q7", "answers": [["pick": 1]]]]); let ans = Run.all.last { $0.args.contains("answer") }; ans?.say(["ok": true, "prompt": ["kind": "none"]]); ans?.end()
+    expect(t.bar.lastArg["asking"] as? Bool == false && t.bar.did.last == "rest", "answered: it fades as a reply does")
+    t.bar.message(["rest": true]); wait(0.4); expect(!t.bar.up, "and goes")
+    needs()?.say(["working": false, "doing": "", "needs": true, "x": 1]); asks("q8"); expect(t.bar.up, "the next question shows it again")
+    t.bar.message(["escape": true]); expect(!t.bar.up, "Esc puts it away")
+    needs()?.say(["working": true, "doing": ""]); needs()?.say(["working": false, "doing": "", "needs": true]); asks("q8"); expect(!t.bar.up, "that question doesn't come back")
+    t.bar.did = []; t.keys.tap(); t.keys.tap(); expect(!t.bar.up, "typing isn't held open by it")
+    t.close(); t.press(); needs()?.say(["working": true, "doing": ""]); needs()?.say(["working": false, "doing": "", "needs": true]); expect(Run.all.last { $0.args == ["quick.mjs", "prompt", "t1"] && $0.on } == nil, "not while you talk"); t.close()
+    do { Run.all = []; let t0 = Talk(); t0.agents.changed(); expect(Run.running("follow") != nil && !t0.bar.up, "it follows the agent from the start, so the bar opens with its messages at once") }
+    do { t = start(); answer(t); Run.running("voice")?.end(); t.close(); t.listenForKeys(); t.bar.did = []; t.keys.tapOnly(); let opened = t.bar.did, up = t.bar.up; t.keys.wait()
+      expect(up && opened.contains("type") && t.bar.did == opened && t.bar.up, "a tap opens it at once, and the end of the double-tap wait (280 ms) changes nothing on screen: \(t.bar.did)"); t.close() }
+    // The first-run hint: only until you've talked to an agent from this Mac.
+    Settings.hinted = false; t = start(); expect(Settings.hinted && (t.bar.lastArg["hint"] as? [String: Any])?["hint"] as? String == "", "talked once: the hint goes for good")
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }

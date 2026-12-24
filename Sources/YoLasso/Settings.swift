@@ -24,12 +24,16 @@ enum Settings {
   static var fill: Bool { get { value("fill") as? Bool ?? false } set { store.set(newValue, forKey: "fill") } }      // "still working on it"
   static var awake: Bool { get { value("awake") as? Bool ?? false } set { store.set(newValue, forKey: "awake") } }
   static var phone: Bool { get { value("phone") as? Bool ?? false } set { store.set(newValue, forKey: "phone") } }
-  // Top-left corner of the card at rest, measured from the top left of the main screen. Since 0.8.5 the bar starts at the top centre
-  // (concept A): a new name, so a place kept from before goes once.
+  // Top-left corner of the bar's card, measured from the top left of the main screen. Since 0.8.5 the bar starts at the top centre
+  // (concept A). Since 0.8.6 it's one size, 640 wide: a place kept for 0.8.5's 470 pill is kept about the same middle.
   static var pos: CGPoint? {
-    get { (value("barPos") as? [String: Double]).flatMap { d in d["x"].flatMap { x in d["y"].map { CGPoint(x: x, y: $0) } } } }
-    set { store.set(newValue.map { ["x": $0.x, "y": $0.y] }, forKey: "barPos") }
+    get {
+      let at = { (k: String) in (value(k) as? [String: Double]).flatMap { d in d["x"].flatMap { x in d["y"].map { CGPoint(x: x, y: $0) } } } }
+      return at("quickBarPos") ?? at("barPos").map { CGPoint(x: $0.x - (640 - 470) / 2, y: $0.y) }
+    }
+    set { store.set(newValue.map { ["x": $0.x, "y": $0.y] }, forKey: "quickBarPos"); store.removeObject(forKey: "barPos") }
   }
+  static var hinted: Bool { get { value("hinted") as? Bool ?? false } set { store.set(newValue, forKey: "hinted") } }      // you've talked to an agent from this Mac: the bar stops saying how
   static var key: TalkKey {
     get { TalkKey(rawValue: store.string(forKey: "key") ?? "") ?? .rightOption }
     set { store.set(newValue.rawValue, forKey: "key") }

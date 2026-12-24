@@ -6,7 +6,7 @@ import AppKit
 import WebKit
 
 struct Key { let title = "Right Option" }
-enum Settings { static let key = Key(); static var talkBack = true, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
+enum Settings { static let key = Key(); static var talkBack = true, hinted = false, pos: CGPoint? = CGPoint(x: -30000, y: 100) }
 enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; static let data = NSTemporaryDirectory() + "yolasso-window-\(getpid())" }
 // Files being dragged: only what the bar asks of a drag is real, the pasteboard with them.
 final class Dragged: NSObject, NSDraggingInfo {
@@ -38,14 +38,17 @@ final class Dragged: NSObject, NSDraggingInfo {
       wait(0.3); defer { got = [] }; return got
     }
     let x = { panel.contentView!.subviews.first { $0.accessibilityLabel() == "Close" }! }
+    let lasso = panel.contentView!.subviews.first { $0.accessibilityLabel() == "Talk" }!
+    // The name, at the right end of the top line (640 wide since 0.8.6): where the page has it.
+    var wx = 0.0; (panel.contentView as! WKWebView).evaluateJavaScript("(() => { const r = document.getElementById('who').getBoundingClientRect(); return r.x + r.width / 2 - 24 })()") { v, _ in wx = (v as? Double) ?? 0 }; wait(0.3)
 
     mouse(-10, 60); expect(panel.ignoresMouseEvents, "beside the bar, clicks go to what's under it"); mouse(-4, -4); expect(panel.ignoresMouseEvents && x().isHidden, "also where the x would be")
     mouse(200, 20); expect(!panel.ignoresMouseEvents && !x().isHidden, "on the bar, the x is there"); mouse(-4, -4); expect(!panel.ignoresMouseEvents && !x().isHidden, "and it stays when you go to it")
     expect(click(2, 2, 1) == ["close"], "a click on the x closes"); mouse(28, 22); expect(click(28, 22, 1) == ["talk"], "a click on the lasso talks"); expect(click(28, 22, 2) == [], "the second half of a double click does nothing")
-    expect(click(200, 20, 1) == [], "the rest of the top line does nothing"); expect(click(430, 22, 1) == ["agents"], "the name opens its menu")
+    expect(click(200, 20, 1) == [], "the rest of the top line does nothing"); expect(click(wx, 28, 1) == ["agents"], "the name opens its menu")
     expect(!panel.canBecomeKey && !panel.isKeyWindow, "none of that takes the keyboard")
     bar.ui("listen"); wait(0.3); _ = click(28, 22, 1); expect(!panel.canBecomeKey, "nor does the lasso while you talk"); bar.ui("idle"); wait(0.3)
-    let lasso = panel.contentView!.subviews.first { $0.accessibilityLabel() == "Talk" }!; expect(lasso.accessibilityRole() == .button && lasso.toolTip == "Talk", "the lasso is a button with a tooltip"); bar.listening(true); expect(lasso.accessibilityLabel() == "Send", "that says what a click does"); bar.listening(false)
+    expect(lasso.accessibilityRole() == .button && lasso.toolTip == "Talk", "the lasso is a button with a tooltip"); bar.listening(true); expect(lasso.accessibilityLabel() == "Send", "that says what a click does"); bar.listening(false)
     bar.look(nil); expect(x().isHidden, "gone when the mouse is")
     // The speaker by the name, the same switch as in the lasso menu and Settings (Talk.talkBack; checks/conversation.swift): on, reading out loud, and off.
     let tbJS = "(() => { const b = document.getElementById('tb'), r = b.getBoundingClientRect(); return [b.className, b.getAttribute('aria-label'), b.getAttribute('aria-checked'), getComputedStyle(b).color, getComputedStyle(b.querySelector('.slash')).opacity, String(r.x + r.width / 2 - 24), String(r.y + r.height / 2 - 24)] })()"
@@ -88,11 +91,11 @@ final class Dragged: NSObject, NSDraggingInfo {
     for open in [false, true] {
       let how = open ? "open" : "glance"
       if open { hand = .zero; _ = drag(60, 130, 0, 0); expect(bar.opened, "a click on the conversation opens it"); mouse(200, 20); wait(0.5) }
-      for (what, x, y) in [("the top line", 200.0, 20.0), ("the lasso", 28, 22), ("the name", 430, 22), (open ? "a bubble's edge" : "a bubble", open ? bubble().0 : 60, open ? bubble().1 : 130), ("between the bubbles", 30, 60)] {
+      for (what, x, y) in [("the top line", 200.0, 20.0), ("the lasso", 28, 22), ("the name", wx, 28), (open ? "a bubble's edge" : "a bubble", open ? bubble().0 : 60, open ? bubble().1 : 130), ("between the bubbles", 30, 60)] {
         let was = panel.frame, d = drag(x, y, 40, 0); expect(d.first == 2 && d.moved == 40, "\(how): \(what) drags, from the first pixel (\(d))"); expect(d.got == [] && bar.opened == open, "\(how): and isn't clicked: \(what) \(d.got)")
         expect(Settings.pos.map { abs($0.x - (was.minX + 64)) < 0.01 } ?? false, "\(how): it stays where you put it, from \(what)")
       }
-      let was = panel.frame; expect(drag(28, 22, 2, 0).got == ["talk"] && panel.frame == was, "\(how): a shaky click on the lasso is a click"); expect(drag(430, 22, 2, 0).got == ["agents"] && panel.frame == was, "\(how): and on the name")
+      let was = panel.frame; expect(drag(28, 22, 2, 0).got == ["talk"] && panel.frame == was, "\(how): a shaky click on the lasso is a click"); expect(drag(wx, 28, 2, 0).got == ["agents"] && panel.frame == was, "\(how): and on the name")
       let (sx, sy) = speaker(0, 0); expect(drag(sx, sy, 0, 0.2).got.contains("again"), "\(how): a speaker is clicked"); bar.ui("again"); let s = drag(sx, sy, 40, 0.2); expect(s.moved == 0 && panel.frame == was, "\(how): it doesn't drag"); bar.ui("again")
       mouse(2, 2); expect(drag(2, 2, 40, 0).moved == 0 && panel.frame == was, "\(how): nor does the x"); mouse(200, 20)
     }
@@ -145,7 +148,7 @@ final class Dragged: NSObject, NSDraggingInfo {
     let link = [["kind": "say", "text": "See [this very page](https://example.com/x) for more."]]; bar.ui("idle", ["stopped": true]); bar.ui("chat", ["of": "t4 a", "items": link]); wait(0.5); r = words(0); let (lx, ly) = middle(".reply a"); got = []; select(lx - 20, lx + 20, ly); expect(got.isEmpty && bar.selected.count > 3 && "this very page".contains(bar.selected), "a drag that starts on a link selects: \(bar.selected) \(got)"); bar.unselect(); wait(0.2)
     // The cursor says what a press does.
     bar.ui("idle", ["stopped": true]); bar.ui("chat", ["of": "t3 a", "items": long]); wait(0.5); r = words(0); let cursor = { (x: Double, y: Double) -> NSCursor? in for _ in 0..<2 { mouse(x, y); wait(0.1) }; mouse(x, y); return cursors.last }
-    for (what, x, y, want) in [("the lasso", 23.0, 23.0, NSCursor.pointingHand), ("the name", 430, 22, .pointingHand), ("the x", 2, 2, .pointingHand), ("the top line", 200, 20, .openHand), ("words", r[0] + 40, r[2], .iBeam), ("a bubble's edge", r[0] - 8, r[2], .openHand), ("beside a bubble", 440, r[2], .openHand), ("the app below", -10, 60, .arrow)] { expect(cursor(x, y) == want, "the cursor on \(what)") }
+    for (what, x, y, want) in [("the lasso", 23.0, 23.0, NSCursor.pointingHand), ("the name", wx, 28, .pointingHand), ("the x", 2, 2, .pointingHand), ("the top line", 200, 20, .openHand), ("words", r[0] + 40, r[2], .iBeam), ("a bubble's edge", r[0] - 8, r[2], .openHand), ("beside a bubble", 440, r[2], .openHand), ("the app below", -10, 60, .arrow)] { expect(cursor(x, y) == want, "the cursor on \(what)") }
     // Small again: the same place, smoothly, with the newest exchange.
     bar.ui("chat", ["of": "t1 a", "items": (1...9).flatMap { [["kind": "you", "text": "Question \($0)"], ["kind": "say", "text": "Answer \($0)."]] }]); wait(0.5)
     if !bar.opened { _ = drag(60, 100, 0, 0) }; wait(0.5); f = panel.frame; bar.shrink(); var heights: [Double] = [], still = true
@@ -187,6 +190,45 @@ final class Dragged: NSObject, NSDraggingInfo {
     bar.ui("work", ["working": false, "doing": ""]); wait(0.4); expect(card().hasPrefix("workcard fin | DoneFinished in the background"), "Done, with a check: \(card())"); shot("work-done")
     wait(1.5); expect(card().contains("fading") || card().contains("folding") || card() == "undefined | ", "then it fades: \(card())"); wait(1.0); expect(card() == "undefined | " && abs(panel.frame.height - h0) < 2, "and folds away, the bar with it: \(card())")
     bar.ui("you", ["text": "And?", "of": "t7 a"]); bar.ui("work", ["working": true, "doing": "x"]); wait(0.3); expect(card() == "undefined | ", "not while your words are last: \(card())")
+    // One size (0.8.6), Spotlight's way: 640 wide in every state, its top where it was; only what's under the top line grows, down.
+    _ = js("ui.reset(); ui.idle({ stopped: true })"); bar.ui("chat", ["of": "t8 a", "items": [["kind": "you", "text": "Hi"], ["kind": "say", "text": "Hello."]]]); wait(0.5)
+    let top0 = panel.frame.maxY, lasso0 = lasso.frame
+    let states: [(String, () -> Void, () -> Void)] = [
+      ("typing", { bar.ui("type", ["key": "Right Option", "name": "calendar"]) }, { bar.ui("untype") }),
+      ("hold to talk", { bar.listening(true) }, { bar.listening(false) }),
+      ("hands-free", { bar.listening(true); bar.ui("handsFree", true) }, { bar.ui("handsFree", false); bar.listening(false) }),
+      ("a question", { bar.ui("ask", ["kind": "choice", "id": "q1", "summary": "Push?", "questions": [["question": "Push it?", "options": [["label": "Yes"], ["label": "No"]]]]]); bar.ui("asking", true) }, { bar.ui("asking", false); bar.ui("ask", ["kind": "none"]) }),
+      ("a reply", { bar.ui("you", ["text": "And?", "of": "t8 a"]); bar.ui("event", ["ev": "text", "text": "A reply long enough to take two lines in the bar, which is what a reply arriving does to it, and no more."]); bar.ui("event", ["ev": "done"]) }, {})]
+    for (what, on, off) in states {
+      on(); wait(0.5)
+      expect(panel.frame.width == 640 + 48, "\(what): 640 wide (\(panel.frame.width - 48))"); expect(abs(panel.frame.maxY - top0) < 0.01, "\(what): its top stays put"); expect(lasso.frame == lasso0, "\(what): the lasso stays put")
+      expect((js("document.getElementById('row').offsetHeight") as? Int) == 56, "\(what): the same top line")
+      if what == "a question" { expect((js("document.getElementById('ask').offsetHeight") as? Int ?? 0) > 40 && !panel.canBecomeKey, "a question shows by itself, without the keyboard"); shot("ask") }
+      if what == "typing" { shot("typing") } else if what == "hands-free" { shot("handsfree") } else if what == "a reply" { shot("reply") }
+      off(); wait(0.3)
+    }
+    expect(js("getComputedStyle(document.getElementById('card')).transitionDuration") as? String == "0.12s, 0.12s, 0.12s", "it comes in within 120 ms: \(js("getComputedStyle(document.getElementById('card')).transitionDuration") ?? "")")
+    // No flicker when it opens (0.8.6): the window is see-through until the page has drawn what it opens to, at the size that has,
+    // then a pure 120 ms fade. Frames every 16 ms: the window's alpha and size, and what the page shows at that moment.
+    do {
+      bar.ui("chat", ["of": "t9 a", "items": [["kind": "you", "text": "Old question"], ["kind": "say", "text": "Old answer."]]]); bar.show(); wait(0.5); bar.hide(); wait(0.3)
+      let new = (1...6).flatMap { [["kind": "you", "text": "New question \($0)"], ["kind": "say", "text": "New answer \($0), long enough to need a second line in the bar when it's shown."]] }
+      var frames: [(t: Double, alpha: Double, h: Double, w: Double, page: String)] = []; let t0 = ProcessInfo.processInfo.systemUptime
+      bar.ui("reset"); bar.show(); let first = panel.alphaValue; bar.ui("chat", ["of": "t10 a", "items": new]); bar.ui("type", ["key": "Right Option", "name": "calendar"])
+      for _ in 0..<25 {
+        let a = panel.alphaValue, f = panel.frame, t = ProcessInfo.processInfo.systemUptime - t0
+        (panel.contentView as! WKWebView).evaluateJavaScript("document.querySelector('#feed > .you')?.textContent + '|' + document.getElementById('card').className + '|' + getComputedStyle(document.getElementById('card')).opacity") { v, _ in frames.append((t, a, f.height, f.width, v as? String ?? "")) }
+        wait(0.016)
+      }
+      wait(0.2); let end = panel.frame
+      let seen = frames.filter { $0.alpha > 0.001 }
+      expect(first == 0, "it's put up see-through")
+      expect(!seen.isEmpty && seen.allSatisfy { $0.h == end.height && $0.w == 640 + 48 && $0.page.hasPrefix("New question 1|") && !$0.page.contains("away") && $0.page.hasSuffix("|1") }, "once it can be seen, it's already as it ends up: \(frames.map { String(format: "%.0fms a%.2f h%.0f %@", $0.t * 1000, $0.alpha, $0.h, $0.page) })")
+      expect(zip(frames, frames.dropFirst()).allSatisfy { $0.alpha <= $1.alpha + 0.001 }, "and only fades in, never back")
+      expect(panel.alphaValue == 1 && (frames.first { $0.alpha >= 0.999 }?.t ?? 1) < 0.25, "in full within a quarter second: \(frames.map { String(format: "%.0f:%.2f", $0.t * 1000, $0.alpha) })")
+      print("opens: " + frames.map { String(format: "%.0fms %.2f", $0.t * 1000, $0.alpha) }.joined(separator: ", "))
+      bar.ui("untype"); bar.hide(); panel.alphaValue = 0; panel.orderFrontRegardless()
+    }
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }
 }
