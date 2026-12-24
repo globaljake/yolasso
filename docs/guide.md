@@ -73,6 +73,17 @@ what went on. Questions you answered show as a line too ("You answered …").
 Click the conversation to open it and scroll through all of it. When nothing has happened for 15 seconds, it's small again and then
 goes away as usual.
 
+**Orb style:** in **Settings… → General → Display → Style**, choose **Orb** instead of **Spotlight bar**. The change takes effect
+straight away. The key, the gestures and the messages are the same; only where they show changes:
+
+- A small dot sits at the bottom right of your screen. It is bigger and blue while your agent works, and bigger and yellow when it
+  needs you. Click it to type, as with a tap of your key.
+- While you talk, the edges of your screen glow, brighter the louder you are, and the dot swells. Hands-free, the dot has a lock on it.
+  Clicks go through the glow. With **Reduce motion** turned on in macOS, the glow stays still.
+- Replies, questions and the chat you type in open in a card above the dot. The line you type in is at the bottom of the card. A
+  reply goes away after a few seconds unless your mouse is on it. A question stays until it's answered or you press Esc.
+- The card stays by the dot: you can't drag it.
+
 **Update:** **Settings… → About** says when there's a new version, and **Update and restart** puts it in. It looks once a day, which
 you can turn off there. From 0.6 or older, quit Yo Lasso and do steps 1 and 2 again, and step 3 if macOS asks. Either way your
 settings and your phone's link stay.
