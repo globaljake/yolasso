@@ -4,9 +4,11 @@
 
 [Website](https://yolasso.app) · [Download for Mac](https://github.com/globaljake/yolasso/releases/latest) · [iPhone app](https://apps.apple.com/app/id6849991523) · [Guide](docs/guide.md) · [Privacy](https://yolasso.app/privacy/)
 
-Yo Lasso is a free, open-source Mac menu-bar app, with an iPhone app, for talking out loud with your coding agents. Hold a key, say
-what you want, and keep looking at the app you're in. Yo Lasso passes your words to an agent session you have open in
-[Rex](https://www.superlogical.com/rex) or [Herdr](https://herdr.dev), like Claude Code, and reads you a short answer.
+Wish you could reach your agents outside the terminal? Yo Lasso turns every agent running in
+[Rex](https://www.superlogical.com/rex) and [Herdr](https://herdr.dev) into an assistant you can talk to. Out on a walk or deep in
+an edit, there's now an easier way to chat.
+
+Yo Lasso is a free, open-source Mac menu-bar app, with an iPhone app.
 
 ![Demo: a web page is open on a Mac, with the Yo Lasso bar at the top of the screen. You ask for a bigger headline, dark green, and an order button, and the page changes after each one.](docs/talk-and-watch-it-change.gif)
 
