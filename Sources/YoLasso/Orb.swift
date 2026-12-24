@@ -186,6 +186,7 @@ enum GlowLook {
   private let ball = CALayer(), shine = CAGradientLayer(), mark = CALayer(), lock = CALayer()
   private var hover = false, lv = 0.0, heardAt = 0.0
   private(set) var size = 14.0
+  var wearsLasso: Bool { mark.opacity > 0 }      // only on the big dot, with the card up or while you talk
   // idle | working | needs; up: the card is on the screen; live: you're talking; locked: hands-free.
   var status = "idle" { didSet { if status != oldValue { draw() } } }
   var up = false { didSet { if up != oldValue { draw() } } }
@@ -204,7 +205,8 @@ enum GlowLook {
     view.click = { [weak self] in self?.click() }; view.hovered = { [weak self] on in self?.hover = on; self?.draw() }; view.radius = { [weak self] in (self?.size ?? 14) / 2 }
     let root = view.layer!
     ball.shadowColor = .black; ball.shadowOpacity = 0.4; ball.shadowRadius = 5; ball.shadowOffset = CGSize(width: 0, height: -2); root.addSublayer(ball)
-    shine.type = .radial; shine.startPoint = CGPoint(x: 0.35, y: 0.7); shine.endPoint = CGPoint(x: 0.85, y: 0.15); shine.colors = [CGColor(gray: 1, alpha: 0.4), CGColor(gray: 1, alpha: 0)]; shine.masksToBounds = true; ball.addSublayer(shine)
+    shine.type = .radial; shine.startPoint = CGPoint(x: 0.35, y: 0.7); shine.endPoint = CGPoint(x: 0.923, y: 0.127);      // the playground's: from 35 % 30 %, gone at 60 % of the way to the far corner
+    shine.colors = [CGColor(gray: 1, alpha: 0.4), CGColor(gray: 1, alpha: 0)]; shine.masksToBounds = true; ball.addSublayer(shine)
     // The lasso on it, in ink: the menu-bar icon, which is a template (its shape in black).
     if let img = Bundle.main.url(forResource: "menubar", withExtension: "png").flatMap(NSImage.init(contentsOf:))?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
       let m = CALayer(); m.contents = img; m.contentsGravity = .resizeAspect; m.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -243,11 +245,13 @@ enum GlowLook {
     ball.bounds = CGRect(x: 0, y: 0, width: size, height: size); ball.position = c; ball.cornerRadius = size / 2; ball.backgroundColor = color
     ball.opacity = up || live || busy || hover ? 1 : 0.55
     ball.transform = CATransform3DMakeScale(scale, scale, 1)
-    ball.shadowColor = live ? color : .black; ball.shadowOpacity = live ? 0.9 : 0.4; ball.shadowRadius = live ? 10 + lv * 15 : 5
+    ball.shadowColor = live ? color : .black; ball.shadowOpacity = live ? 0.9 : 0.4; ball.shadowRadius = live ? (10 + lv * 15) / 2 : 5      // a layer's radius is half a CSS blur: the playground's 10 + 15 × voice px
     shine.frame = ball.bounds; shine.cornerRadius = size / 2
-    let g = size >= 40 ? size / 2 : 0
+    // The lasso only on the big dot, while the card is up or you talk. Sitting there (at rest, working, needs you) it's a plain dot (0.8.12).
+    let g = up || live ? size / 2 : 0
     mark.frame = CGRect(x: (size - g) / 2, y: (size - g) / 2, width: g, height: g); mark.mask?.frame = mark.bounds; mark.opacity = g > 0 ? 1 : 0
-    lock.position = CGPoint(x: c.x + size / 2 * 0.72 + 2, y: c.y + size / 2 * 0.72 + 2); lock.opacity = live && locked ? 1 : 0
+    let o = (size / 2 * 0.72 + 2) * scale      // the lock rides on the dot as it swells, as in the playground
+    lock.position = CGPoint(x: c.x + o, y: c.y + o); lock.transform = CATransform3DMakeScale(scale, scale, 1); lock.opacity = live && locked ? 1 : 0
     CATransaction.commit()
     view.setAccessibilityValue(live ? (locked ? "Listening, hands-free" : "Listening") : ["working": "Working", "needs": "Needs you"][status] ?? "Ready")
   }

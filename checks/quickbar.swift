@@ -158,7 +158,7 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     let grab = { (w: NSWindow) -> CGImage? in grabber?(.null, 1 << 3, UInt32(w.windowNumber), 1 | 1 << 3)?.takeRetainedValue() }      // just that window, as drawn, at full resolution
     let orbShot = { (name: String) in
       guard CommandLine.arguments.count > 1 else { return }
-      _ = js("document.getElementById('card').style.animation = 'none'; document.getElementById('card').style.transition = 'none'; document.querySelectorAll('.thrown').forEach((e) => e.classList.remove('thrown')); 1"); wait(0.7)
+      _ = js("document.getElementById('card').style.animation = 'none'; document.getElementById('card').style.transition = 'none'; document.getElementById('dot').style.transition = 'none'; document.querySelectorAll('.thrown').forEach((e) => e.classList.remove('thrown')); 1"); wait(0.7)
       var card: NSImage?, done = !bar.visible; if bar.visible { bar.picture { card = $0; done = true } }; while !done { wait(0.05) }
       let pic = NSImage(size: off.size); pic.lockFocus(); let all = NSRect(origin: .zero, size: off.size)
       NSGradient(colors: [NSColor(srgbRed: 0.08, green: 0.1, blue: 0.18, alpha: 1), NSColor(srgbRed: 0.04, green: 0.05, blue: 0.09, alpha: 1)])!.draw(in: all, angle: -70)
@@ -175,18 +175,20 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
       if bar.dot.visible { put(grab(bar.dot.panel), bar.dot.panel.frame) }
       pic.unlockFocus()
       if let t = pic.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[1] + "/orb-\(name).png")) }
-      _ = js("document.getElementById('card').style.animation = ''; document.getElementById('card').style.transition = ''; 1")
+      _ = js("document.getElementById('card').style.animation = ''; document.getElementById('card').style.transition = ''; document.getElementById('dot').style.transition = ''; 1")
     }
     let with = { (name: String) in bar.ui("who", ["name": name]); bar.ui("agents", ["current": name, "list": [["terminal": name, "name": name, "status": "idle", "place": ""]]]); type("") }
     bar.ui("reset"); with("yolasso"); bar.ui("idle", ["stopped": true]); bar.hide(); wait(0.2)
     bar.style = "orb"; wait(0.3)
     expect(js("document.body.classList.contains('orb') ? 1 : 0") == "1", "orb: the page knows")
     expect(bar.dot.visible && !bar.visible && bar.dot.size == 14, "at rest: only the dot, small"); orbShot("1-rest")
-    bar.status("working"); wait(0.4); expect(bar.dot.size == 40, "an agent working: the dot is bigger"); orbShot("2-rest-working"); bar.status("idle")
+    expect(!bar.dot.wearsLasso, "at rest: a plain dot, no lasso")
+    bar.status("working"); wait(0.4); expect(bar.dot.size == 40 && !bar.dot.wearsLasso, "an agent working: the dot is bigger, still plain"); orbShot("2-rest-working")
+    bar.status("needs"); wait(0.4); expect(bar.dot.size == 40 && !bar.dot.wearsLasso, "it needs you: big and plain"); orbShot("2b-rest-needs"); bar.status("idle")
     // A reply: a card above the dot, your words and its answer, that asks to go after the time to read it (Talk.putAway, unless the mouse is on it).
     bar.ui("chat", ["of": "t1 o", "items": [["kind": "you", "text": "Is 0.8.7 up on the website yet?"], ["kind": "say", "text": "Yes. **0.8.7** has been on yolasso.app since 9:30, and the appcast points at it."]]]); bar.show(); wait(0.5)
     expect(atBottom() && above("#feed", "#row") && shown("#feed"), "a reply: the card's line at the bottom, the conversation above it")
-    expect(bar.dot.size == 52, "the dot is big while the card is up")
+    expect(bar.dot.size == 52 && bar.dot.wearsLasso, "the dot is big while the card is up, with the lasso on it")
     rests = 0; bar.ui("rest", 300); wait(0.5); expect(rests == 1, "it asks to go once the reply's been read")
     orbShot("3-reply"); bar.ui("away"); wait(0.3); expect(js("document.getElementById('card').classList.contains('away') ? 1 : 0") == "1", "and fades"); bar.hide(); wait(0.2)
     // It needs you: the question, to click or answer with 1–9; it doesn't ask to go.
