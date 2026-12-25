@@ -55,7 +55,7 @@ window.fetch = async (u, o) => {
   if (localStorage.getItem('test-reset') && p.pathname !== '/ping') return { ok: false, status: 403 };      // its key was reset
   if (p.pathname === '/computers') return ok({ here: 'Mac', computers: location.hostname.startsWith('studio') ? S.computers ?? null : null });
   if (p.pathname === '/visit') { const l = (S.links ?? {})[JSON.parse(o.body).origin]; return l ? ok({ link: l }) : { ok: false, status: 404 }; }
-  if (p.pathname === '/herd') return ok({ machine: 'Mac', agents: S.agents ?? [A, B], picked: S.nobody ? null : P, voices: [{ name: 'Harper', about: 'Warm' }, { name: 'Miles', about: 'Deep' }], voice: 'Harper', page: '__PAGE__' });
+  if (p.pathname === '/herd') return ok({ machine: S.machine ?? 'Mac', agents: S.agents ?? [A, B], picked: S.nobody ? null : P, voices: [{ name: 'Harper', about: 'Warm' }, { name: 'Miles', about: 'Deep' }], voice: 'Harper', page: '__PAGE__' });
   if (p.pathname === '/talk' && (S.empty ?? []).includes(p.searchParams.get('t'))) return ok({ id: '', at: 0, items: [], said: '', last: '' });
   if (p.pathname === '/talk') return ok({ id: S.sid, at: S.items.length, items: S.items, said: '', last: '' });
   if (p.pathname === '/watch') return ok({ id: S.sid, at: S.watch.length, items: S.watch.slice(at), fresh: !at, running: S.running, status: S.status });
@@ -356,13 +356,15 @@ window.fetch = async (u, o) => {
     _ = js("S.empty = []; S.agents = null"); load("https://phone2.example/?k=x"); _ = js("")
     _ = js("S.nobody = true; localStorage.removeItem('dest'); dest = null; loadAgents()"); soon("dest?.terminal === 't2'", "first time: the one that needs you")
     _ = js("S.agents = [{ ...A, since: 5 }, { ...A, terminal: 't4', name: 'busy one', since: 9 }]; dest = null; loadAgents()"); soon("dest?.terminal === 't4'", "or the one that did something last"); _ = js("S.agents = null; S.nobody = false; setDest(A); show()")
-    // Open agents: by computer, each one's in its own card under its name ("This Mac" for this one), the most recently active
+    // Open agents: by computer, each one's in its own card under its name (this one by its /herd name, never "This Mac"), the most recently active
     // first, and the computer with the most recently active agent first. One computer still has its title.
     let byPc = "[...$('panel').querySelectorAll('h2')].map((h) => h.textContent + ': ' + [...h.nextElementSibling.querySelectorAll('.row b')].map((b) => b.textContent).join(', ')).join(' | ')"
     _ = js("S.agents = [{ ...A, name: 'notes', terminal: 'a1', active: 100 }, { ...A, name: 'weight', terminal: 'a2', machine: 'my-pc', active: 500 }, { ...A, name: 'trading', terminal: 'a3', active: 300 }, { ...A, name: 'general', terminal: 'a4', machine: 'my-pc', active: 200 }]; loadAgents()")
     soon("agents.length === 4", "four agents"); _ = js("openSheet('herd')")
-    expect(text(byPc) == "my-pc: weight, general | This Mac: trading, notes", "by computer, newest first: \(text(byPc))"); expect(yes("$('panel').querySelectorAll('.rows').length === 2"), "a card each")
-    _ = js("closeSheet(); S.agents = [{ ...A, active: 1 }]; loadAgents()"); soon("agents.length === 1", "one agent"); _ = js("openSheet('herd')"); expect(text(byPc) == "This Mac: calendar", "one computer: still its title: \(text(byPc))")
+    expect(text(byPc) == "my-pc: weight, general | Mac: trading, notes", "by computer, newest first: \(text(byPc))"); expect(yes("$('panel').querySelectorAll('.rows').length === 2"), "a card each")
+    _ = js("closeSheet(); S.agents = [{ ...A, active: 1 }]; loadAgents()"); soon("agents.length === 1", "one agent"); _ = js("openSheet('herd')"); expect(text(byPc) == "Mac: calendar", "one computer: still its title: \(text(byPc))")
+    // Served from a Linux computer: its own agents under its own name (one showed as "This Mac").
+    _ = js("closeSheet(); S.machine = 'linux-box'; loadAgents()"); soon("computer === 'linux-box'", "its name"); _ = js("openSheet('herd')"); expect(text(byPc) == "linux-box: calendar", "a Linux computer's own name: \(text(byPc))"); _ = js("S.machine = undefined")
     _ = js("closeSheet(); S.agents = null; loadAgents()"); soon("agents.length === 2", "and back")
     // After the page opens again mid-reply (your words are last): the dots, while it works, and no working card.
     _ = js("window.ry = add('you', 'Still there?'); S.status = 'working'; lookIn()"); soon("document.querySelector('#feed .wait')", "dots while it works"); expect(!yes("document.querySelector('.workcard')"), "never the card with the dots")

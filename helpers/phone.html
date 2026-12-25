@@ -393,9 +393,9 @@ __SYNC__
   const ago = (ms, now = Date.now()) => { const m = Math.floor((now - ms) / 60000); return !ms || m < 1 ? '' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`; };
   const isDest = (x) => x.terminal === dest?.terminal;
   const placeOf = (x) => (x.space ? `in ${x.space}` + (x.machine ? ` on ${x.machine}` : '') : `on ${x.machine || computer || 'your computer'}`);
-  // Open agents, by computer: each one's own under its name ("This Mac" for the one serving this page), the most recently
-  // active first, and the computer whose agent was active last first.
-  const byMachine = (list) => by([...list].sort((a, b) => (b.active ?? b.since ?? 0) - (a.active ?? a.since ?? 0)), (x) => x.machine || 'This Mac');
+  // Open agents, by computer: each one's own under its name (the one serving this page by the name its /herd gives, which may
+  // be a Linux computer: never "This Mac"), the most recently active first, and the computer whose agent was active last first.
+  const byMachine = (list) => by([...list].sort((a, b) => (b.active ?? b.since ?? 0) - (a.active ?? a.since ?? 0)), (x) => x.machine || computer || 'This computer');
   const by = (list, f) => { const m = new Map(); for (const x of list) m.set(f(x), [...(m.get(f(x)) ?? []), x]); return [...m]; };
   const statusNow = () => (busy || work === 'busy' ? 'working' : work ? 'done' : doing || agents.find(isDest)?.status || '');      // the working card is newer than the list
   // Who, and how it's doing, and where.
@@ -552,7 +552,7 @@ __SYNC__
   async function loadComputers() {
     try {
       const r = await call(api('/computers'), { signal: AbortSignal.timeout(5000) }), { here, computers: l } = r.ok ? await r.json() : {}; if (!Array.isArray(l) || !NET) return;
-      hub = true; store('computers', (computers = merge([{ name: String(here || 'This Mac').slice(0, 80), origin: HERE }, ...tidy(l).filter((c) => !isHere(c))], computers))); drawPanel();
+      hub = true; store('computers', (computers = merge([{ name: String(here || computer || 'This computer').slice(0, 80), origin: HERE }, ...tidy(l).filter((c) => !isHere(c))], computers))); drawPanel();
     } catch {}
   }
   // A page can't tell if another computer is awake, so it asks first, with no key. One that doesn't answer leaves you here, and
