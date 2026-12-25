@@ -99,11 +99,37 @@ final class Dragged: NSObject, NSDraggingInfo {
       let (sx, sy) = speaker(0, 0); expect(drag(sx, sy, 0, 0.2).got.contains("again"), "\(how): a speaker is clicked"); bar.ui("again"); let s = drag(sx, sy, 40, 0.2); expect(s.moved == 0 && panel.frame == was, "\(how): it doesn't drag"); bar.ui("again")
       mouse(2, 2); expect(drag(2, 2, 40, 0).moved == 0 && panel.frame == was, "\(how): nor does the x"); mouse(200, 20)
     }
-    // It gets taller in your hand, and a swipe doesn't count there.
+    // It gets taller in your hand.
     hand = .zero; var f = panel.frame; send(.leftMouseDown, at(200, 20)); hand.x = 30; send(.leftMouseDragged, at(200, 20)); bar.ui("event", ["ev": "error", "text": "No."]); bar.ui("reset"); wait(0.5); expect(panel.frame.minX == f.minX + 30 && panel.frame.maxY == f.maxY && panel.frame.height < f.height, "a new height doesn't pull it out of your hand")
-    got = []; let wheel = { (n: Int) in for _ in 0..<n { panel.sendEvent(NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: 9, wheel3: 0)!)!) } }
-    wheel(5); wait(0.3); expect(!got.contains("swipe"), "no swipe while you drag"); send(.leftMouseUp, at(200, 20))
+    send(.leftMouseUp, at(200, 20))
     expect(!panel.canBecomeKey && !panel.isKeyWindow, "dragging doesn't take the keyboard")
+    // Two fingers on the trackpad, slow or a flick, any way: the card stays where it is and stays up. An open conversation scrolls.
+    let scroll = { (x: Double, y: Double, dx: Int32, dy: Int32, n: Int) in
+      let p = panel.convertPoint(toScreen: at(x, y)), h = NSScreen.screens.first?.frame.maxY ?? 0
+      for i in 0..<n {
+        let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)!
+        e.location = CGPoint(x: p.x, y: h - p.y); e.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(i == 0 ? 1 : i == n - 1 ? 4 : 2))
+        panel.sendEvent(NSEvent(cgEvent: e)!)
+      }
+      wait(0.4)
+    }
+    do {
+      bar.ui("chat", ["of": "t1 a", "items": (1...9).flatMap { [["kind": "you", "text": "Question \($0)"], ["kind": "say", "text": "Answer \($0), long enough to fill a line of the bar and go on to the next one."]] }]); bar.ui("spoken"); wait(1)
+      expect(bar.opened, "open, to scroll"); let (fx, fy) = middle(".reply"); let home = panel.frame; got = []
+      // The page lets a wheel over an open conversation scroll it (WebKit doesn't scroll a window off the screen for an event sent here).
+      let wheelKept = { (sel: String) -> Bool in var r: Any?, done = false; (panel.contentView as! WKWebView).evaluateJavaScript("(() => { const e = new WheelEvent('wheel', { cancelable: true, bubbles: true, deltaY: 60 }); document.querySelector('\(sel)').dispatchEvent(e); return e.defaultPrevented ? 0 : 1 })()") { v, _ in r = v; done = true }; while !done { wait(0.01) }; return r as? Int == 1 }
+      expect(wheelKept("#feed .reply"), "open: two fingers on the conversation scroll it"); expect(!wheelKept("#row"), "open: and not the page on the top line")
+      for (dx, dy, n) in [(Int32(0), Int32(-80), 4), (90, 0, 4), (-200, 0, 2), (0, 300, 2), (150, -150, 6)] {
+        scroll(fx, fy, dx, dy, n); scroll(200, 20, dx, dy, n)
+        expect(panel.frame == home && panel.alphaValue == 0 && panel.isVisible, "open: a scroll (\(dx), \(dy)) leaves the card where it is: \(panel.frame) \(home)")
+      }
+      bar.ui("glance"); wait(0.4); let glance = panel.frame; expect(!wheelKept("#feed .reply"), "glancing: the page doesn't scroll")
+      for (dx, dy, n) in [(Int32(0), Int32(-80), 4), (90, 0, 4), (-200, 0, 2), (0, 300, 2)] {
+        scroll(60, 130, dx, dy, n); scroll(200, 20, dx, dy, n)
+        expect(panel.frame == glance && panel.isVisible, "glancing: a scroll (\(dx), \(dy)) leaves the card where it is: \(panel.frame) \(glance)")
+      }
+      expect(got.isEmpty, "and none of it tells the app anything: \(got)")
+    }
     // A screen that's gone.
     let was = Settings.pos!; bar.screens = { [NSRect(x: 0, y: 0, width: 1440, height: 900)] }; expect(bar.seen(was) == nil && bar.seen(.init(x: 1400, y: was.y)) == nil && bar.seen(.init(x: -300, y: 200)) != nil, "it's never out of reach"); bar.screens = { [NSRect(x: -40000, y: -40000, width: 80000, height: 80000)] }; expect(bar.seen(was) == was, "and back where you had it")
     // A link opens, and that's all: the conversation stays closed. Pressing on it and moving is still a drag. The right button is for copying.
@@ -227,8 +253,32 @@ final class Dragged: NSObject, NSDraggingInfo {
       expect(zip(frames, frames.dropFirst()).allSatisfy { $0.alpha <= $1.alpha + 0.001 }, "and only fades in, never back")
       expect(panel.alphaValue == 1 && (frames.first { $0.alpha >= 0.999 }?.t ?? 1) < 0.25, "in full within a quarter second: \(frames.map { String(format: "%.0f:%.2f", $0.t * 1000, $0.alpha) })")
       print("opens: " + frames.map { String(format: "%.0fms %.2f", $0.t * 1000, $0.alpha) }.joined(separator: ", "))
-      bar.ui("untype"); bar.hide(); panel.alphaValue = 0; panel.orderFrontRegardless()
+      bar.ui("untype"); bar.hide(); wait(0.3); panel.alphaValue = 0; panel.orderFrontRegardless()
     }
+    // Going (0.8.16): as smooth as coming. The window fades over 180 ms in many small steps, never back; its size and what the page
+    // shows stay as they were until it's gone (an open conversation stays open), and the Orb's card lifts meanwhile. Then it rests.
+    let closes = { (orb: Bool) in
+      bar.ui("chat", ["of": "t11 a", "items": (1...4).flatMap { [["kind": "you", "text": "Close question \($0)"], ["kind": "say", "text": "Close answer \($0)."]] }]); bar.show(); wait(0.6)
+      _ = js("document.getElementById('feed').click(); 1"); wait(0.5); expect(bar.opened && panel.alphaValue == 1, "\(orb): open, to close")
+      let home = panel.frame, t0 = ProcessInfo.processInfo.systemUptime; var frames: [(t: Double, alpha: Double, f: NSRect, shown: Bool, page: String)] = []
+      bar.hide()
+      for _ in 0..<20 {
+        let a = panel.alphaValue, f = panel.frame, v = panel.isVisible, t = ProcessInfo.processInfo.systemUptime - t0
+        (panel.contentView as! WKWebView).evaluateJavaScript("document.body.classList.contains('open') + '|' + document.getElementById('card').className") { r, _ in frames.append((t, a, f, v, r as? String ?? "")) }
+        wait(0.016)
+      }
+      wait(0.1); let seen = frames.filter { $0.shown && $0.alpha > 0.001 }
+      expect(seen.count >= 6 && Set(seen.map { ($0.alpha * 100).rounded() }).count >= 6, "\(orb): it fades out in many steps: \(frames.map { String(format: "%.0f:%.2f", $0.t * 1000, $0.alpha) })")
+      expect(zip(frames, frames.dropFirst()).allSatisfy { $0.alpha >= $1.alpha - 0.001 }, "\(orb): and only fades out, never back")
+      expect(seen.allSatisfy { $0.f == home && $0.page.hasPrefix("true|") && !$0.page.contains("away") && $0.page.contains("lift") == orb }, "\(orb): nothing in it changes while it fades\(orb ? ", but the lift" : ""): \(seen.map { "\($0.f.height) \($0.page)" })")
+      expect(panel.ignoresMouseEvents || !panel.isVisible, "\(orb): clicks go through it meanwhile")
+      expect(!panel.isVisible && (frames.first { !$0.shown }?.t ?? 1) < 0.26, "\(orb): gone in a quarter second: \(frames.map { String(format: "%.0f:%@", $0.t * 1000, $0.shown ? "up" : "gone") })")
+      let after = js("document.body.classList.contains('open') + '|' + document.getElementById('card').className") as? String ?? ""
+      expect(!bar.opened && after.hasPrefix("false|") && after.contains("away") && !after.contains("lift"), "\(orb): then it rests, glancing: \(after)")
+      print("closes\(orb ? " (orb)" : ""): " + frames.map { String(format: "%.0fms %.2f", $0.t * 1000, $0.alpha) }.joined(separator: ", "))
+      got = []
+    }
+    closes(false); panel.alphaValue = 0; panel.orderFrontRegardless()
     // The Orb (0.8.8, Orb.swift), on a made-up screen far off this one: the card at the bottom right above its dot, its line at the
     // bottom; the dot there at rest too; while you talk, a glow over each screen that clicks go through and that never takes the keyboard.
     do {
@@ -265,9 +315,7 @@ final class Dragged: NSObject, NSDraggingInfo {
           expect(frames.last.map { abs($0[1] - fin[0]) < 1 && abs($0[4] - fin[3]) < 1 } == true, "and ends where the card stays")
         }
         expect(panel.alphaValue > 0.99, "its window is there at once: \(panel.alphaValue)")
-        wait(0.3); bar.hide(); wait(0.06)
-        expect(panel.isVisible && panel.ignoresMouseEvents && js("document.getElementById('card').classList.contains('away')") as? Bool == true, "closing: the card fades with a lift while its window lets clicks through")
-        wait(0.3); expect(!panel.isVisible, "and then the window goes")
+        wait(0.3); closes(true)
         bar.show(); wait(0.6)
       }
       expect(panel.frame.width == 400 + 48 && panel.frame.maxX == off.maxX - 20 + 24 && panel.frame.minY == off.minY + 84 - 24, "orb: 400 wide at the bottom right, 12 over the big dot: \(panel.frame)")
@@ -311,7 +359,7 @@ final class Dragged: NSObject, NSDraggingInfo {
       expect(js("document.body.classList.contains('orb')") as? Bool == false && panel.frame.width == 640 + 48 && !bar.dot.visible, "Spotlight again: 640 wide, no dot")
       expect(abs(lasso.convert(lasso.bounds, to: nil).midY - (panel.frame.height - 53)) < 1, "and the lasso on its line at the top again")
       bar.listening(true); wait(0.3); expect(!bar.glow.on, "no glow in the Spotlight bar"); bar.listening(false)
-      bar.hide(); panel.alphaValue = 0; panel.orderFrontRegardless()
+      bar.hide(); wait(0.3); panel.alphaValue = 0; panel.orderFrontRegardless()
     }
     print(failed ? "failed" : "ok"); exit(failed ? 1 : 0)
   }

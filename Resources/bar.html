@@ -73,7 +73,7 @@
   #feed > .sysline.outside, #feed > .sysline.answer { white-space: normal; max-width: 86%; } #feed > .sysline.answer b { color: #c8cdd8; }
   .sysline .recap { display: block; margin-top: 3px; font-style: italic; opacity: .85; }
   .sysline .catch { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 11px; border: 1px solid #343a48; border-radius: 13px; background: transparent; color: var(--yel); font: 600 11.5px -apple-system, system-ui; cursor: pointer; }
-  .sysline .catch { display: flex; width: max-content; margin: 6px auto 0; } .sysline .catch:hover { background: #1b1e26; } .sysline .catch[hidden] { display: none; }
+  .sysline .catch { display: flex; width: max-content; margin: 7px auto 0; } .sysline .catch:hover { background: #1b1e26; } .sysline .catch[hidden] { display: none; }
   #feed > .dlv { flex: none; align-self: flex-end; margin: 2px 34px 0 0; color: var(--dim); font-size: 11px; line-height: 15px; }
   #feed > .hid, body:not(.typing):not(.open) #feed > :is(.stamp, .dlv) { display: none; }
   /* a reaction on its top corner, as in Messages, with the two little bubbles toward the message */
@@ -219,6 +219,8 @@
   .orb #card.grow { animation: grow .24s cubic-bezier(.22, 1.18, .4, 1) backwards; }
   @keyframes grow { from { transform: scale(.15); opacity: 0; } 45% { opacity: 1; } }
   .orb #card.away { transform: translateY(-6px); transition: opacity .18s ease-in, transform .18s ease-in; }
+  /* Closing (Bar.swift hide, 0.8.16): its window fades, and the Orb's card lifts 6 pt meanwhile, on its own layer so nothing repaints. */
+  .orb #card { will-change: transform; } .orb #card.lift { transform: translateY(-6px); transition: transform .18s ease-in; }
   /* 0.8.12: the rest of the card as in the playground (its "Black vignette (0.8.11)"): its glass and edge, the line, the bubbles,
      the question, the lists and the keys. Only the shadow stays the bar's: the playground's 50 px one doesn't fit in the window's
      24 px around the card (PAD), and would end in a hard edge. */
@@ -239,6 +241,8 @@
   /* the conversation: the playground's bubbles, filled from the start, round with a small tail; no rope */
   .orb #feed, .orb.typing #feed { padding: 0 16px; }
   .orb #feed > :is(.you, .reply) { max-width: 80%; margin-top: 9px; padding: 8px 14px; border-radius: 19px; background: var(--fill); font-size: 14.5px; line-height: 1.4; }
+  /* the terminal's line (0.8.16): the bubbles' gap over it, and 12 clear under its Catch me up, before the Working card */
+  .orb #feed > .sysline { margin-top: 6px; } .orb #feed:has(> .sysline:last-child) { padding-bottom: 12px; }
   .orb #feed > :first-child, .orb:not(.typing):not(.open) #feed > .you:not(.past) { margin-top: 0; } .orb #feed > .reacted { margin-top: 28px; }
   .orb .you { border-bottom-right-radius: 5px; } .orb .reply { --fill: #1c1f27; border-bottom-left-radius: 5px; }
   .orb :is(.you, .reply) > :is(.back, .rope) { display: none; }
@@ -590,11 +594,12 @@ __SYNC__
     // The Spotlight bar or the Orb (Bar.swift style): only where things are differs.
     style(s) { document.body.classList.toggle('orb', s === 'orb'); showKeys(); resize(); },
     away() { $('card').classList.add('away'); },
+    lift(on) { const c = $('card'); c.classList.toggle('lift', on); if (!on) { c.style.transition = 'none'; c.offsetWidth; c.style.transition = ''; } },      // back without a slide: its window is gone
     // It came up by itself for a question (Talk.swift needsYou): the question under its top line, to click, without the keyboard.
     asking(on) { document.body.classList.toggle('asking', on); if (on && !typing) say('idle', `${who || 'Your agent'} needs you`); else if (!typing) say('idle', HINT); showAsk(); resize(); },
     // Coming onto the screen (Bar.swift show): from see-through, so it fades and scales in, whatever comes next.
     // Coming onto the screen (Bar.swift show), after what it's to show: drawn at once, as it ends up, and how tall that is. The window fades.
-    appear() { const c = $('card'); c.style.transition = 'none'; c.classList.remove('away'); c.classList.remove('grow'); layout();
+    appear() { const c = $('card'); c.style.transition = 'none'; c.classList.remove('away', 'grow', 'lift'); layout();
       if (document.body.classList.contains('orb')) { void c.offsetWidth; c.classList.add('grow'); }      /* the Orb's: out of the dot */
       const h = c.offsetHeight; c.offsetHeight; requestAnimationFrame(() => { c.style.transition = ''; }); setTimeout(() => { c.style.transition = ''; }, 50); post({ h }); return h; },
     who(m) { $('who').textContent = m.name; $('who').setAttribute('aria-label', `Talking to ${m.name}. Switch agent`); post({ name: $('card').getBoundingClientRect().right - $('tb').getBoundingClientRect().left }); },      // the name and the speaker: a click there doesn't take the keyboard
@@ -710,30 +715,8 @@ __SYNC__
     const d = e.target.closest?.('#feed > *'); if (d?.raw) post({ menu: some || plain(d.raw), url: e.target.closest('a')?.getAttribute('href') ?? '', x: e.clientX, y: e.clientY });
   });
   $('feed').addEventListener('scroll', () => { const f = $('feed'); if (isOpen) low = f.scrollHeight - f.scrollTop - f.clientHeight < 24; });
-  // Two-finger swipe, any direction: the bar follows your fingers. Past SWIPE_OUT px, or on a quick flick, it flies off
-  // that way at the speed of your swipe, fading, and closes. A short, slow swipe springs back.
-  // An open conversation only scrolls.
-  const SWIPE_OUT = 120, SWIPE_START = 6, FLICK = 0.9, FLICK_MIN = 30;   // px, px, px per ms, px
-  let sw = null;   // { x, y, mode: undefined | 'swipe' | 'gone' }, one per gesture
-  const swipeEnd = () => { if (sw.mode === 'swipe') post({ swipe: 'back' }); sw = null; };
-  window.addEventListener('wheel', (e) => {
-    if (isOpen) { if (!$('feed').contains(e.target)) e.preventDefault(); return; }
-    sw ??= { x: 0, y: 0 };
-    clearTimeout(sw.quiet); sw.quiet = setTimeout(swipeEnd, 140);   // no more movement: the gesture is over
-    const dir = e.webkitDirectionInvertedFromDevice === false ? 1 : -1;   // follow the fingers with either scroll setting
-    sw.x += dir * e.deltaX; sw.y += dir * e.deltaY;
-    // speed over the last 60 ms
-    const t = performance.now();
-    sw.trail = [...(sw.trail ?? [{ t: t - 16, x: 0, y: 0 }]), { t, x: sw.x, y: sw.y }].filter((p, i, all) => t - p.t < 60 || i >= all.length - 2);
-    const p0 = sw.trail[0], dt = Math.max(8, t - p0.t), vx = (sw.x - p0.x) / dt, vy = (sw.y - p0.y) / dt, speed = Math.hypot(vx, vy);
-    const far = Math.hypot(sw.x, sw.y);
-    if (far > SWIPE_START) sw.mode ??= 'swipe';
-    e.preventDefault();
-    if (sw.mode !== 'swipe') return;
-    const outward = vx * sw.x + vy * sw.y > 0;   // still moving away from its spot, not being pulled back
-    if (outward && (far > SWIPE_OUT || (speed > FLICK && far > FLICK_MIN))) { sw.mode = 'gone'; post({ swipe: 'out', vx, vy }); }
-    else post({ swipe: 'move', x: sw.x, y: sw.y });
-  }, { passive: false });
+  // Two fingers on the trackpad only scroll an open conversation. The card itself never moves, flies off or closes with them.
+  window.addEventListener('wheel', (e) => { if (!isOpen || !$('feed').contains(e.target)) e.preventDefault(); }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;      // an input method is still putting the word together
     if (typing && typed2(e)) return;

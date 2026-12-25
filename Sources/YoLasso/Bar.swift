@@ -30,7 +30,6 @@ private final class Panel: NSPanel {
       // After a drag the button comes up somewhere else, so nothing is clicked.
       let up = g.moved ? NSEvent.mouseEvent(with: .leftMouseUp, location: .init(x: -999, y: -999), modifierFlags: [], timestamp: e.timestamp, windowNumber: windowNumber, context: nil, eventNumber: e.eventNumber, clickCount: 0, pressure: 0) : e
       super.sendEvent(up ?? e); return dropped(e.locationInWindow, g.moved)
-    case .scrollWheel where grab != nil: return      // a finger that slips while you drag isn't a swipe
     case .keyDown where lent() && !(e.modifierFlags.intersection([.command, .shift, .option, .control]) == .command && e.charactersIgnoringModifiers == "c"): return giveBack()
     default: break
     }
@@ -123,7 +122,7 @@ enum Drop {
 // The floating bar: one window, made once and kept hidden, showing Resources/bar.html. It never takes the keyboard from
 // your app, except when opened for typing.
 @MainActor final class Bar: NSObject, WKScriptMessageHandler {
-  var message: ([String: Any]) -> Void = { _ in }, swipedAway: () -> Void = {}
+  var message: ([String: Any]) -> Void = { _ in }
   var dropped: ([URL]) -> Void = { _ in }      // files you dropped on it
   var lostKeyboard: () -> Void = {}            // another window took the keyboard: a click somewhere else
   private(set) var dragging = false            // files are being dragged over it: it stays, and says what a drop does
@@ -141,7 +140,7 @@ enum Drop {
   private func copySelected() -> Bool { guard !selected.isEmpty else { return false }; message(["copy": selected]); select(""); ui("forget"); return true }
   func unselect() { ui("unselect") }
   private let panel: Panel, page: Page
-  private var height = 46.0, swipe: Swipe?
+  private var height = 46.0
 
   // Spotlight's way (0.8.6): nothing on the screen at rest (the menu-bar icon says how it is), and when it's up, one size in every
   // state: 640 wide at the top centre, 92 under the menu bar, with its 56 tall top line. Only what's under that line grows, downward.
@@ -177,7 +176,7 @@ enum Drop {
     panel.level = .popUpMenu
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
     panel.allowsToolTipsWhenApplicationIsInactive = true
-    panel.grabs = { [weak self] p in self.map { $0.swipe == nil && $0.card.contains(p) && ($0.x.isHidden || !$0.x.has(p)) } ?? false }
+    panel.grabs = { [weak self] p in self.map { $0.card.contains(p) && ($0.x.isHidden || !$0.x.has(p)) } ?? false }
     panel.asks = { [weak self] p in self.map { $0.opened && !$0.onLine(p) } ?? false }
     panel.copy = { [weak self] in self?.copySelected() ?? false }
     panel.lent = { [weak self] in self?.borrowed ?? false }
@@ -237,12 +236,6 @@ enum Drop {
     if b["drag"] != nil { panel.grab?.sure = true }
     if let s = b["selected"] as? String { select(s) }
     if b["opened"] != nil { opened = true; x.isHidden = false }
-    switch b["swipe"] as? String {
-    case "move": moveSwipe(.init(x: num("x"), y: num("y")))
-    case "out": endSwipe(out: .init(x: num("vx"), y: num("vy")))
-    case "back": endSwipe(out: nil)
-    default: break
-    }
     message(b)
   }
 
@@ -261,7 +254,7 @@ enum Drop {
 
   private var top: Double { Double(NSScreen.screens.first?.frame.maxY ?? 0) }   // screen heights count up from the bottom; ours count down
   private func place() {
-    guard swipe == nil, let screen = NSScreen.screens.first else { return }   // mid-swipe it is off its spot; it lands at the new size
+    guard closing == nil, let screen = NSScreen.screens.first else { return }      // while it fades, its size stays
     let h = min(max(rowHeight, height), 620), v = screen.visibleFrame
     if orb {      // by its dot, at the bottom right; its bottom stays put and it grows up, as far as the screen goes
       let c = corner(), h = min(h, max(rowHeight, c.height - orbGap - margin))
@@ -286,7 +279,7 @@ enum Drop {
   private var arriving = 0      // each show and hide counts: a later one cancels an earlier fade-in
   private(set) var fading = false
   func show() {
-    cancelSwipe(); place()
+    rest(); place()
     if !visible {
       arriving += 1; let n = arriving; fading = true
       panel.alphaValue = 0; panel.orderFrontRegardless()
@@ -296,12 +289,12 @@ enum Drop {
           if let h = (h as? NSNumber)?.doubleValue, h > 0 { self.height = h; self.place() }
           // One frame for the page to draw it, then the fade.
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
-            guard let self, n == self.arriving, self.visible, self.swipe == nil else { return }
+            guard let self, n == self.arriving, self.visible else { return }
             // The Orb's card grows out of its dot in the page (bar.html .grow), so its window is there at once; not with Reduce Motion.
             if self.orb, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { self.panel.alphaValue = 1; self.fading = false; return }
-            let began = ProcessInfo.processInfo.systemUptime      // stepped here, as the swipe is: a window's own animation may not run for a window off the screen
+            let began = ProcessInfo.processInfo.systemUptime      // stepped here: a window's own animation may not run for a window off the screen
             let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] t in MainActor.assumeIsolated {
-              guard let self, n == self.arriving, self.swipe == nil else { return t.invalidate() }
+              guard let self, n == self.arriving else { return t.invalidate() }
               let k = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.12); self.panel.alphaValue = 1 - pow(1 - k, 2)
               if k >= 1 { self.fading = false; t.invalidate() }
             } }
@@ -318,11 +311,32 @@ enum Drop {
     moves = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { _ in see() }      // at once when it comes onto the bar, so a quick press isn't lost
   }
   func shrink() { opened = false; x.isHidden = !spots[0]; ui("shrink") }
-  // The Orb's card fades out with a lift in the page (bar.html .away, 180 ms) before its window goes; clicks go through it meanwhile.
+  // Going (0.8.16): a 180 ms fade of the window, stepped as the fade in is, with the Orb's card lifting 6 pt in the page (bar.html
+  // .lift, a transform WebKit runs on its own). Nothing in the page changes meanwhile, nor the window's size: it goes back to rest
+  // (glancing, no x, see-through) only once its window is gone. Clicks go through it while it fades. Not with Reduce Motion.
+  private var closing: (opened: Bool, shown: Bool)?
   func hide() {
-    arriving += 1; let n = arriving, linger = orb && visible && panel.isVisible && panel.alphaValue > 0
-    fading = false; if !linger { panel.orderOut(nil) }; if visible { ui("away") }; visible = false; dot.up = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; look(nil); if opened { opened = false; ui("glance") }; selected = ""; borrowed = false
-    if linger { panel.ignoresMouseEvents = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in if let self, n == self.arriving { self.panel.orderOut(nil) } } }
+    arriving += 1; let n = arriving
+    let linger = visible && panel.isVisible && panel.alphaValue > 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    if closing != nil { rest() }      // a second hide while it fades
+    closing = (opened, visible)
+    fading = false; visible = false; dot.up = false; panel.grab = nil; watch?.invalidate(); watch = nil; moves.map(NSEvent.removeMonitor); moves = nil; opened = false; selected = ""; borrowed = false
+    if hand != nil { hand = nil; cursor(.arrow) }
+    guard linger else { return rest() }
+    panel.ignoresMouseEvents = true; if orb { ui("lift", true) }
+    let from = panel.alphaValue, began = ProcessInfo.processInfo.systemUptime
+    let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] t in MainActor.assumeIsolated {
+      guard let self, n == self.arriving, self.closing != nil else { return t.invalidate() }
+      let k = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.18); self.panel.alphaValue = from * (1 - k * k)      // ease in
+      if k >= 1 { t.invalidate(); self.rest() }
+    } }
+    RunLoop.main.add(t, forMode: .common)
+  }
+  // Its window gone, the page goes back to how it rests.
+  private func rest() {
+    guard let c = closing else { return }
+    closing = nil; panel.orderOut(nil); panel.ignoresMouseEvents = false
+    ui("lift", false); if c.shown { ui("away") }; if c.opened { ui("glance") }; look(nil); place()
   }
 
   // ---- where the mouse is, also while you're in another app: only then does the x show, and only on the bar do clicks count ----
@@ -348,8 +362,8 @@ enum Drop {
   }
   private var card: NSRect { NSRect(origin: .zero, size: panel.frame.size).insetBy(dx: pad, dy: pad) }      // in the window
   func look(_ mouse: CGPoint?, pressed: Bool = false) {
-    if let mouse, swipe == nil { point(mouse, pressed: pressed) } else if mouse == nil, hand != nil { hand = nil; cursor(.arrow) }
-    guard !pressed, swipe == nil else { return }      // in the middle of a drag or a swipe, all stays as it is
+    if let mouse { point(mouse, pressed: pressed) } else if mouse == nil, hand != nil { hand = nil; cursor(.arrow) }
+    guard !pressed else { return }      // in the middle of a drag, all stays as it is
     let p = mouse.map(panel.convertPoint(fromScreen:)), on = { (s: Spot) in p.map(s.has) ?? false }
     let overX = on(x) && (spots[0] || opened), over = p.map(card.contains) == true || overX, now = [over, on(lasso) && !overX, overX]
     // Clicks beside the bar, in its clear edge, go to what's under it.
@@ -368,45 +382,4 @@ enum Drop {
   // Hiding the window for an instant hands the keyboard back to the app you were in.
   func giveKeyboardBack() { if panel.isKeyWindow { panel.orderOut(nil); if visible { panel.orderFrontRegardless() } } }
   var mouseOver: Bool { panel.frame.insetBy(dx: pad, dy: pad).contains(mouse()) || spots[0] }
-
-  // ---- two-finger swipe: the window follows the fingers, then flies off at their speed or springs back ----
-
-  private struct Swipe { var home: CGPoint, by = CGPoint.zero, timer: Timer? = nil, leaving = false }
-
-  private func move(_ d: CGPoint, _ alpha: Double) {
-    guard let s = swipe else { return }
-    swipe?.by = d
-    panel.setFrameOrigin(.init(x: s.home.x + d.x, y: s.home.y - d.y)); panel.alphaValue = alpha
-  }
-  private func moveSwipe(_ d: CGPoint) {
-    if swipe == nil { guard visible else { return }; swipe = Swipe(home: panel.frame.origin) }
-    guard swipe?.leaving == false else { return }
-    swipe?.timer?.invalidate(); swipe?.timer = nil
-    move(d, 1 - hypot(d.x, d.y) / 300)
-  }
-  private func endSwipe(out v: CGPoint?) {
-    if swipe == nil { guard visible, v != nil else { return }; swipe = Swipe(home: panel.frame.origin) }
-    guard let s = swipe, !s.leaving else { return }
-    s.timer?.invalidate(); swipe?.leaving = v != nil
-    let from = s.by, alpha = panel.alphaValue, began = ProcessInfo.processInfo.systemUptime
-    var secs = 0.18, speed = CGPoint.zero
-    if let v {   // px per ms -> px per second, within limits so it is never sluggish or a blink
-      let was = max(0.01, hypot(v.x, v.y)), now = min(max(was, 0.8), 3.5) * 1000
-      speed = .init(x: v.x / was * now, y: v.y / was * now); secs = min(0.34, max(0.16, 340 / now))
-    }
-    let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
-      guard let self else { return }
-      let t = min(ProcessInfo.processInfo.systemUptime - began, secs), k = t / secs
-      if v != nil { self.move(.init(x: from.x + speed.x * t, y: from.y + speed.y * t), alpha * (1 - k)) }
-      else { let e = pow(1 - k, 3); self.move(.init(x: from.x * e, y: from.y * e), 1 - (1 - alpha) * e) }
-      guard k >= 1 else { return }
-      if v != nil { self.swipedAway() }
-      self.cancelSwipe()
-    } }
-    RunLoop.main.add(timer, forMode: .common); swipe?.timer = timer
-  }
-  private func cancelSwipe() {
-    guard let s = swipe else { return }
-    s.timer?.invalidate(); swipe = nil; if !fading { panel.alphaValue = 1 }; place()
-  }
 }

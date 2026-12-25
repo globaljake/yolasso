@@ -35,7 +35,6 @@ import AVFoundation
       follow()      // from the start (0.8.6): the bar opens with its messages at once, and comes up when it needs you; you may have picked another one on your phone
     }
     agents.refresh()
-    bar.swipedAway = { [self] in log("swiped away"); close() }
     bar.dropped = { [self] in attach($0) }
     bar.lostKeyboard = { [self] in if typing { closeTyping() } }      // a click somewhere else
     bar.orbClicked = { [self] in if typing { closeTyping() } else if talking { release() } else if tryOut == nil { openToType() } }      // the Orb's dot: as a tap of the talk key

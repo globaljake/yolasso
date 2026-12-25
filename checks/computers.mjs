@@ -6,7 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { older, understand, stateOf, sshSays } from '../helpers/computers.mjs';
+import { older, understand, stateOf, sshSays, FILES } from '../helpers/computers.mjs';
 import { agent, unit, trouble } from '../server/page.mjs';
 
 // ---- pure ------------------------------------------------------------------------------------------------------
@@ -22,6 +22,18 @@ const mac = (more) => understand(`yolasso-probe\nos Darwin\narch arm64\nuid 501\
 assert.deepEqual([mac('').state, mac('').mac], ['none', true]); assert.equal(mac('macapp yes').trouble.code, 'mac'); assert.equal(understand('yolasso-probe\nos Darwin\narch x86_64\nuid 501\nuser me\napp yes', 'm').trouble.code, 'intel');
 assert.equal(mac('').trouble, undefined); assert.equal(understand('yolasso-probe\nos Darwin\narch arm64\nuid 501\nuser me', 'm').trouble.code, 'app');
 const lie = stateOf({ state: 'stuck', code: 'approve', url: 'https://login.tailscale.com.evil.example/x', run: 'rm -rf ~' }, { user: 'me', name: 'box' }).trouble; assert.ok(!lie.url && !lie.run);
+
+// What's sent to another computer has every module the page server and the bridge import (0.8.16: live.mjs and web-bundle.mjs
+// were missing, so Update on Linux failed and rolled back).
+{
+  const ROOT = path.join(import.meta.dirname, '..'), want = new Set(), todo = FILES.filter((f) => f.endsWith('.mjs'));
+  while (todo.length) {
+    const f = todo.pop(); if (want.has(f)) continue; want.add(f)
+    for (const [, rel] of fs.readFileSync(path.join(ROOT, f), 'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s*)['"](\.{1,2}\/[^'"]+)['"]/gm)) todo.push(path.normalize(path.join(path.dirname(f), rel)));
+  }
+  assert.ok(want.has('helpers/server.mjs') && want.has('helpers/live.mjs'), [...want].join(' '));
+  for (const f of want) assert.ok(FILES.includes(f), `${f} is imported but not sent to other computers`);
+}
 
 // ---- pretend computers -----------------------------------------------------------------------------------------
 

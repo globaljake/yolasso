@@ -49,7 +49,7 @@ enum Voice {
 }
 @MainActor final class Bar {
   static var hint: String { Settings.hinted ? "" : "Hold key to talk" }
-  var message: ([String: Any]) -> Void = { _ in }, swipedAway = {}, hasKeyboard = false, menuOpen = false, mouseOver = false, opened = false, up = false, did: [String] = []
+  var message: ([String: Any]) -> Void = { _ in }, hasKeyboard = false, menuOpen = false, mouseOver = false, opened = false, up = false, did: [String] = []
   var dropped: ([URL]) -> Void = { _ in }, dragging = false, last: [String: [String: Any]] = [:]      // last: what each ui call was given last
   var lostKeyboard = {}, keyboard: [Bool] = [], lastArg: [String: Any] = [:]
   func ui(_ fn: String, _ a: Any? = nil) { let d = a as? [String: Any]; did.append(fn + (d?["of"].map { " \($0)" } ?? "")); if let d { last[fn] = d }; if let a { lastArg[fn] = a } }

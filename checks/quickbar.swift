@@ -193,6 +193,14 @@ enum Paths { static func helper(_ p: String) -> String { "helpers/" + p }; stati
     expect(bar.dot.size == 14 && !bar.dot.wearsLasso, "the card up: the dot stays small and plain")
     rests = 0; bar.ui("rest", 300); wait(0.5); expect(rests == 1, "it asks to go once the reply's been read")
     orbShot("3-reply"); bar.ui("away"); wait(0.3); expect(js("document.getElementById('card').classList.contains('away') ? 1 : 0") == "1", "and fades"); bar.hide(); wait(0.2)
+    // The terminal's line with Catch me up (0.8.16): as much room over the line and between it and the button as between two
+    // bubbles, and a clear 12 under the button, before the Working card, so it reads as part of the conversation.
+    bar.ui("reset"); with("yolasso")
+    bar.ui("chat", ["of": "t3 o", "items": [["kind": "you", "text": "Swap the build?"], ["kind": "say", "text": "Good news, Apple already approved 0.7.1, so there was nothing to swap. Should I release it now?"], ["kind": "outside", "text": "Sign the commit", "messages": 11]]])
+    bar.ui("type", ["key": "Right Option", "name": "yolasso"]); bar.ui("work", ["working": true, "doing": "Check if the commit carries a signature"]); bar.show(); wait(0.8)
+    let gaps = js("(() => { document.getElementById('card').style.animation = 'none'; const l = document.querySelector('#feed > .outside'), r = (e) => e.getBoundingClientRect(), b = r(l.querySelector('.catch')), w = r(document.querySelector('#status .workcard')), p = r([...document.querySelectorAll('#feed > :is(.you, .reply)')].at(-1)), g = document.createRange(); g.selectNodeContents(l.firstChild); const x = r(g); const out = [x.top - p.bottom, b.top - x.bottom, w.top - b.bottom, Math.abs((b.left + b.right) / 2 - (r(document.getElementById('card')).left + r(document.getElementById('card')).right) / 2) < 2 ? 1 : 0].map(Math.round).join(' '); document.getElementById('card').style.animation = ''; return out })()").split(separator: " ").compactMap { Int($0) }
+    expect(gaps.count == 4 && (6...10).contains(gaps[0]) && (6...9).contains(gaps[1]) && (11...14).contains(gaps[2]) && gaps[3] == 1, "the catch-up line: room over it, under its words, a clear gap before Working, centred: \(gaps)")
+    orbShot("3b-catch-up"); bar.ui("work", ["working": false, "doing": ""]); bar.ui("untype"); bar.hide(); wait(0.3)
     // It needs you: the question, to click or answer with 1–9; it doesn't ask to go.
     bar.ui("reset"); with("yolasso-phone"); bar.status("needs")
     bar.ui("chat", ["of": "t2 o", "items": [["kind": "you", "text": "Publish the phone bundle when the tests pass"], ["kind": "say", "text": "All 214 tests pass. The bundle is signed."]]])
