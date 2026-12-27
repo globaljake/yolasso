@@ -271,9 +271,15 @@ if (typeof document !== 'undefined') {
     const t = document.getElementById('t'); if (!t) return;
     fitPlaceholder(t);
     const low = t.closest('#box')?.classList.contains('files') ? 40 : 42, key = low + '|' + t.value; if (key === last) return; last = key;
+    // Measuring shrinks the box to one line for a moment, and the layout that reads it gives the conversation that room: it
+    // is cut back to fit, so it slid down behind the bar on every key you typed in a box of several lines, with nothing to
+    // put it back (the box ends the same height, so nothing saw a change). Both scroll places are put back as they were.
+    const f = document.getElementById('feed'), was = f?.scrollTop, inside = t.scrollTop;
     t.style.height = low + 'px';
     // empty: one line, whatever the placeholder (WebKit counts a wrapped placeholder in scrollHeight)
     if (t.value) t.style.height = Math.min(148, Math.max(low, t.scrollHeight)) + 'px';
+    if (f && f.scrollTop !== was) f.scrollTop = was;
+    if (t.scrollTop !== inside) t.scrollTop = inside;
   };
   document.addEventListener('input', (e) => { if (e.target.id === 't') { last = null; grow(); } });
   setInterval(grow, 200);

@@ -11,10 +11,10 @@ export const fileWire = {
   uploadFailed: (id, why) => ({ t: 'upload.failed', id, why }),
 };
 
-// The computer's reason, in words for the phone: its own when it gave a short one (413: "That file is over 100 MB").
+// The computer's reason, in words for the phone: its own when it gave a short one (413: "Not enough room on your computer for that file").
 const whyOf = (status, text) => {
   const said = String(text ?? '').trim();
-  if (status === 413) return said || 'That file is over 100 MB.';
+  if (status === 413) return said || 'Not enough room on your computer for that file.';
   if (status === 404 || status === 405) return 'Your computer can’t take files yet. Update Yo Lasso on it.';
   if (status === 403 || status === 401) return 'This link no longer works. Scan the code on your computer again.';
   if (said && said.length < 120 && !said.startsWith('<')) return said;

@@ -155,7 +155,7 @@ try {
   console.log('ok');
 } finally { server.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }
 
-// Files from the phone: up to 100 MB, of any kind, kept by day, given back whole or in parts, and sent along with your words.
+// Files from the phone: any size (straight to disk), of any kind, kept by day, given back whole or in parts, and sent along with your words.
 async function files(key, k) {
   const K = { 'x-yolasso-key': key }, up = (name, type, body, headers = {}) => ask('POST', `/upload?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, body, { ...K, ...headers }).then((r) => ({ ...r, f: r.code === 200 ? JSON.parse(r.body) : null }));
   const get = (p, headers = {}) => new Promise((ok) => http.get({ host: '127.0.0.1', port: PORT, path: p, headers }, (res) => { const b = []; res.on('data', (d) => b.push(d)); res.on('end', () => ok({ code: res.statusCode, h: res.headers, body: Buffer.concat(b) })); }));
@@ -171,15 +171,17 @@ async function files(key, k) {
   for (const [name, type, kind, saved] of [['notes', 'text/plain', 'file', 'notes.txt'], ['Spec.PDF', '', 'pdf', 'Spec.PDF'], ['clip.mov', 'application/octet-stream', 'video', 'clip.mov'], ['scan', 'image/heic', 'image', 'scan.heic'], ['a/b\\c.csv', 'text/csv', 'file', 'a b c.csv'], ['', '', 'file', 'file']]) {
     const r = await up(name, type, 'x'); assert.equal(r.code, 200, name); assert.deepEqual([r.f.kind, r.f.name], [kind, saved], name);
   }
-  // Too big: said at once from its length, or when it gets there; nothing is kept either way.
-  const big = await ask('POST', '/upload?name=big.mp4&type=video/mp4', 'x'.repeat(10), { ...K, 'content-length': String(100 * 1024 * 1024 + 1) }).catch((e) => ({ code: e.code }));
-  assert.deepEqual([big.code, big.body], [413, 'That file is over 100 MB']);
+  // No size limit: 110 MB with no length given comes in whole, a piece at a time. Only more than the computer has room for is
+  // turned away, at once from its length; nothing is kept then.
+  const big = await ask('POST', '/upload?name=big.mp4&type=video/mp4', 'x'.repeat(10), { ...K, 'content-length': String(2 ** 52) }).catch((e) => ({ code: e.code }));
+  assert.deepEqual([big.code, big.body], [413, 'Not enough room on your computer for that file']);
   const flood = await new Promise((ok) => {
     const r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/upload?name=flood.bin', headers: K }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => ok({ code: res.statusCode, body: b })); });
     r.on('error', (e) => ok({ code: e.code })); const mb = Buffer.alloc(1024 * 1024); let n = 0; const more = () => { while (n++ < 110) if (!r.write(mb)) return void r.once('drain', more); r.end(); }; more();
   });
-  assert.ok(flood.code === 413 || flood.code === 'ECONNRESET' || flood.code === 'EPIPE', String(flood.code)); await sleep(200);
-  assert.ok(!fs.readdirSync(day).some((n) => n.includes('flood') || n.endsWith('.part') || n.includes('big')), 'nothing kept'); assert.equal((await ask('GET', '/ping')).body, 'yolasso', 'still there');
+  assert.equal(flood.code, 200, flood.body); const fl = JSON.parse(flood.body); assert.equal(fl.size, 110 * 1024 * 1024);
+  assert.equal(fs.statSync(path.join(day, `${fl.id}-flood.bin`)).size, 110 * 1024 * 1024); fs.rmSync(path.join(day, `${fl.id}-flood.bin`));
+  assert.ok(!fs.readdirSync(day).some((n) => n.endsWith('.part') || n.includes('big')), 'nothing kept'); assert.equal((await ask('GET', '/ping')).body, 'yolasso', 'still there');
   // Given back: with the key, or at its own signed address (from anywhere), in parts too. Not at a made-up one.
   let r = await get(`/file?id=${f.id}`, K); assert.deepEqual([r.code, r.h['content-type'], r.h['accept-ranges']], [200, 'image/png', 'bytes']); assert.deepEqual(r.body, PNG);
   assert.match(r.h['content-security-policy'], /^sandbox/); assert.equal(r.h['x-content-type-options'], 'nosniff');

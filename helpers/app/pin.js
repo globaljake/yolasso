@@ -9,20 +9,46 @@
 // you stay there, so the newest message is never left behind the bar. A scroll that such a change causes (WebKit moving
 // things for the keyboard) is never taken for yours.
 //
+// Scrolled up, reading, the messages you're looking at stay where they are while things change above them: the bar at the
+// top coming or going, the oldest message leaving the log's end (it keeps its last 60), a stamp or a picture coming in.
+// WebKit has no scroll anchoring of its own (`overflow-anchor`), so it's done here: the first message in view is noted
+// after each scroll, and after a change the feed is moved by however far that message went (`hold`).
+//
 // The keyboard goes away the way it does in Messages: drag the conversation down, or tap it. (The app has no bar above
 // the keyboard with a Done button.) And the page itself never scrolls, only the conversation in it: if WebKit moves the
 // page (to show the text box over the keyboard), it's put straight back, so the header stays below the status bar.
 
 let pinned = true, tell = () => {}, touching = false, lastTouch = 0, lastWheel = 0, queued = false;
 let low = true, shifted = 0;   // low: at the bottom when last seen still (after a scroll of any kind, or a snap); shifted: when the layout last moved
+let anchor = null;   // scrolled up: {el, top}, the first message in view and where it was
 const NEAR = 40;   // px: "at the bottom"
 
 const feed = () => document.getElementById('feed');
 const atBottom = (f) => f.scrollHeight - f.scrollTop - f.clientHeight <= NEAR;
 
+// The first message (not the bar pinned over them) that's in view, and where it is in the feed's view. From the layout
+// (offsetTop), not what's drawn: a message held to react to grows a little, and that moves nothing.
+const posOf = (f, el) => el.offsetTop - f.offsetTop;
+const mark = (f) => {
+  anchor = null;
+  for (const el of f.children) {
+    if (el.classList.contains('work') || !el.offsetParent || !el.offsetHeight) continue;
+    const y = posOf(f, el); if (y + el.offsetHeight > f.scrollTop) { anchor = { el, top: y - f.scrollTop }; return; }
+  }
+};
+// Scrolled up: that message back where it was, after whatever changed above it.
+const hold = (f) => {
+  if (anchor?.el.isConnected && anchor.el.parentNode === f) {
+    const d = posOf(f, anchor.el) - f.scrollTop - anchor.top;
+    if (Math.abs(d) >= 1) f.scrollTop += d;
+  }
+  mark(f);
+};
+
 const bottomNow = () => {
-  const f = feed(); if (!f || !pinned) return;
-  f.scrollTop = f.scrollHeight; low = true;
+  const f = feed(); if (!f) return;
+  if (!pinned) return hold(f);
+  f.scrollTop = f.scrollHeight; low = true; anchor = null;
   // editing: the caret's line in view, even when your words are taller than the feed
   const ed = document.activeElement?.closest?.('yl-editable'), s = getSelection();
   if (ed && s.rangeCount) {
@@ -39,7 +65,7 @@ const snap = () => {
 };
 
 /** Elm's `feed.follow`: on (to the bottom now, and stay), or off. */
-export const follow = (on) => { pinned = on; if (on) snap(); };
+export const follow = (on) => { pinned = on; if (on) snap(); else if (feed()) mark(feed()); };
 
 /** Start keeping the bottom; `report` tells Elm when you scroll away from it or back (`feed.scrolled`). */
 export function startPin(report) {
@@ -66,13 +92,14 @@ export function startPin(report) {
       if (!moved && a && !a.contains(e.target) && !e.target.closest?.('a, button, label, input, textarea, [contenteditable], .mine')) a.blur();
     }, { passive: true });
     f.addEventListener('scroll', () => {
+      if (!pinned) mark(f);
       if (Date.now() - shifted < 600) return;      // the keyboard or the bar moved things: not you
       low = atBottom(f);
       // only your own scrolling counts (a finger on it, its momentum after, or a wheel), not ours or a resize
       const yours = touching || Date.now() - lastTouch < 1200 || Date.now() - lastWheel < 400;
       if (!yours) return;
       const bottom = atBottom(f);
-      if (bottom !== pinned) { pinned = bottom; tell({ t: 'feed.scrolled', bottom }); }
+      if (bottom !== pinned) { pinned = bottom; if (!bottom) mark(f); tell({ t: 'feed.scrolled', bottom }); }
     }, { passive: true });
     snap();
   };

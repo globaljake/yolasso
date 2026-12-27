@@ -18,7 +18,8 @@
 //   POST /rename {terminal, name} (a new name for an agent: its Rex block's label, or its Herdr label; /herd's `can` has 'rename'),
 //   GET/POST /push-target and POST /push-test (notifications on the phone: push.mjs), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
-// Files you send (files.mjs): POST /upload?name=&type= with the file as the body (100 MB at most), then their ids in POST /send's
+// Files you send (files.mjs): POST /upload?name=&type= with the file as the body (any size: it goes
+// straight to disk; only a computer out of room says no), then their ids in POST /send's
 // `files`. GET /file?id= gives one back (&thumb=1: its picture), in parts too (Range), for a video. Each file the server hands
 // out comes with `src` and `thumb`: its /file address signed for that file alone (&s=), which needs no key, so an <img> or
 // <video> can show it.
@@ -262,10 +263,11 @@ const routes = {
     if (!child || child.exitCode !== null) return send(res, 409, 'text/plain', 'not asked');
     child.stdin.write(JSON.stringify({ location: m.text.slice(0, 400) }) + '\n'); send(res, 200, 'text/plain', 'ok');
   },
-  // A file from the phone: saved, and what it is. Past 100 MB it stops reading and says so.
+  // A file from the phone, of any size: saved as it comes in, and what it is. When this computer hasn't the room it stops
+  // reading and says so.
   'POST /upload': async (q, res, req) => {
     const big = () => { res.writeHead(413, { 'content-type': 'text/plain', 'cache-control': 'no-store', connection: 'close' }); res.end(files.TOO_BIG, () => req.destroy()); };
-    if (+(req.headers['content-length'] ?? 0) > files.MAX) return big();
+    if (+(req.headers['content-length'] ?? 0) > files.room()) return big();
     const name = q('name').slice(0, 300), type = files.typeFor(name, q('type'));
     let m; try { m = await files.save(req, name, type); } catch (e) { return e.big ? big() : send(res, 400, 'text/plain', 'The file was cut off. Try again.'); }
     json(res, linked({ id: m.id, name: m.name, type: m.type, size: m.size, kind: m.kind }));
@@ -291,7 +293,8 @@ function chat(get) {
   };
 }
 
-http.createServer({ maxHeaderSize: 1 << 18 }, async (req, res) => {      // a long reply to read out is in the address
+// requestTimeout 0: a big video on a slow line takes longer than Node's 5 minutes to come in (the phone gives up after its own).
+http.createServer({ maxHeaderSize: 1 << 18, requestTimeout: 0 }, async (req, res) => {      // a long reply to read out is in the address
   let url; try { url = new URL(req.url, 'http://x'); } catch { return send(res, 400, 'text/plain', 'bad request'); }
   const q = (k) => url.searchParams.get(k) || '', at = `${req.method} ${url.pathname}`, site = req.headers['sec-fetch-site'];
   // Another web page may only go to this page, or ask if it's there: it can't use anything (ts.net addresses count as one site).

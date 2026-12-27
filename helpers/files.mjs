@@ -15,8 +15,10 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-export const MAX = 100 * 1024 * 1024, MOST = 10, DAYS = 30;
-export const TOO_BIG = 'That file is over 100 MB';
+// No size limit: a file goes straight to disk as it comes in, never whole in memory. The only limit is this computer's free
+// room: a file that wouldn't leave SPARE free is turned away (TOO_BIG), at once from its length, or when it gets there.
+export const MOST = 10, DAYS = 30, SPARE = 256 * 1024 * 1024;
+export const TOO_BIG = 'Not enough room on your computer for that file';
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
@@ -116,20 +118,31 @@ export function meta(id) {
   return null;
 }
 
-// Saves what's coming in as a file. Past MAX it stops and throws {big: true}, and nothing is kept. A HEIC photo gets its JPEG
-// before this answers; a video's poster and stills come after (meta(id).ready).
+// The room left for files here, in bytes, past SPARE (Infinity when it can't tell).
+export function room() {
+  let at = folder(); while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  try { const s = fs.statfsSync(at); return s.bavail * s.bsize - SPARE; } catch { return Infinity; }
+}
+// Saves what's coming in as a file, a piece at a time (only a piece is ever in memory). When the computer runs out of room it
+// stops and throws {big: true}, and nothing is kept. A HEIC photo gets its JPEG before this answers; a video's poster and stills
+// come after (meta(id).ready).
 export async function save(input, name, type) {
   const id = newId(), dir = path.join(folder(), day()), safe = safeName(name, type), file = path.join(dir, `${id}-${safe}`), part = path.join(dir, `.${id}.part`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const out = fs.createWriteStream(part, { mode: 0o600 }); let size = 0; out.on('error', () => {});      // its error comes in save's own way
+  const full = () => Object.assign(new Error(TOO_BIG), { big: true });
+  const out = fs.createWriteStream(part, { mode: 0o600 }); let size = 0, left = room(), failed = null;
+  out.on('error', (e) => { failed = e; });      // its error comes in save's own way
   try {
     for await (const c of input) {
-      size += c.length; if (size > MAX) throw Object.assign(new Error(TOO_BIG), { big: true });
-      if (!out.write(c)) await new Promise((r) => out.once('drain', r));
+      size += c.length;
+      if (size > left) { left = size + room(); if (size > left) throw full(); }      // the room is looked at again before saying no
+      if (failed) throw failed;
+      if (!out.write(c)) await new Promise((r) => { const go = () => { out.off('drain', go); out.off('error', go); r(); }; out.on('drain', go); out.on('error', go); });
     }
     await new Promise((ok, no) => out.end((e) => (e ? no(e) : ok())));
+    if (failed) throw failed;
     if (input.aborted || input.readableAborted) throw new Error('cut off');
-  } catch (e) { out.destroy(); fs.rmSync(part, { force: true }); throw e; }
+  } catch (e) { out.destroy(); fs.rmSync(part, { force: true }); throw e?.code === 'ENOSPC' ? full() : e; }
   fs.renameSync(part, file);
   return keep(id, file, safe, type, size);
 }
@@ -138,10 +151,9 @@ export async function save(input, name, type) {
 // instant, and it takes no room.
 export async function add(from) {
   const st = fs.statSync(from); if (!st.isFile()) throw new Error("Folders can't go yet. Drop the files in it instead.");
-  if (st.size > MAX) throw new Error(TOO_BIG);
   const id = newId(), dir = path.join(folder(), day()), type = typeFor(path.basename(from)), safe = safeName(path.basename(from), type), file = path.join(dir, `${id}-${safe}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  await fs.promises.copyFile(from, file, fs.constants.COPYFILE_FICLONE);
+  await fs.promises.copyFile(from, file, fs.constants.COPYFILE_FICLONE).catch((e) => { fs.rmSync(file, { force: true }); throw e.code === 'ENOSPC' ? new Error(TOO_BIG) : e; });
   return keep(id, file, safe, type, st.size);
 }
 // Its notes, and what it needs: a HEIC photo its JPEG at once, a video its poster and stills after (meta(id).ready).

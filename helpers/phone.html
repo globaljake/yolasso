@@ -1256,7 +1256,7 @@ __SYNC__
   // + opens the phone's own picker. Each file goes up to your computer at once (POST /upload), with a bar while it does, and waits
   // at the top of the box as a square, with ✕ to take it out. One that failed is red: tap it to try again. They go with the next
   // thing you send, typed or said. tray: [{file, name, type, size, kind, url, p, up: what the computer said, err, done}]
-  const MAX_FILE = 100 * 1024 * 1024, PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l11-6.5z" fill="#fff"/></svg>', CROSS = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+  const PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l11-6.5z" fill="#fff"/></svg>', CROSS = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
   const kindFor = (f) => (/^image\//.test(f.type) || /\.(jpe?g|png|gif|webp|hei[cf])$/i.test(f.name) ? 'image' : /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name) ? 'video' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : 'file');
   // Pure: a file's badge: its type in a colour. PDF red, sheets green, documents blue, the rest grey.
   const badge = (name, kind) => {
@@ -1268,7 +1268,6 @@ __SYNC__
   function pick(list) {
     for (const file of list) {
       if (tray.length >= 10) { note('Ten files at a time.'); break; }
-      if (file.size > MAX_FILE) { note(`${file.name} is over 100 MB.`); continue; }
       const it = { file, name: file.name || 'file', type: file.type, size: file.size, kind: kindFor(file), url: URL.createObjectURL(file), p: 0, up: null, err: '' };
       tray.push(it); square(it); if (it.kind === 'video') poster(it); upload(it);
     }
@@ -1296,7 +1295,7 @@ __SYNC__
       const x = it.xhr = new XMLHttpRequest(), end = (err) => { if (it.xhr === x) { it.xhr = null; it.err = err; drawTray(); } ok(); };
       x.open('POST', api(`/upload?name=${encodeURIComponent(it.name)}&type=${encodeURIComponent(it.type)}`)); x.setRequestHeader('x-yolasso-key', KEY);
       x.upload.onprogress = (e) => { if (e.lengthComputable && it.xhr === x) { it.p = e.loaded / e.total; drawTray(); } };
-      x.onload = () => { if (x.status === 200) try { it.up = JSON.parse(x.responseText); it.p = 1; return end(''); } catch {} end(x.status === 413 ? 'Over 100 MB' : 'Tap to retry'); };
+      x.onload = () => { if (x.status === 200) try { it.up = JSON.parse(x.responseText); it.p = 1; return end(''); } catch {} end(x.status === 413 ? 'No room on your computer' : 'Tap to retry'); };
       x.onerror = () => end('Tap to retry'); x.onabort = () => ok();
       x.send(it.file);
     });
