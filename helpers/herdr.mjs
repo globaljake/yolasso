@@ -3,6 +3,8 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
+// A new name for it (POST /rename): hc has no pane names to change, so it's the label Yo Lasso takes its name from.
+export const rename = (t, name) => run('hc', ['label', t, `voice.name=${name}`], { timeout: 8000 });
 export const get = async (t) => JSON.parse((await run('hc', ['get', t, '--json'], { timeout: 8000 })).stdout);
 // Every terminal that's running, here and on the other machines in this computer's Herdr. None if there's no Herdr here.
 export async function list() {

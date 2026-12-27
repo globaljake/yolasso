@@ -7,6 +7,7 @@
 //   typeIn(address, text) types words where it's waiting for them, then presses enter
 //   sh(address, script, ...args)  runs a script on the machine that terminal is on
 //   put(address, file, bytes)     writes a file there, and its folder
+//   rename(address, name)         a new name: its Rex block's label, or its Herdr label voice.name
 import * as herdr from './herdr.mjs';
 import * as rex from './rex.mjs';
 
@@ -18,6 +19,9 @@ export const machineOf = (address) => (address.includes('/') ? address.slice(0, 
 
 const at = (address) => (inRex(address) ? rex : herdr);
 export const getTerminal = (a) => at(a).get(a);
+export const rename = (a, name) => at(a).rename(a, name);
+// Pure: a name as typed -> the one to give it (one line, spaces tidied, 1 to 40 characters), or null.
+export const nameFor = (s) => { const n = typeof s === 'string' ? s.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim() : ''; return n && [...n].length <= 40 ? n : null; };
 export const send = (a, text) => at(a).send(a, text);
 export const screen = (a) => at(a).screen(a);
 export const keys = (a, names) => at(a).keys(a, names);

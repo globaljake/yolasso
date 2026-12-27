@@ -15,6 +15,7 @@
 //   server-sent events, POST too; ?wait= for one long poll: events.mjs), POST /location {terminal, text} (where the phone is,
 //   when that agent asked: bridge.mjs), /skills?t= (the skills and commands you can call
 //   there), POST /command {terminal, action, name, args} (stop it, or type /compact, /clear, /exit or a skill: commands.mjs),
+//   POST /rename {terminal, name} (a new name for an agent: its Rex block's label, or its Herdr label; /herd's `can` has 'rename'),
 //   GET/POST /push-target and POST /push-test (notifications on the phone: push.mjs), /computers (your other computers, by name and address) and,
 //   from your Mac's page only, POST /visit {origin} (that computer's link, for your phone's first visit there).
 // Files you send (files.mjs): POST /upload?name=&type= with the file as the body (100 MB at most), then their ids in POST /send's
@@ -30,7 +31,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { agents, watch, talk, entry, lastReply } from './agents.mjs';
 import { talked } from './history.mjs';
-import { isTerminal, screen, getTerminal } from './terminals.mjs';
+import { isTerminal, screen, getTerminal, rename, nameFor } from './terminals.mjs';
 import * as stream from './stream.mjs';
 import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
@@ -151,7 +152,7 @@ const routes = {
   ...Object.fromEntries(SOUNDS.map((p) => [`GET ${p}`, (q, res) => send(res, 200, 'audio/wav', fs.readFileSync(path.join(DIR, p)))])),
   ...Object.fromEntries(Object.entries(XTERM).map(([p, type]) => [`GET ${p}`, (q, res) => { res.writeHead(200, { 'content-type': type + '; charset=utf-8', 'cache-control': 'max-age=31536000, immutable', 'referrer-policy': 'no-referrer' }); res.end(fs.readFileSync(path.join(DIR, p))); }])),
   'GET /ping': (q, res) => send(res, 200, 'text/plain', 'yolasso'),
-  'GET /herd': async (q, res) => json(res, { machine: NAME, agents: (await agents().catch(() => [])).map((a) => ({ ...a, voice: voices.own(a.terminal) })), picked: picked(), voices: voices.list(), voice: voices.general(), page: page().version }),
+  'GET /herd': async (q, res) => json(res, { machine: NAME, agents: (await agents().catch(() => [])).map((a) => ({ ...a, voice: voices.own(a.terminal) })), picked: picked(), voices: voices.list(), voice: voices.general(), page: page().version, can: ['rename'] }),
   'GET /computers': (q, res) => {
     if (FED && Date.now() - asked > 60000) { asked = Date.now(); process.stdout.write('want-computers\n'); }
     json(res, { here: NAME, computers: computers && computers.map(({ name, origin, link }) => ({ name, origin, ...(link && { key: print(new URL(link).searchParams.get('k')) }) })) });
@@ -195,6 +196,14 @@ const routes = {
     answeredAt.set(m.terminal, Date.now()); if (answeredAt.size > 200) answeredAt.delete(answeredAt.keys().next().value);
     const r = await answerIn(m.terminal, m.id, m.answers).catch(() => ({ code: 502, ok: false, why: "Couldn't reach it. Look at its terminal.", prompt: null }));
     send(res, r.code, 'application/json', JSON.stringify({ ok: r.ok, ...(r.why && { why: r.why }), prompt: r.prompt }));
+  },
+  // A new name for an agent (terminals.mjs rename): {ok, name} with the name it has now, or {ok: false, why}.
+  'POST /rename': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
+    if (!isTerminal(m?.terminal)) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'which terminal?' }));
+    const name = nameFor(m.name); if (!name) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'A name is 1 to 40 characters.' }));
+    try { await rename(m.terminal, name); } catch { return send(res, 502, 'application/json', JSON.stringify({ ok: false, why: "Couldn't rename it there. It may not be running anymore." })); }
+    json(res, { ok: true, terminal: m.terminal, name: name.toLowerCase() });
   },
   // Session commands (commands.mjs): what you can call there, and stopping it or typing one of them.
   'GET /skills': async (q, res) => {

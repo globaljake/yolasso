@@ -25,6 +25,20 @@ assert.equal(p.menu.cursor, 0); assert.ok(p.menu.numbered); assert.match(p.id, /
 p = parse(screen('bash-long-60col'));
 assert.equal(p.command, 'mkdir -p build/out && cp package.json build/out/package-copy-for-the-calendar-release.json && echo copied'); assert.equal(p.detail, 'Create build/out and copy package.json into it');
 assert.equal(labels(p).length, 4); assert.match(labels(p)[1], /^Yes, and don't ask again for mkdir -p build\/out and cp package.json build\/out\/package-copy-for-the-calendar-release.json commands in /);
+// A safety check that asks even with permissions bypassed (2.1.3xx, from one of its background agents): the reason under the
+// command, in a "│" box of its own, leads; "↑ 11 more lines" under the rows and the newer hint are no rows.
+const DANGER = "Dangerous rm operation on 'photos/*': Claude Code can't follow the directory changes in this command, so it can't tell what that would remove";
+for (const [why, text] of [['whole', screen('bash-dangerous-2.1')],
+  ['hint without esc', screen('bash-dangerous-2.1').replace(' · esc to cancel', '')],
+  ['top off the screen', screen('bash-dangerous-2.1').split('\n').slice(10).join('\n')],
+  ['top and its dashed rule off the screen', screen('bash-dangerous-2.1').split('\n').slice(13).join('\n')]]) {
+  p = parse(text);
+  assert.equal(p.kind, 'permission', why); assert.deepEqual(labels(p), ['Yes', 'No'], why); assert.deepEqual(p.questions[0].options.map((o) => o.no), [false, true], why);
+  assert.equal(p.reason, DANGER, why); assert.equal(p.summary, DANGER, why); assert.equal(p.questions[0].question, `${DANGER} Do you want to proceed?`, why);
+  assert.match(p.command, /^(cd \/tmp\/work; python3 -I - <<'E' import re|.*)rm -f photos\/\*/, why); assert.equal(p.menu.rows.length, 2, why);
+}
+p = parse(screen('bash-dangerous-2.1'));
+assert.deepEqual([p.title, p.detail], ['Bash command · from the fork agent', 'Download the full-size photos']);
 p = parse(screen('write-60col'));
 assert.deepEqual([p.kind, p.title, p.command, p.summary], ['permission', 'Create file', 'notes.txt', 'Wants to create notes.txt']);
 assert.deepEqual(labels(p), ['Yes', 'Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)', 'No']);
@@ -217,7 +231,8 @@ f = ticks(); r = await answer(f.io, parse(screen('askmulti-2.1')).id, [{ picks: 
 const q7 = { id: 'q7', questions: QS, at: 1 };
 assert.equal(unanswered(q7, { id: 'q7', at: 5 }), null); assert.equal(unanswered(q7, { id: 'q8', at: 5 }), q7); assert.equal(unanswered(q7, { id: '', at: 5 }), q7); assert.equal(unanswered(q7, null), q7); assert.equal(unanswered(undefined, null), null);
 assert.equal(settled({ parked: true, status: 'waiting', statusAt: 4 }, { id: '', at: 5 }).status, 'busy');
-for (const c of [{ parked: true, status: 'waiting', statusAt: 6 }, { parked: true, status: 'idle', statusAt: 4 }, { status: 'waiting', statusAt: 4 }, { parked: true, status: 'waiting' }]) assert.equal(settled(c, { id: '', at: 5 }), c);
+assert.equal(settled({ status: 'waiting', statusAt: 4 }, { id: '', at: 5 }).status, 'busy');      // its own note too, not only a parked job's
+for (const c of [{ parked: true, status: 'waiting', statusAt: 6 }, { parked: true, status: 'idle', statusAt: 4 }, { status: 'waiting', statusAt: 6 }, { parked: true, status: 'waiting' }]) assert.equal(settled(c, { id: '', at: 5 }), c);
 assert.equal(settled({ parked: true, status: 'waiting', statusAt: 4 }, null).status, 'waiting');
 
 // ---- the server, with a pretend Herdr and Rex ----------------------------------------------------------------------

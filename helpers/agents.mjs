@@ -80,7 +80,7 @@ export async function claudeIn(t) {
     const job = (await notes()).find((s) => s.pid !== note.pid && (s.jobId === note.parkedJobId || s.sessionId.startsWith(note.parkedJobId)));
     if (job) { parked = true; if (job.sessionId !== note.sessionId) was.push(note.sessionId); note = { ...job, startedAt: job.startedAt ?? note.startedAt }; }
   }
-  let { sessionId, startedAt = 0, status, statusUpdatedAt } = note, key = machineOf(t.address) + '/' + sessionId;
+  let { sessionId, startedAt = 0, status, statusUpdatedAt, promptedAt } = note, key = machineOf(t.address) + '/' + sessionId;
   if (!found.has(key)) { const f = (await p.recent(path.join(dir, 'projects'), 0, `${sessionId}.jsonl`))[0]?.file; if (f) found.set(key, f); }
   let file = found.get(key);
   // It may have gone on in a new file (a compaction, a fork, --resume) that its note doesn't name yet: follow it there. Looked up
@@ -97,19 +97,24 @@ export async function claudeIn(t) {
     const to = later.get(key).to;
     if (to.length) { was.push(sessionId, ...to.slice(0, -1).map((c) => c.id)); ({ id: sessionId, file } = to.at(-1)); }
   }
-  return { id: sessionId, file, startedAt, status, ...(parked && { parked, statusAt: statusUpdatedAt || 0 }), ...(was.length && { was }) };
+  return { id: sessionId, file, startedAt, status, statusAt: statusUpdatedAt || 0, ...(promptedAt && { promptedAt }), ...(parked && { parked }), ...(was.length && { was }) };
 }
 // Pure: a Claude Code's status, from what Rex or Herdr says (`shown`), its note (claudeIn) and whether its chat says it's stopped on
 // a question (askingNow). A question it hasn't had an answer to means it needs you, whatever the terminal says. Parked, the
 // terminal's status is about the Claude that only shows the job: the job's own note says busy or idle. Another word there
 // (waiting on you) is taken as needing you, and without a word the terminal's status stands.
+// Not parked, its note saying it waits (2.1: status "waiting", waitingFor "permission prompt") needs you too, whatever the terminal
+// says: a permission prompt from one of its background agents leaves Rex saying it's working (2026-12-26).
+// Its note saying busy is working, though the terminal hasn't said so yet: Rex's list comes every 15 s, so a turn of 10 s went
+// by unseen (2026-12-26). A terminal that says it needs you still does.
+const waits = (status) => /wait|block|input|permission|approv/i.test(status ?? '');
 export const claudeStatus = (shown, note, asking = false) => {
   const { parked, status } = note ?? {};
   if (asking) return 'blocked';
-  if (!parked) return shown;
+  if (!parked) return waits(status) ? 'blocked' : status === 'busy' && shown !== 'blocked' ? 'working' : shown;
   if (status === 'busy') return 'working';
   if (status === 'idle') return shown === 'idle' || shown === 'done' ? shown : 'done';
-  if (/wait|block|input|permission|approv/i.test(status ?? '')) return 'blocked';
+  if (waits(status)) return 'blocked';
   return shown;
 };
 // What it said last, when, and which chat that's in; for Claude Code, its status too ({status, since}).
@@ -129,7 +134,8 @@ const stateOf = (t, c, text) => stateWith(t, c, askingNow(text));
 export const stateWith = (t, c, ask, done = answeredIn(t.address)) => {
   ask = unanswered(ask, done); c = settled(c, done);
   const status = claudeStatus(statusOf(t), c, !!ask);
-  return { status, since: (ask && ask.at) || (c.parked && !ask && c.statusAt ? c.statusAt : t.status_ms) };
+  const byNote = c.parked || (status === 'blocked' && waits(c.status)) || (status === 'working' && c.status === 'busy' && statusOf(t) !== 'working');
+  return { status, since: (ask && ask.at) || (byNote && !ask && c.statusAt ? c.statusAt : t.status_ms) };
 };
 
 // Pure: one transcript entry -> what to show when watching: [{kind: you | say | do | out, text}].
@@ -297,6 +303,7 @@ export const entry = (t, last = '', active = 0, chat = '', state) => {
   const name = (t.labels?.['voice.name'] || t.name || short(titleOf(t)) || path.basename(t.cwd || '') || t.address).toLowerCase();
   const status = state?.status ?? statusOf(t);
   return { terminal: t.address, ...(t.via && { via: t.via }), name, app: appName(appOf(t)), machine: t.machine ?? machineOf(t.address), space, status, since: state?.since ?? t.status_ms, active: active || t.status_ms || 0, last, chat, run: t.foreground?.pid,
+    ...(titleOf(t) && { title: titleOf(t).toLowerCase() }),
     hello: `${name[0].toUpperCase()}${name.slice(1)}${status === 'blocked' ? ', and it needs you' : ''}.` };
 };
 // Pure: who is meant by a name, said out loud and written down by an agent: "calendar", "the notes app on the server". Every
@@ -311,6 +318,8 @@ const placeOf = (a) => plain(`${a.space ?? ''} ${a.machine || 'mac macbook lapto
 export const meant = (list, want) => {
   const all = plain(want), words = all.split(' ').filter((w) => w && !FILL.has(w)); if (!words.length) return [];
   const exact = list.filter((a) => plain(a.name) === all || plain(a.name).replaceAll(' ', '') === words.join('')); if (exact.length) return exact;
+  // A Claude Code chat id, whole or its first 8 characters or more: one session, whatever it's called.
+  const id = want.trim().toLowerCase(); if (/^[0-9a-f][0-9a-f-]{7,}$/.test(id)) { const its = list.filter((a) => a.chat?.toLowerCase().startsWith(id)); if (its.length) return its; }
   // "general in general", "general on the server": a whole name, then where it is (a workspace, a computer). The place only
   // narrows: it never makes a name of its own, so a workspace called general doesn't stand for the agents in it.
   const parts = all.split(' '); let placed = false;
@@ -330,6 +339,9 @@ export const meant = (list, want) => {
   }), best = Math.max(0, ...scored.map((s) => s.score));
   return best ? scored.filter((s) => s.score === best).map((s) => s.a) : [];
 };
+// Pure: the other agents whose chat is titled what the tag said, when it found `it` by its name ("trading", 2026-12-25: an agent
+// took that from Claude Code's own list, where it was another session's title). Those to mention when moving you.
+export const alsoTitled = (list, it, want) => (plain(it.name) !== plain(want) ? [] : list.filter((a) => a !== it && a.title && plain(a.title) === plain(want) && plain(a.name) !== plain(want)));
 // Pure: who the agent tag is about: a name, or "latest" (last did or said something) or "needs me" (waiting for you, longest
 // first), both with a place if you like: "latest on the server". {who, none: what to say when there's nobody}.
 export const find = (list, want) => {

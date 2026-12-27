@@ -9,7 +9,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import { toolsOpen } from '../helpers/events.mjs';
+import { toolsOpen, endedAt, hoping, hoped } from '../helpers/events.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lines = (...l) => l.map((e) => JSON.stringify(e) + '\n').join('');
@@ -21,6 +21,14 @@ assert.deepEqual([...toolsOpen([use('a'), use('b'), result('a')])], ['b']);
 assert.deepEqual([...toolsOpen([use('a'), use('s', { isSidechain: true }), 'not json', '{"type":"assistant", "half'])], ['a']);
 assert.deepEqual([...toolsOpen([use('a'), JSON.stringify({ type: 'system', subtype: 'turn_duration' })])], []);
 assert.deepEqual([...toolsOpen([result('a')], new Set(['a', 'b']))], ['b']);
+// Sent to from Yo Lasso at 1000: working till something says otherwise after that (its terminal, its note, a turn's end), 20 s at most.
+const idle = { status: 'idle', since: 5, t: { status_ms: 5 }, c: { status: 'idle', statusAt: 4 } };
+assert.deepEqual(hoped(1000, idle, 1500), { ...idle, status: 'working', since: 1000 });
+for (const [why, st] of [['its terminal', { ...idle, t: { status_ms: 1200 } }], ['its note', { ...idle, c: { status: 'idle', statusAt: 1200 } }], ['our words reached it', { ...idle, c: { status: 'idle', promptedAt: 900 } }], ['a turn ended', { ...idle, end: 1300 }]]) assert.equal(hoping(1000, st, 1500), false, why);
+assert.equal(hoping(1000, idle, 21500), false, '20 s at most'); assert.equal(hoping(1000, { ...idle, c: { status: 'idle', promptedAt: 1000 - 9000 } }, 1500), true, 'an older prompt');
+assert.equal(hoped(1000, { ...idle, status: 'blocked' }, 1500).status, 'blocked'); assert.equal(hoped(0, idle, 1500), idle); assert.equal(hoped(undefined, idle), idle);
+assert.equal(endedAt(lines({ type: 'user' }, { type: 'system', subtype: 'turn_duration', timestamp: '2026-12-26T10:00:00.000Z' }, { type: 'user' })), Date.parse('2026-12-26T10:00:00.000Z'));
+assert.equal(endedAt(lines({ type: 'user' })), 0);
 
 async function check(mode) {
   const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-events-')), at = (...p) => path.join(HOME, ...p), PORT = 19700 + Math.floor(Math.random() * 1000);
@@ -101,6 +109,21 @@ if (cmd === 'get') { const [state, ms] = st(t); console.log(JSON.stringify({ add
     status('t1', 'blocked', 500);
     const perm = await a.until((e) => e.type === 'status' && e.terminal === 't1' && e.status === 'blocked' && e.since === 500, 2500);
     assert.ok(perm, 'a permission prompt within about a second'); status('t1', 'working', 600);
+    // Sent to from Yo Lasso (bridge.mjs writes talked.json): working within a second, though Herdr and its note still say idle;
+    // then idle again as soon as its turn ends. A short turn its note says it's busy for: working, then idle, each within a second
+    // or so (2026-12-26: a turn of 10 s showed nothing).
+    const talkedTo = (terminal) => { const f = at('data/talked.json'); fs.writeFileSync(f + '.tmp', JSON.stringify([{ terminal, chat: 'chat-t2', name: terminal, at: Date.now() }])); fs.renameSync(f + '.tmp', f); };
+    const sentAt = Date.now(); talkedTo('t2');
+    const hopeful = await a.until((e) => e.type === 'status' && e.terminal === 't2' && e.status === 'working' && e.came >= sentAt, 1500);
+    assert.ok(hopeful, 'working within a second of a send'); const sentMs = hopeful.came - sentAt;
+    await sleep(1500); assert.equal(now('t2').status, 'working', 'still, while nothing says otherwise');
+    const endAt = Date.now(); add('t2', { type: 'system', subtype: 'turn_duration', timestamp: new Date().toISOString() });
+    assert.ok(await a.until((e) => e.type === 'status' && e.terminal === 't2' && e.status === 'idle' && e.came >= endAt, 2500), 'idle again once its turn ended');
+    const note2 = (st) => fs.writeFileSync(at('.claude/sessions/2.json'), JSON.stringify({ pid: 2, sessionId: 'chat-t2', startedAt: 1, status: st, statusUpdatedAt: Date.now() }));
+    const busyAt = Date.now(); note2('busy');
+    assert.ok(await a.until((e) => e.type === 'status' && e.terminal === 't2' && e.status === 'working' && e.came >= busyAt, 2000), 'its note says busy: working');
+    const idleAt = Date.now(); note2('idle');
+    assert.ok(await a.until((e) => e.type === 'status' && e.terminal === 't2' && e.status === 'idle' && e.came >= idleAt, 2000), 'its note says idle: idle');
     // Another agent's status, seen with the list every 5 s.
     status('t3', 'done', 700);
     assert.ok(await a.until((e) => e.type === 'status' && e.terminal === 't3' && e.status === 'done', 6000), 'the list again');
@@ -130,7 +153,7 @@ if (cmd === 'get') { const [state, ms] = st(t); console.log(JSON.stringify({ add
     const n = calls(); await sleep(6000);
     assert.equal(calls(), n, 'nothing runs with nobody listening');
     if (holds(chat('t1')) !== null) assert.equal(holds(chat('t1')), false, 'no chat watched with nobody listening');
-    console.log(`  ${mode}: ask in ${askMs} ms, answered in ${backMs} ms`);
+    console.log(`  ${mode}: ask in ${askMs} ms, answered in ${backMs} ms, sent to in ${sentMs} ms`);
   } finally { server.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }
 }
 

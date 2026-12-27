@@ -205,6 +205,11 @@ async function one(address, ...more) {
   return { ...shape(b, m, m && (await hostOf(m)).name), screen: b.screen };
 }
 export const get = (address) => one(address);
+// A new name for it: its block's label, which Rex shows too (POST /rename). Rex finds a block only within its session.
+export async function rename(address, label) {
+  const id = idOf(address); if (!sessions.has(id)) await one(address);
+  await rex(machineOf(address), ['block', 'rename', '-s', sessions.get(id), id, label]);
+}
 // Every terminal in Rex, here and on your other computers: session by session, window by window, pane by pane.
 export async function list() {
   const [here, all] = await Promise.all([run('rex', ['--autostart=false', ...LOOK]).then(seen).catch((e) => (e.code === 'ENOENT' ? null : { blocks: [] })), hosts(true).catch(() => [])]);

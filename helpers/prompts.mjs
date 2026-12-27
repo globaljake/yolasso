@@ -16,7 +16,11 @@ import crypto from 'node:crypto';
 
 const CURSOR = /^(\s*)[❯›▶]\s?/;
 const NUMBERED = /^(\s*)(?:[❯›▶]\s*)?(\d{1,2})[.)]\s+(.*)$/;
-const FOOTER = /enter to (confirm|select|submit)|esc to (cancel|exit)|to navigate|press enter to confirm|space to toggle/i;
+const FOOTER = /enter to (confirm|select|submit)|esc to (cancel|exit)|to navigate|press enter to confirm|space to toggle|tab to amend/i;
+// Lines between a menu's rows and its hint that are no row: "↑ 11 more lines" (2.1.3xx, when the prompt is taller than the screen).
+const MORE = /^\s*[↑↓]\s*\d+ more (lines?|options?)\s*$/;
+// A hint on the title's line: "Bash command · from the fork agent   ctrl+x r to report unwanted prompt".
+const TITLE_HINT = /\s{2,}(ctrl|esc|tab|shift)\+?\S*.*$/i;
 const RULE = /^\s*[─━]{8,}\s*$/, DASHED = /^\s*[╌┄]{8,}\s*$/, BOX_EDGE = /^\s*[╭╰][─]+[╮╯]\s*$/;
 const BOXES = /^\s*\[[ ✔✓x×]\]\s+/;
 // A line without its box: Claude Code before 2.0 drew one round its prompts.
@@ -44,7 +48,7 @@ function menuOf(lines) {
   let top = c; for (let i = c - 1; i >= Math.max(from, c - 30); i--) { if (!lines[i].trim()) break; if (isRow(lines[i])) top = i; else if (!numbered || lines[i].search(/\S/) <= col) break; }
   const rows = [];
   for (let i = top; i < (foot < 0 ? end : foot); i++) {
-    const l = lines[i]; if (!l.trim()) { if (!numbered) break; continue; }
+    const l = lines[i]; if (!l.trim() || MORE.test(l)) { if (!numbered && !MORE.test(l)) break; continue; }
     if (RULE.test(l) || BOX_EDGE.test(l)) break;
     if (numbered && rows.at(-1)?.box && SUBMIT.test(l)) { rows.push({ n: 0, at: i, text: l.replace(CURSOR, '').trim(), more: [], cursor: CURSOR.test(l), box: false, ticked: false }); continue; }
     if (isRow(l) && (!numbered || NUMBERED.test(l))) {
@@ -63,7 +67,7 @@ function menuOf(lines) {
 
 // The lines above the menu, back to the rule that starts the prompt (or its box), in paragraphs.
 function headOf(lines, top) {
-  let s = top - 1; while (s >= 0 && !RULE.test(lines[s]) && !BOX_EDGE.test(lines[s]) && top - s < 40) s--;
+  let s = top - 1; while (s >= 0 && !RULE.test(lines[s]) && !BOX_EDGE.test(lines[s]) && top - s < 80) s--;
   const head = lines.slice(s + 1, top);
   const paras = []; let cur = null, inDash = false, dash = [];
   for (const l of head) {
@@ -71,6 +75,11 @@ function headOf(lines, top) {
     if (inDash) { dash.push(l); continue; }
     if (!l.trim()) { cur = null; continue; }
     if (!cur) paras.push(cur = { lines: [] }); cur.lines.push(l);
+  }
+  // A dashed box whose other edge isn't on the screen: the rule that's there ends the command, so what follows is the prompt's.
+  if (inDash) {
+    const before = paras.flatMap((p) => p.lines); paras.length = 0; if (before.length) paras.push({ dashed: true, lines: before }); cur = null;
+    for (const l of dash) { if (!l.trim()) { cur = null; continue; } if (!cur) paras.push(cur = { lines: [] }); cur.lines.push(l); }
   }
   return paras;
 }
@@ -120,16 +129,23 @@ export function parse(text) {
   }
   // A permission: a title ("Bash command", "Create file"), maybe a command or file, and "Do you want to …?"
   if (/^(Do you want|Would you like|Allow|May I|Can I)\b/i.test(question) || options.some((o) => /^Yes\b/.test(o.label))) {
-    const title = plain[0] !== qPara && !/^\s*(\$|│)/.test(rawFirst) ? first : '';
     const dashed = paras.find((p) => p.dashed);
+    // The title is above the command: with the top off the screen, there's none.
+    const title = plain[0] !== qPara && !/^\s*(\$|│)/.test(rawFirst) && !(dashed && paras.indexOf(dashed) < paras.indexOf(plain[0])) ? squash(rawFirst.replace(TITLE_HINT, '')) : '';
     const bodyLines = plain.filter((x) => x !== qPara).flatMap((x) => x.lines).slice(title ? 1 : 0).map((l) => l.trim());
-    let command = '', detail = '';
-    if (dashed && /command/i.test(title)) { command = commandOf(dashed.lines); detail = squash(bodyLines.join(' ')); }
+    let command = '', detail = '', reason = '';
+    if (dashed && /command/i.test(title || 'command')) {
+      // Under the command, before the question: why it asks though it may run anything ("Dangerous rm operation on 'x/*': …").
+      // That's what to tell you first; the line under the title says what the command is for.
+      const at = paras.indexOf(dashed), after = paras.slice(at + 1).filter((x) => !x.dashed && x !== qPara);
+      reason = squash(after.flatMap((x) => x.lines).join(' '));
+      command = commandOf(dashed.lines); detail = squash(plain.filter((x) => x !== qPara && !after.includes(x)).flatMap((x) => x.lines).slice(title ? 1 : 0).join(' '));
+    }
     else if (dashed) { command = squash(bodyLines.join(' ')); detail = ''; }
     else if (bodyLines.length) { command = /command/i.test(title + question) ? commandOf(bodyLines.slice(0, -1).length ? bodyLines.slice(0, -1) : bodyLines) : bodyLines[0]; detail = /command/i.test(title + question) && bodyLines.length > 1 ? bodyLines.at(-1) : bodyLines.slice(1).join(' '); }
     const want = question.match(/^Do you want to (.+?)\??$/i)?.[1];
-    const summary = /command/i.test(title + question) && command ? `Wants to run ${command}` : want && !/^proceed$/i.test(want) ? `Wants to ${want}` : command ? `${title || 'Wants to'}: ${command}` : question;
-    return finish({ ...base, kind: 'permission', title, command, detail, summary: summary.slice(0, 300), questions: [{ header: '', question, many: false, options }] }, menu, lines2);
+    const summary = reason ? reason : /command/i.test(title + question) && command ? `Wants to run ${command}` : want && !/^proceed$/i.test(want) ? `Wants to ${want}` : command ? `${title || 'Wants to'}: ${command}` : question;
+    return finish({ ...base, kind: 'permission', title, command, detail, summary: summary.slice(0, 300), ...(reason && { reason }), questions: [{ header: '', question: reason ? `${reason} ${question}`.trim() : question, many: false, options }] }, menu, lines2);
   }
   // Some other menu with numbers: a choice, as it stands.
   if (menu.numbered && question) return finish({ ...base, kind: 'choice', title: plain.length > 1 ? first : '', summary: question, questions: [{ header: '', question, many, options: opts }] }, menu, lines2);
@@ -211,9 +227,9 @@ export const markAnswered = (terminal, id = '', at = Date.now()) => { answeredHe
 export const answeredIn = (terminal, now = Date.now()) => { const d = answeredHere.get(terminal); if (d && now - d.at > KEEP_ANSWERED) { answeredHere.delete(terminal); return null; } return d ?? null; };
 // Pure: the question its chat says it's stopped on (askingNow), unless it's the one answered here (`done`: answeredIn).
 export const unanswered = (ask, done) => (ask && done?.id && ask.id === done.id ? null : ask ?? null);
-// Pure: a Claude Code's note (claudeIn), as it is after an answer from here (`done`): a parked job's note that says it's waiting
-// on you, written before that answer, is from before it, so it's busy now. Any later note stands.
-export const settled = (c, done) => (c?.parked && done && c.statusAt && c.statusAt <= done.at && /wait|block|input|permission|approv/i.test(c.status ?? '') ? { ...c, status: 'busy' } : c);
+// Pure: a Claude Code's note (claudeIn), as it is after an answer from here (`done`): a note that says it's waiting on you (a
+// parked job's, or its own), written before that answer, is from before it, so it's busy now. Any later note stands.
+export const settled = (c, done) => (c && done && c.statusAt && c.statusAt <= done.at && /wait|block|input|permission|approv/i.test(c.status ?? '') ? { ...c, status: 'busy' } : c);
 
 export const BACKGROUND = 'This session is running in the background; answer it in its terminal.';
 

@@ -43,6 +43,8 @@ tag. The app reads the tag and acts on it, so there's nothing to look up or run.
 
 - **Talk to another agent** ("switch to calendar", "put me on the notes one"): `[lasso: agent calendar]`, with the name they said, plus the
   computer or workspace if they said one. They mean another session in their app, not one of your own agents. The app knows them all.
+  Use the agent's name as it appears in Rex or Herdr (its tab label), or a chat id, not Claude Code's session title, which often
+  repeats. If they describe one instead of naming it, reply with only `[lasso: agents]` first, then switch with a name from that list.
   It also finds these itself, and tells them who they're with and where that agent left off:
   - `[lasso: agent previous]`: the one **they** talked to before you. "Go back", "the last one I was talking to", "who I was just with".
     Only the app knows who that is, so don't say a name. Do it each time they ask: going back and forth is normal.

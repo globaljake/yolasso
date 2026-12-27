@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { READ, ALOUD, NOTE, atOf, commandOf, appOf, statusOf, titleOf, likeliest, conversation, outsideOf, tagsIn, unmark, isAloud, wordsOf } from '../helpers/chats.mjs';
-import { entry, watchItems, inOrder, meant, find, listFor, followed, linesOf } from '../helpers/agents.mjs';
+import { entry, watchItems, inOrder, meant, find, listFor, followed, linesOf, alsoTitled } from '../helpers/agents.mjs';
 import { buildMessage, hasRules, NEAR, FAR, locationFor, NO_PHONE } from '../helpers/bridge.mjs';
 import { spoken } from '../helpers/voice.mjs';
 import { computers, placeOf, shape } from '../helpers/rex.mjs';
@@ -197,6 +197,12 @@ for (const [want, got] of [['general', 'b3 b4'], ['general on default', 'b3'], [
 const moved = rooms.map((a) => (a.terminal === 'b3' ? { ...a, space: 'general' } : a));
 assert.deepEqual(['general in general', 'general on general', 'general'].map((w) => meant(moved.slice(0, 3), w).map((a) => a.terminal).join()), ['b3', 'b3', 'b3']);
 assert.equal(find(rooms, 'general in general').none, "I can't find an agent called general in general.");
+// A Claude Code chat id, whole or 8+ characters of it, means that one session (2026-12-25: several sessions' chats are titled
+// trading). A chat's title that's another agent's name still moves you to that agent, and says so.
+const titled = [{ ...row('c1', '', 'general', 'trading'), chat: 'aaaa1111-2222-3333-4444-555555555555' }, { ...row('c2', '', 'yolasso', 'lasso'), chat: 'c0ffee12-3456-4789-abcd-ef0123456789', title: 'trading' }, { ...row('c3', '', 'x', 'calendar'), chat: '' }];
+for (const [want, got] of [['c0ffee12', 'c2'], ['C0FFEE12-3456-4789-abcd-ef0123456789', 'c2'], ['c0ffee1', ''], ['aaaa1111', 'c1'], ['trading', 'c1'], ['deadbeef', '']]) assert.equal(find(titled, want).who.map((a) => a.terminal).join(' '), got, want);
+assert.deepEqual(alsoTitled(titled, titled[0], 'trading').map((a) => a.terminal), ['c2']); assert.deepEqual(alsoTitled(titled, titled[2], 'calendar'), []); assert.deepEqual(alsoTitled(titled, titled[0], 'tradeing'), []);
+assert.equal(entry({ address: 't9', title: '✳ Trading', status: { app: 'claude-code' } }).title, '✳ trading'); assert.equal(entry({ address: 't9', name: 'x', status: { app: 'codex' }, title: 'zsh' }).title, undefined);
 // The same computer twice in Rex is one computer, with the name a person chose, and any of its ssh addresses.
 const host = (id, label, endpoints, host_id) => ({ host: { id, label, endpoints, host_id } }), ts = 'box-rex.tail1.ts.net';
 const told2 = { [`b ssh://me@box:2222`]: 'one' }, both = (label) => computers([host('a', label, [ts], 'one'), host('b', 'box-ssh', ['ssh://me@box:2222']), host('c', ts.replace('box', 'mini'), [ts.replace('box', 'mini')])], told2);
@@ -391,6 +397,16 @@ console.log('ok');
     for (const shown of ['working', 'idle', 'done', 'blocked']) assert.equal(claudeStatus(shown, { status: 'idle' }, !!askingNow([ask, answered].join('\n'))), shown);
     assert.equal(claudeStatus('working', null), 'working');
     // A job that says something else (waiting on you) needs you; with no word, the terminal's status stands.
+    // Not parked, a note that says it waits on a permission prompt needs you though Rex says it's working (a background agent's prompt).
+    for (const shown of ['working', 'idle', 'done']) assert.equal(claudeStatus(shown, { status: 'waiting' }), 'blocked', shown);
+    assert.equal(claudeStatus('working', { status: 'busy' }), 'working');
+    // Not parked, its note saying busy is working before Rex says so (a turn of 10 s, 2026-12-26); a terminal that needs you still does.
+    for (const shown of ['idle', 'done', undefined]) assert.equal(claudeStatus(shown, { status: 'busy' }), 'working', `busy, shown ${shown}`);
+    assert.equal(claudeStatus('blocked', { status: 'busy' }), 'blocked');
+    { const { stateWith } = await import('../helpers/agents.mjs'), t = { address: 't9', status: { app: 'claude-code', state: 'idle' }, status_ms: 5 };
+      assert.deepEqual(stateWith(t, { status: 'busy', statusAt: 9 }, null, null), { status: 'working', since: 9 }, 'since its note said so');
+      assert.deepEqual(stateWith({ ...t, status: { app: 'claude-code', state: 'working' } }, { status: 'busy', statusAt: 9 }, null, null), { status: 'working', since: 5 });
+      assert.deepEqual(stateWith(t, { status: 'idle', statusAt: 9 }, null, null), { status: 'idle', since: 5 }); }
     assert.equal(claudeStatus('working', { parked: true, status: 'waiting' }), 'blocked'); assert.equal(claudeStatus('idle', { parked: true }), 'idle');
     // The list takes it over the terminal's: the status and since when.
     assert.deepEqual([entry({ address: 't9', status: { app: 'claude-code', state: 'working' }, status_ms: 5 }, '', 0, '', { status: 'done', since: 7 })].map((e) => [e.status, e.since]), [['done', 7]]);

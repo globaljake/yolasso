@@ -16,10 +16,13 @@
   /* Talk bubbles, yours on the right, theirs on the left. A new one said with the talk button is thrown: the rope runs round
      and settles, then fades into a filled bubble (web/look.js `yl-rope`). Typed, and its answer: filled at once. What's
      already there is the filled bubble. Yours: graphite, with a yellow rope. */
-  #feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 10px calc(20px + env(safe-area-inset-right)) 26px calc(20px + env(safe-area-inset-left)); -webkit-overflow-scrolling: touch; }
+  #feed { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-x: none; display: flex; flex-direction: column; padding: 10px calc(20px + env(safe-area-inset-right)) 26px calc(20px + env(safe-area-inset-left)); -webkit-overflow-scrolling: touch; }
   /* Short feeds sit at the bottom: the first item takes the free space above it. Never the bar (`.work`, order -1, pinned
      to the top): with no messages yet (Connecting, Offline) it's the first child, and the item after it takes the space. */
   #feed::-webkit-scrollbar, #panel::-webkit-scrollbar { width: 0; } #feed > :first-child:not(.work), #feed > .work:first-child + * { margin-top: auto !important; }
+  /* Never sideways: the feed only scrolls up and down. A centred nowrap line (.sysline, .stamp) is capped at the width less its
+     side margins, or its margin box pokes past the content edge and the feed scrolls sideways (2026-12-26). */
+  #feed :is(.you, .reply) :is(img, video, svg:not(.rope)) { max-width: 100%; }
   #feed :is(.you, .reply) { position: relative; flex: none; max-width: 82%; margin-top: 22px; padding: 10px 17px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
   #feed .you { align-self: flex-end; --rope: var(--gray); --fill: #2a2d36; } #feed .you.mine { --rope: var(--yel); } #feed .reply { align-self: flex-start; --rope: var(--gray); --fill: var(--card); }
   .rope { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--rope); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -75,6 +78,13 @@
   .row > div { flex: 1; min-width: 0; } .row b { display: block; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; } .row small { display: block; color: var(--dim); font-size: 13.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row small.w { white-space: normal; }
   .row em { flex: none; max-width: 45%; font-style: normal; color: var(--dim); font-size: 13px; } .row.sel b { color: var(--yel); } .none { margin: 0 6px; color: var(--dim); font-size: 15px; }
   .sw { flex: none; width: 48px; height: 29px; border-radius: 15px; background: #343a49; position: relative; transition: background .2s; } .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 23px; height: 23px; border-radius: 50%; background: #fff; transition: transform .2s; } [aria-checked=true] .sw { background: var(--yel); } [aria-checked=true] .sw::after { transform: translateX(19px); background: var(--ink); } .row[aria-disabled=true] .sw { opacity: .35; }
+  /* Settings' heading for the agent you're with (View.elm `agentName`): its name, with a pencil, renames it; then a box,
+     Cancel and Done in a line. */
+  h2.named { margin: 12px 0 4px; } h2.named .rename { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 36px; padding: 0 6px; color: var(--dim); font: inherit; }
+  h2.named .rename span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } h2.named svg { flex: none; width: 13px; height: 13px; opacity: .75; } h2.named .rename:active { color: #eef0f5; }
+  .renaming { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; } .renaming .side { flex: none; min-width: 0; padding: 0 14px; }
+  .renaming input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--line); background: var(--card); color: #eef0f5; font: 16px -apple-system, system-ui; outline: none; } .renaming input:focus { border-color: var(--yel); }
+  .renaming .go { background: var(--yel); border-color: var(--yel); color: #15171e; font-weight: 600; }
   .side { min-width: 64px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); color: #eef0f5; font-size: 15px; }
   .pick { position: sticky; bottom: -1px; display: flex; gap: 10px; padding-top: 14px; background: #14171e; } .pick .side { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -198,21 +208,21 @@
   #feed .card { flex: none; align-self: stretch; width: 100%; max-width: none; margin-top: 22px; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-radius: 18px; background: var(--card); border: 1px solid rgba(255,201,60,.38); }
   .card > div { flex: 1; min-width: 0; } .card .q { font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
   .cap { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--yel); font-weight: 600; margin-bottom: 2px; }
-  .card code { white-space: nowrap; font: 14.5px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; }
+  .card code { white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; }
   .ans { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--yel); color: var(--ink); font-weight: 600; font-size: 15px; }
   /* A passing notice at the end of the conversation (View.elm `notice`): there's no line over the box */
-  #feed .notice { flex: none; align-self: center; max-width: 100%; margin: 14px 20px 0; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; overflow-wrap: anywhere; }
+  #feed .notice { flex: none; align-self: center; max-width: calc(100% - 40px); margin: 14px 20px 0; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; overflow-wrap: anywhere; }
   /* "You sent /compact", "You stopped notes": a line, not a bubble, as Messages has "… left the conversation" (src/SystemLine.elm) */
-  #feed .sysline { flex: none; align-self: center; max-width: 100%; margin: 14px 8px 0; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #feed .sysline b { font-weight: 600; } #feed .sysline .args { opacity: .65; }
+  #feed .sysline { flex: none; align-self: center; max-width: calc(100% - 16px); margin: 14px 8px 0; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #feed .sysline b { font-weight: 600; } #feed .sysline .args { opacity: .65; }
   /* What went on in its terminal: "5 messages in the terminal", a line about it (two at most), and Catch me up. */
   #feed .sysline.outside { white-space: normal; max-width: 88%; display: flex; flex-direction: column; align-items: center; gap: 2px; }
   #feed .sysline.outside p { margin: 0; } #feed .sysline.outside .what { font-weight: 600; }
-  #feed .sysline.outside .about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #feed .sysline.outside .about { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #feed .sysline.outside .catchup { margin-top: 6px; padding: 4px 12px; border-radius: 13px; border: 0; background: rgba(255,255,255,.07); color: #c9cfdb; font: 600 12px/18px -apple-system, system-ui; }
   #feed .sysline.outside .catchup:active { background: rgba(255,255,255,.14); }
   #type { position: relative; } #boxhint { position: absolute; inset: 0; padding: 10px 16px; font: 16px/22px -apple-system, system-ui; color: #98a1b3; white-space: pre; overflow: hidden; text-overflow: ellipsis; pointer-events: none; } #boxhint .as-typed { color: transparent; }      /* a skill's argument-hint after "/review " in the box */
   /* When things were said: a centred line over a message, as Messages (<yl-stamp>, web/look.js). */
-  #feed .stamp { flex: none; display: block; align-self: center; max-width: 100%; margin: 22px 8px -8px; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #feed .stamp { flex: none; display: block; align-self: center; max-width: calc(100% - 16px); margin: 22px 8px -8px; color: #98a1b3; font-size: 12px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* A swipe to the left: every message slides over, its time at the right edge; it springs back when you let go. */
   #feed { touch-action: pan-y; }
   #feed.swiping > :not(.stamp):not(.card) { translate: var(--swipe, 0px) 0; }

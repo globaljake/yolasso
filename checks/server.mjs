@@ -19,7 +19,8 @@ if (cmd === 'ls') { if (fs.existsSync(${JSON.stringify(at('broken'))})) process.
 if (cmd === 'get' && t === 't9') { const f = ${JSON.stringify(at('t9'))}, n = fs.existsSync(f) ? +fs.readFileSync(f, 'utf8') : 0; fs.writeFileSync(f, String(n + 1)); console.log(JSON.stringify({ address: t, state: 'live', name: 'crush', cwd: '/x', status: { app: 'crush', state: n < 4 || (n > 6 && n < 12) ? 'working' : 'idle' }, status_ms: 1, foreground: { pid: 9 } })); process.exit(0); }
 if (cmd === 'send' && t === 't9') process.exit(0);
 if (cmd === 'exec') { const { spawnSync } = await import('node:child_process'), i = process.argv.indexOf('sh', 3); process.exit(spawnSync('/bin/sh', process.argv.slice(i + 1), { stdio: 'inherit' }).status); }      // another machine: here
-if (cmd === 'get') console.log(JSON.stringify({ address: t, state: 'live', name: { t1: 'trading', t2: 'notes' }[t], cwd: '/x', status: { app: 'claude-code', state: 'idle' }, status_ms: 1, foreground: { pid: +t.slice(1) } }));
+if (cmd === 'label') { fs.writeFileSync(${JSON.stringify(at('label-'))} + t, said); process.exit(0); }
+if (cmd === 'get') console.log(JSON.stringify({ address: t, state: 'live', name: { t1: 'trading', t2: 'notes' }[t], ...(fs.existsSync(${JSON.stringify(at('label-'))} + t) && { labels: Object.fromEntries([fs.readFileSync(${JSON.stringify(at('label-'))} + t, 'utf8').split('=')]) }), cwd: '/x', status: { app: 'claude-code', state: 'idle' }, status_ms: 1, foreground: { pid: +t.slice(1) } }));
 if (cmd === 'send') { add({ type: 'user', message: { content: said } }); spawn(process.execPath, [process.argv[1], 'answer', t, said], { detached: true, stdio: 'ignore' }).unref(); }
 if (cmd === 'answer') { const [k] = Object.keys(SAYS).filter((k) => said.startsWith(k)); await new Promise((r) => setTimeout(r, k === 'slow' ? 1200 : 200)); add({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: SAYS[k] ?? 'Hello.' }] } }, { type: 'system', subtype: 'turn_duration' }); }`;
 // The pretend `rex`: only the script that follows a terminal (stream.mjs), which says how it starts and then a change every 100ms.
@@ -65,6 +66,18 @@ try {
     assert.equal((await ask('GET', '/', '', { 'sec-fetch-site': site, 'sec-fetch-mode': 'navigate' })).code, 200, site); assert.equal((await ask('GET', '/', '', { 'sec-fetch-site': site, 'sec-fetch-mode': 'no-cors' })).code, 403, site); assert.equal((await ask('GET', '/ping', '', { 'sec-fetch-site': site, 'sec-fetch-mode': 'no-cors' })).code, 200, site);
   }
   for (const site of ['same-origin', 'none']) assert.equal((await ask('GET', '/herd', '', { 'x-yolasso-key': key, 'sec-fetch-site': site })).code, 200, site);
+  // A new name for an agent from the phone: its Herdr label (Rex: its block's label), there at once in /herd. The key is needed;
+  // a name is one line of 1 to 40 characters. /herd says it can, so a phone shows it only for a Mac that can.
+  const herd = async () => JSON.parse((await ask('GET', `/herd?${k}`)).body);
+  assert.deepEqual((await herd()).can, ['rename']);
+  const renameTo = (body, kk = k) => ask('POST', `/rename?${kk}`, JSON.stringify(body));
+  assert.equal((await renameTo({ terminal: 't2', name: 'x' }, 'k=nope')).code, 403);
+  for (const body of [{ terminal: 't2', name: '   ' }, { terminal: 't2', name: 'x'.repeat(41) }, { terminal: 't2' }, { terminal: '../t2', name: 'x' }]) assert.equal((await renameTo(body)).code, 400, JSON.stringify(body));
+  const renamed = await renameTo({ terminal: 't2', name: '  Notes\n  Two ' });
+  assert.equal(renamed.code, 200); assert.deepEqual(JSON.parse(renamed.body), { ok: true, terminal: 't2', name: 'notes two' });
+  assert.equal(fs.readFileSync(at('label-t2'), 'utf8'), 'voice.name=Notes Two');
+  assert.equal((await herd()).agents.find((a) => a.terminal === 't2').name, 'notes two', 'the list has it at once');
+  fs.rmSync(at('label-t2'));
   // A terminal, live: first how it is, with its scrollback, then what changed. Not without the key, nor for another page.
   // Two people watching share one follower, which stops a moment after they've both gone.
   const T = 'b01a2963a-0000-7000-8000-000000000001';

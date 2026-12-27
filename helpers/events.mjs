@@ -11,6 +11,9 @@
 // can't), only what's new read, at once, for a question; while a tool call there still waits a second later, its terminal is
 // asked again (a permission prompt shows only in its status). Claude Code's session notes are watched, so one that starts
 // or stops is looked at soon. Another machine's Claude Code is read again only now and then, or when its terminal changes.
+// Sent to from Yo Lasso (the phone or the Mac: bridge.mjs writes it down in talked.json, watched here): that agent is working at
+// once, before its terminal or note says so, until its note or terminal changes after that, its turn ends, or 20 s go by
+// with neither; meanwhile it's looked at every second (that one only), so a turn of a few seconds shows too (2026-12-26).
 // Nobody listening (no phone, and no phone to send notifications to: push.mjs): nothing runs.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -24,8 +27,10 @@ import { claudeIn, stateWith } from './agents.mjs';
 import { askingNow, answeredIn, unanswered } from './prompts.mjs';
 import { getTerminal, machineOf, inRex } from './terminals.mjs';
 import { placeFor } from './places.mjs';
+import { talked } from './history.mjs';
 
 const run = promisify(execFile), LIST = 5000, REX = 15000, ALL = 6, FAR = 15000, AGAIN = 1000, NOTED = 600, ALL_AGAIN = 2000, LINGER = 30000, KEEP = 200, WAIT = 25;
+const HOPE = 20000, HOPE_LOOK = 1000, SENT = 15000, TYPED = 5000;      // TYPED: how long before it's written down your words can reach it
 const BEAT = +process.env.YOLASSO_EVENTS_BEAT || 15000, POLL = process.env.YOLASSO_EVENTS_POLL === '1';      // for the checks: a quick beat; the 500 ms look instead of fs.watch
 
 const clients = new Set();      // (event) => void, one per open stream
@@ -33,8 +38,9 @@ const known = new Map();        // terminal -> {t, tAt: when t was read, status,
 const watched = new Map();      // chat file -> {stop, terminals: Set}
 const later = new Map();        // terminal -> the timer of its look again
 const busy = new Map();         // terminal -> true while its chat is read, 'again' when it changed meanwhile
-const chats = new Map();        // chat file -> {size, ask, open}: read up to `size` (whole lines), so only what's new is read
-let running = false, warm = false, ready = Promise.resolve(), tick = null, refreshing = null, round = 0, rexAt = 0, rexList = [], notes = null, allAt = 0, allTimer = null;
+const hopes = new Map();        // terminal -> when you sent it something from Yo Lasso: working until it says otherwise
+const chats = new Map();        // chat file -> {size, ask, open, end: when a turn's end was read}: read up to `size` (whole lines), so only what's new is read
+let running = false, warm = false, ready = Promise.resolve(), tick = null, refreshing = null, round = 0, rexAt = 0, rexList = [], notes = null, allAt = 0, allTimer = null, sends = null, sentAt = 0;
 let seq = 0, base = 0, ring = [], leases = 0;
 const waiting = new Set();
 
@@ -51,13 +57,13 @@ function start() {
   if (running) return; running = true; warm = false; base = seq; rexAt = 0; round = 0;
   ready = refresh().catch(() => {}).then(() => { warm = true; });
   tick = setInterval(() => refresh().catch(() => {}), LIST);
-  watchNotes();
+  watchNotes(); watchSends();
 }
 function stop() {
   running = false; warm = false; clearInterval(tick); clearTimeout(allTimer); allTimer = null;
   for (const w of watched.values()) w.stop(); watched.clear();
   for (const t of later.values()) clearTimeout(t); later.clear();
-  notes?.(); notes = null; known.clear(); chats.clear(); busy.clear(); rexList = [];
+  notes?.(); notes = null; sends?.(); sends = null; known.clear(); chats.clear(); busy.clear(); hopes.clear(); rexList = [];
 }
 const maybeStop = () => { if (!clients.size && !leases) stop(); };
 export const stopAll = () => { clients.clear(); leases = 0; for (const w of [...waiting]) w(); stop(); };
@@ -104,7 +110,7 @@ async function look(t, at = Date.now()) {
   if (k && k.tAt > at) return;      // something newer is known already
   let st;
   if (appOf(t) !== 'claude-code') st = { status: statusOf(t), since: t.status_ms };
-  else if (machineOf(a) && k?.far && Date.now() - k.far < FAR && statusOf(k.t) === statusOf(t) && k.t.status_ms === t.status_ms) st = { status: k.status, since: k.since, ask: k.ask, at: k.at, file: k.file, c: k.c, far: k.far, waits: k.waits };
+  else if (machineOf(a) && !hopes.has(a) && k?.far && Date.now() - k.far < FAR && statusOf(k.t) === statusOf(t) && k.t.status_ms === t.status_ms) st = { status: k.status, since: k.since, ask: k.ask, at: k.at, file: k.file, c: k.c, far: k.far, waits: k.waits };
   else st = await claudeState(t);
   if (!running || (known.get(a)?.tAt ?? 0) > at) return;
   set(a, { ...st, t, tAt: at });
@@ -114,7 +120,7 @@ async function claudeState(t) {
   let c = null; try { c = await claudeIn(t); } catch {}
   if (!c) return { status: statusOf(t), since: t.status_ms };
   const r = c.file ? await chatNow(t.address, c.file).catch(() => null) : null, ask = unanswered(r?.ask, answeredIn(t.address));
-  return { ...stateWith(t, c, ask), ask: ask?.id ?? null, at: ask?.at ?? 0, waits: !!r?.open.size, file: c.file, c, far: machineOf(t.address) ? Date.now() : 0 };
+  return { ...stateWith(t, c, ask), ask: ask?.id ?? null, at: ask?.at ?? 0, waits: !!r?.open.size, end: r?.end ?? 0, file: c.file, c, far: machineOf(t.address) ? Date.now() : 0 };
 }
 // Pure: chat lines -> the tool calls still waiting for their result: `open` (a Set of ids) with these lines' calls and
 // results. A turn that ended leaves none (one that was stopped may never get its result).
@@ -134,25 +140,48 @@ export const toolsOpen = (lines, open = new Set()) => {
 // there's none now; only while one is open is the end read again whole.
 async function chatNow(a, file) {
   const p = placeFor(a), whole = async (most) => { const { buf, start } = await p.tail(file, 0, most), end = buf.lastIndexOf(10) + 1; return { text: buf.subarray(0, end).toString('utf8'), size: start + end }; };
-  if (machineOf(a)) { const { text } = await whole(128 * 1024); return { ask: askingNow(text), open: toolsOpen(text.split('\n')) }; }
+  if (machineOf(a)) { const { text } = await whole(128 * 1024); return { ask: askingNow(text), open: toolsOpen(text.split('\n')), end: endedAt(text) }; }
   const { size } = await fs.promises.stat(file), was = chats.get(file);
   if (was && size === was.size) return was;
   let r;
-  if (!was || size < was.size || size - was.size > TAIL) { const { text, size } = await whole(TAIL); r = { size, ask: askingNow(text), open: toolsOpen(text.split('\n')) }; }
+  if (!was || size < was.size || size - was.size > TAIL) { const { text, size } = await whole(TAIL); r = { size, ask: askingNow(text), open: toolsOpen(text.split('\n')), end: endedAt(text) }; }
   else {
     const { buf, start } = await p.tail(file, was.size, TAIL), end = buf.lastIndexOf(10) + 1, more = buf.subarray(0, end).toString('utf8');
     if (!end) return was;      // half a line so far
-    r = { size: start + end, open: toolsOpen(more.split('\n'), new Set(was.open)), ask: was.ask ? askingNow((await whole(TAIL)).text) : more.includes('"AskUserQuestion"') ? askingNow(more) : null };
+    r = { size: start + end, end: more.includes('"turn_duration"') ? Date.now() : was.end ?? 0, open: toolsOpen(more.split('\n'), new Set(was.open)), ask: was.ask ? askingNow((await whole(TAIL)).text) : more.includes('"AskUserQuestion"') ? askingNow(more) : null };
   }
   chats.delete(file); chats.set(file, r); if (chats.size > 64) chats.delete(chats.keys().next().value);
   return r;
 }
+// Pure: a chat's end -> when its last turn ended (its turn_duration line's timestamp), 0 if none is there.
+export const endedAt = (text) => {
+  const i = text.lastIndexOf('"turn_duration"'); if (i < 0) return 0;
+  const from = text.lastIndexOf('\n', i) + 1, to = text.indexOf('\n', i);
+  try { return Date.parse(JSON.parse(text.slice(from, to < 0 ? undefined : to)).timestamp) || 0; } catch { return 0; }
+};
+// Pure: sent to at `hope` (ms), and how it is now (st: {status, t, c, end}) at `now` -> whether it's still taken as working:
+// nothing has said otherwise since. Its terminal's status changed, its note changed or has our words (promptedAt), or a turn
+// ended: what they say now stands. Never longer than HOPE.
+export const hoping = (hope, st, now = Date.now()) => now - hope < HOPE && !((st.t?.status_ms ?? 0) > hope || (st.c?.statusAt ?? 0) > hope || st.c?.promptedAt > hope - TYPED || (st.end ?? 0) > hope);
+// Pure: st, with what the send means for it.
+export const hoped = (hope, st, now = Date.now()) => (hope && hoping(hope, st, now) && !['working', 'blocked'].includes(st.status) ? { ...st, status: 'working', since: hope } : st);
 function set(a, st) {
+  const h = hopes.get(a); if (h && !hoping(h, st)) hopes.delete(a);
+  st = hoped(hopes.get(a), st);
   const k = known.get(a); known.set(a, { ...st, watching: k?.watching });
   if (k ? k.status !== st.status || k.since !== st.since : warm) emit({ type: 'status', terminal: a, status: st.status ?? '', since: st.since ?? 0 });
   if (st.ask && st.ask !== k?.ask && (k || warm)) emit({ type: 'ask', terminal: a, at: st.at || st.since || Date.now() });
   const want = !machineOf(a) && st.file && ['working', 'blocked'].includes(st.status) ? st.file : null, had = k?.watching;
   if (want !== had) { if (had) unwatch(a, had); if (want) watch(a, want); known.get(a).watching = want; }
+  if (hopes.has(a)) again(a, HOPE_LOOK);      // only the one just sent to: until it says so itself
+}
+
+// Sent to from Yo Lasso just now: working at once (`hoped`), and looked at again at once and every second until it says so.
+export function sent(a, at = Date.now()) {
+  if (!running || Date.now() - at > SENT) return;
+  hopes.set(a, at); const k = known.get(a);
+  if (k) set(a, k);
+  getTerminal(a).then((t) => look(t, Date.now())).catch(() => {});
 }
 
 // Answered from the phone (prompts.mjs answerIn): looked at again at once, so every phone hears it's over now (its question
@@ -194,9 +223,10 @@ async function quick(a) {
       const k = known.get(a); if (!k?.file || !k.c) break;
       const r = await chatNow(a, k.file).catch(() => null), ask = unanswered(r?.ask, answeredIn(a));
       // A parked job's question ended: its note (which says what it does now) is read again, not the one from while it asked.
-      const c = k.c.parked && k.ask && !ask ? await claudeIn(k.t).catch(() => k.c) : k.c, n = known.get(a);
+      // So is one whose note said it waits (a permission prompt): what it says now, not the one from while it asked.
+      const c = (k.c.parked && k.ask && !ask) || /wait|permission/i.test(k.c.status ?? '') ? await claudeIn(k.t).catch(() => k.c) : k.c, n = known.get(a);
       if (!running || !n || n.file !== k.file || !r) break;
-      set(a, { ...n, ...stateWith(n.t, c ?? n.c, ask), c: c ?? n.c, ask: ask?.id ?? null, at: ask?.at ?? 0, waits: !!r.open.size });
+      set(a, { ...n, ...stateWith(n.t, c ?? n.c, ask), c: c ?? n.c, ask: ask?.id ?? null, at: ask?.at ?? 0, waits: !!r.open.size, end: r.end ?? 0 });
     } while (busy.get(a) === 'again');
   } finally { busy.delete(a); }
   if (known.get(a)?.waits) again(a, AGAIN, true);
@@ -209,6 +239,17 @@ function again(a, ms, waits = false) {
     later.delete(a); if (!running || !known.has(a) || (waits && !known.get(a).waits)) return;
     const at = Date.now(); try { await look(await getTerminal(a), at); } catch {}
   }, ms));
+}
+// Who you talked to (history.mjs's talked.json, beside the key): bridge.mjs writes it as your words go out, from the phone and
+// from the Mac. Its folder is watched (the file is replaced each time), and what's newer than the last one read is `sent`.
+function watchSends() {
+  const data = process.env.YOLASSO_DATA; if (!data) return;
+  sentAt = Date.now();
+  const read = () => { const lines = talked().filter((l) => l.at > sentAt); for (const l of lines) sent(l.terminal, l.at); sentAt = Math.max(sentAt, ...lines.map((l) => l.at)); };
+  try {
+    const w = fs.watch(data, { persistent: false }, (e, name) => { if (String(name ?? '') === 'talked.json') read(); });
+    w.on('error', () => w.close()); sends = () => w.close();
+  } catch {}
 }
 // Claude Code's session notes (<pid>.json): its terminal soon, or everything when it's not one known by its pid.
 function watchNotes() {

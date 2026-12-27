@@ -23,7 +23,7 @@
 // (terminals, file tailing, stdout).
 import fs from 'node:fs';
 import path from 'node:path';
-import { claudeIn, agents, entry, meant, find, listFor } from './agents.mjs';
+import { claudeIn, agents, entry, meant, find, listFor, alsoTitled } from './agents.mjs';
 import { before, remember, talked, times } from './history.mjs';
 import { placeFor } from './places.mjs';
 import { getTerminal, inRex, machineOf, send as type, sh, put } from './terminals.mjs';
@@ -165,8 +165,8 @@ async function change(text) {
       if (it) then.push({ ev: 'switch', to: gone ? { ...it, hello: it.status === 'blocked' ? 'It needs you.' : '' } : it });      // the line below says who
       if (gone || !it) wrong.push(none ? "I don't know of anyone you talked to before this." : it ? `I can't find ${gone} anymore, so I'm taking you back to ${it.name}.` : "I can't find anyone you talked to before this. They're all gone.");
     } else if (what === 'agent') {
-      const { it, no } = only((await agents()).filter((a) => a.terminal !== me), to);
-      if (it) then.push({ ev: 'switch', to: it }); else wrong.push(no);
+      const others = (await agents()).filter((a) => a.terminal !== me), { it, no } = only(others, to), also = it ? alsoTitled(others, it, to) : [];
+      if (it) then.push({ ev: 'switch', to: also.length ? { ...it, hello: `${it.hello} Another session's chat is also called ${to}.` } : it }); else wrong.push(no);
     } else if (what === 'voice') {
       // Done here and now, so the reply is in the new voice.
       const have = names(), { name, where, who } = wish(to), [v, more] = name ? meant(have.map((name) => ({ name })), name) : [{ name: '' }];
