@@ -2,7 +2,7 @@
 // over its connection to that computer. On a Mac launchd keeps it running (a LaunchAgent) where Linux has systemd.
 // This file needs nothing beside it, so the app can also lend it to a computer whose Yo Lasso is too old to have it (0.5):
 // node gets it as text, followed by a call to machine(). On the Mac only the pure part is used.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -258,6 +258,9 @@ export async function off() { unserve(); halt(); await gone(); }
 // A new key. The page makes it when it starts; one that's off does that later.
 export async function reset() { const on = isActive() || isEnabled(); fs.rmSync(KEY, { force: true }); if (on) await start(); }
 export async function remove() {
+  // the live call's tools leave Claude Code with us (only ours: mcp.mjs unregister), before the app's files go
+  const mcp = path.join(APP, 'helpers/mcp.mjs'), node = fs.existsSync(path.join(APP, 'node')) ? path.join(APP, 'node') : process.execPath;
+  if (fs.existsSync(mcp)) try { spawnSync(node, [mcp, 'unregister'], { stdio: 'ignore', timeout: 60000 }); } catch {}
   unserve(); halt(); if (!mac()) { fs.rmSync(UNIT, { force: true }); systemctl('daemon-reload'); } await gone();
   forget([...SKILLS, START, path.join(HOME, LIVE_SKILL), ...OLD, ...COMMANDS]);
   for (const p of [APP, APP + '.old', APP + '.new', DATA, COMMAND, ...(mac() ? [path.join(LOGS, 'host.log')] : [])]) fs.rmSync(p, { recursive: true, force: true });

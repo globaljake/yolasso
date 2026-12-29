@@ -78,7 +78,20 @@ try {
   assert.equal(call.overWhy({ ...c0, seen: 79, open: 1 }, 80, lim), '', 'the agent still works: not idle'); assert.equal(call.overWhy({ ...c0, seen: 79, worked: 20 }, 80, lim), '', 'worked lately: not idle');
   assert.equal(call.overWhy({ ...c0, seen: 80, open: 1 }, 100, lim), 'hard-stop', 'the hard stop still holds');
   assert.deepEqual(spoken({ ev: 'text', text: ' Tests passed. ', id: 'u:0' }), { ev: 'text', text: 'Tests passed.', id: 'u:0' });
-  assert.equal(spoken({ ev: 'text', text: '[lasso: nothing new]' }), null, 'nothing new: never said'); assert.equal(spoken({ ev: 'text', text: 'Moving you. [lasso: agent x]' }), null, 'tags: the bridge acts on them');
+  assert.equal(spoken({ ev: 'text', text: '[lasso: nothing new]' }), null, 'nothing new: never said'); assert.deepEqual(spoken({ ev: 'text', text: 'Done, all passed. [lasso: voice x]', id: 'u:1' }), { ev: 'text', text: 'Done, all passed.', id: 'u:1' }, 'a tag: its words still said, without it');
+  // review fixes: a new file's copies aren't said again; its work keeps the call up; Esc on a queued message ends it; the tools
+  // are the call's own agent's; an item with no id has its place
+  { const { fresh, working } = await import('../helpers/watch-call.mjs'), { queuedStopped } = await import('../helpers/bridge.mjs'), { placeId } = await import('../helpers/chats.mjs'), { sessionOf } = await import('../helpers/mcp.mjs');
+    const t = Date.parse('2026-12-29T10:00:00Z');
+    assert.ok(!fresh({ timestamp: '2026-12-29T09:59:00Z' }, t) && fresh({ timestamp: '2026-12-29T10:00:01Z' }, t) && fresh({ timestamp: '2026-12-29T09:00:00Z' }, 0), 'only what came after the switch');
+    assert.ok(working({ type: 'assistant' }) && working({ type: 'progress' }) && !working({ type: 'summary' }) && !working(null));
+    const stopped = { type: 'user', message: { content: '[Request interrupted by user]' } };
+    assert.ok(queuedStopped(stopped, { started: false, busy: true }) && !queuedStopped(stopped, { started: true, busy: true }) && !queuedStopped(stopped, { started: false, busy: false }) && !queuedStopped({ type: 'assistant' }, { started: false, busy: true }));
+    assert.ok(call.sameAgent('s1', { id: 's1' }) && call.sameAgent('old', { id: 's2', was: ['old'] }) && call.sameAgent('', { id: 's1' }) && call.sameAgent('s1', null) && !call.sameAgent('s9', { id: 's1' }), 'only its own agent');
+    assert.equal(placeId({ id: 'c1' }, 120, 0), 'c1@120:0');
+    fs.writeFileSync(at('.claude/sessions/4242.json'), JSON.stringify({ sessionId: 'abc' })); assert.equal(sessionOf(4242, { HOME: at('') }), 'abc'); assert.equal(sessionOf(1, { HOME: at('x') }), '');
+    const idle = { start: 0, seen: 1e9, said: 0, worked: 0, open: 0 }, lim = { hardMs: 1e12, goneMs: 1e12, idleMs: 600e3 };
+    assert.equal(call.overWhy(idle, 700e3, lim), 'idle'); assert.equal(call.overWhy({ ...idle, worked: 650e3 }, 700e3, lim), '', 'its helpers at work (busy): not idle'); }
   assert.equal(spoken({ ev: 'thinking' }), null); assert.deepEqual(spoken({ ev: 'done' }), { ev: 'done' });
   console.log('ok live');
 
@@ -171,7 +184,7 @@ try {
     const tl = (await call.recall('missing key')).items; assert.deepEqual(tl.map((i) => i.kind), ['seen'], 'one note for the same words twice'); assert.match(tl[0].text, /missing API key/);
     assert.ok((await call.recall('missing key')).jpeg, 'with the picture of that screen');
     call.heard(c3, 'what is this'); call.replied(c3, 'A timer, 20 minutes.');
-    assert.deepEqual((await call.recall('timer')).items.map((i) => i.kind), ['seen', 'agent'], 'what was said too');
+    assert.deepEqual((await call.recall('timer')).items.map((i) => i.kind).sort(), ['agent', 'seen'], 'what was said too');
     assert.equal((await call.recall('banana')).items.length, 0);
     assert.ok(call.status(c3).frames === 3);
     // a thin note and no pointing: the frame goes; pointing: the sharpest of the last seconds; a screen its words describe: the note only
@@ -181,7 +194,9 @@ try {
     assert.equal(await call.attachFor(c3, 'and then what'), null, 'its words say enough: no frame');
     const p3 = await call.attachFor(c3, 'what is this'); assert.ok(p3, 'pointing: a frame');
     assert.equal(fs.readFileSync(files.meta(p3).file).at(-3), 3, 'the sharpest of the last few seconds');
-    call.setSeer(null); call.end(c3);
+    await call.frameIn(jpeg(10, 10, 200, 6)); const k0 = call.keptCount(c3); await Promise.all([call.look(), call.look(), call.look()]);
+    assert.equal(call.keptCount(c3), k0 + 1, 'three looks at once keep it once'); call.end(c3);
+    call.setSeer(null);
   }
   call.stopAll();
   console.log('ok ring');
@@ -205,7 +220,9 @@ fs.writeFileSync(f, JSON.stringify(all));`;
   const log = () => fs.readFileSync(path.join(R, 'claude.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(log().map((a) => a.slice(0, 2).join(' ')), ['mcp get', 'mcp add', 'mcp get', 'mcp get', 'mcp get', 'mcp remove', 'mcp add']);
   assert.deepEqual(log()[1], ['mcp', 'add', '--scope', 'user', 'yolasso', '--', '/n o/node', '/s/mcp.mjs', '--port', '8791', '--key', '/k d/phone.key']);
+  assert.equal(await reg({ remove: true }), 'removed', 'uninstall: ours goes'); assert.deepEqual(servers(), {}); assert.equal(await reg({ remove: true }), 'none');
   fs.writeFileSync(path.join(R, 'fake-mcp.json'), JSON.stringify({ yolasso: { scope: 'user', command: 'npx', args: ['someone-elses'] } }));
+  assert.equal(await reg({ remove: true }), 'not-ours', "someone else's stays");
   assert.equal(await reg(), 'not-ours'); assert.deepEqual(servers().yolasso.args, ['someone-elses'], "someone else's stays");
   // The command itself, as the apps run it: from its own place, with this node.
   fs.writeFileSync(path.join(R, 'fake-mcp.json'), '{}');
@@ -273,10 +290,15 @@ if (cmd === 'answer') { await new Promise((r) => setTimeout(r, 200)); add({ type
     const evs = []; const sse = http.get({ host: '127.0.0.1', port: PORT, path: `/call/events?id=${id}`, headers: K }, (res) => { assert.equal(res.statusCode, 200); res.setEncoding('utf8').on('data', (c) => { for (const l of c.split('\n\n')) if (l.startsWith('data: ')) evs.push(JSON.parse(l.slice(6))); }); });
     await sleep(700);
     const own = (uuid, text) => fs.appendFileSync(at('.claude/projects/p/chat-t1.jsonl'), JSON.stringify({ type: 'assistant', uuid, timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text }] } }) + '\n');
-    own('own-1', 'The tests are back, all passed.'); own('own-2', '[lasso: nothing new]'); own('own-1', 'The tests are back, all passed.');
-    for (let i = 0; i < 40 && !evs.some((e) => e.ev === 'text'); i++) await sleep(100);
+    own('own-1', 'The tests are back, all passed.'); own('own-2', '[lasso: nothing new]'); own('own-1', 'The tests are back, all passed.'); own('own-3', 'Also the build. [lasso: voice x]');
+    for (let i = 0; i < 40 && evs.filter((e) => e.ev === 'text').length < 2; i++) await sleep(100);
     await sleep(500);
-    assert.deepEqual(evs.filter((e) => e.ev === 'text'), [{ ev: 'text', text: 'The tests are back, all passed.', id: 'own-1:0' }], 'once, and nothing new says nothing');
+    assert.deepEqual(evs.filter((e) => e.ev === 'text'), [{ ev: 'text', text: 'The tests are back, all passed.', id: 'own-1:0' }, { ev: 'text', text: 'Also the build.', id: 'own-3:0' }], 'once, nothing new says nothing, a tag goes');
+    assert.ok(!evs.some((e) => e.ev === 'busy' || (e.ev === 'text' && !e.text.trim())), 'no busy lines and no empty words on the phone');
+    // the tools answer only the call's own agent (mcp.mjs sends which Claude Code conversation it serves)
+    assert.equal((await req('GET', '/call/listen', '', { ...K, 'x-yolasso-session': 'someone-else' })).code, 409, 'another Claude session: no call for it');
+    assert.equal((await req('GET', '/call/look', '', { ...K, 'x-yolasso-session': 'someone-else' })).code, 409);
+    assert.equal((await req('GET', '/call/listen', '', { ...K, 'x-yolasso-session': 'chat-t1' })).code, 200, 'its own agent');
     assert.ok(j(await req('GET', '/call/listen', '', K)).lines.some((l) => l.who === 'agent' && l.text === 'The tests are back, all passed.'), 'in the transcript');
     sse.destroy();
 
@@ -301,7 +323,7 @@ if (cmd === 'answer') { await new Promise((r) => setTimeout(r, 200)); add({ type
       assert.equal((await rpc('nope')).error.code, -32601); void before;
       // The call's end: what it kept, what was said; then the tools say there's no call.
       const e = j(await req('POST', '/call/end', JSON.stringify({ id }), K)); assert.equal(e.ok, true); assert.equal(e.frames.length, keptNow()); assert.ok(e.frames.every((f) => f.src && f.kind === 'image' && f.t >= 0 && /^live-\d{6}\.jpg$/.test(f.name)));
-      assert.equal(e.lines.length, 9); assert.deepEqual(j(await req('POST', '/call/end', JSON.stringify({ id }), K)), e, 'again: the same');
+      assert.equal(e.lines.length, 10); assert.deepEqual(j(await req('POST', '/call/end', JSON.stringify({ id }), K)), e, 'again: the same');
       assert.equal(j(await req('GET', `/call/status?id=${id}`, '', K)).active, false); assert.ok(!fs.readdirSync(at('tmp')).some((d) => d === `yolasso-call-${id}`), 'its frames folder is gone');
       assert.equal((await rpc('tools/call', { name: 'look', arguments: {} })).result.content[0].text, NO_CALL);
       // With calls=1 the call is one card where it began, and what was said in it is folded into it.

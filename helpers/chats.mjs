@@ -291,8 +291,12 @@ export async function knowsSkill(t) {
 }
 // What's new in a chat after `from`.
 export const TAIL = 512 * 1024;
+// An id for an item from where it is in its chat's file: `<chat>@<byte offset of its line>:<its place in the line>`. Pure.
+export const placeId = (chat, offset, k) => `${chat.id ?? ''}@${offset}:${k}`;
 export async function readChat(chat, from = 0, most = TAIL) {
   if (chat.app === 'opencode') return openCodeRead(chat.id, from);
   const { buf, start } = await placeFor(chat.at).tail(chat.file, from, most), end = buf.lastIndexOf(10) + 1;                 // only whole lines
-  return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { try { const e = JSON.parse(l); return READ[chat.app](e).map((i) => ({ ...i, ...atOf(e) })); } catch { return []; } }) };
+  // an item with no id of its own (a Codex message without one) gets its place in the file: the same each time it's read
+  let off = start;
+  return { at: start + end, items: buf.subarray(0, end).toString('utf8').split('\n').flatMap((l) => { const here = off; off += Buffer.byteLength(l) + 1; try { const e = JSON.parse(l); return READ[chat.app](e).map((i, k) => ({ ...i, ...(!i.id && (i.kind === 'say' || i.kind === 'do') && { id: placeId(chat, here, k) }), ...atOf(e) })); } catch { return []; } }) };
 }

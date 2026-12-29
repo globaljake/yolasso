@@ -38,7 +38,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { agents, watch, talk, entry, lastReply } from './agents.mjs';
+import { agents, watch, talk, entry, lastReply, claudeIn } from './agents.mjs';
 import { talked } from './history.mjs';
 import { isTerminal, screen, getTerminal, rename, nameFor } from './terminals.mjs';
 import * as stream from './stream.mjs';
@@ -95,12 +95,26 @@ const linkedId = (id) => { const m = files.meta(id); return m && linked({ id, na
 // Each of its words once per call (call.mjs tell: two bridges, or a bridge and the call's follower, see the same turn), and into
 // the call's transcript once.
 const PING_MS = +process.env.YOLASSO_PING_MS || 15000;
+// -> whether the phone gets this line. Not: words said already, words that are empty ([lasso: nothing new] leaves none), and
+// `busy` (the call's follower saying the agent is at work: the call isn't idle then, call.mjs).
 const onCall = (id, l) => {
   let e; try { e = JSON.parse(l); } catch { return true; }
+  if (e?.ev === 'busy') { call.busy(id); return false; }
   if (e?.ev === 'tool') call.busy(id);
   if (e?.ev !== 'text') return true;
   if (!call.tell(id, e.id)) return false;
+  if (!String(e.text ?? '').trim()) return false;
   call.replied(id, e.text); return true;
+};
+// The agent's tools (mcp.mjs) see the call only from its own agent: any Claude Code on this computer has them (user scope).
+// -> true when it may; else it answered 409 other-agent (to that agent there's no call).
+const agentOf = new Map();      // call id -> {at, agent}: claudeIn of its terminal, looked up at most every 5 s
+const mine = async (req, res) => {
+  const asker = String(req.headers['x-yolasso-session'] ?? ''), c = call.newest(); if (!asker || !c) return true;
+  let a = agentOf.get(c.id);
+  if (!a || Date.now() - a.at > 5000) { const t = await getTerminal(c.terminal).catch(() => null); a = { at: Date.now(), agent: t ? await claudeIn(t).catch(() => null) : null }; agentOf.set(c.id, a); if (agentOf.size > 20) agentOf.delete(agentOf.keys().next().value); }
+  if (call.sameAgent(asker, a.agent)) return true;
+  send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'other-agent' })); return false;
 };
 // The call's own follower of its agent (watch-call.mjs), shared by everyone listening at GET /call/events: id -> {stop, subs}.
 const callWatch = new Map();
@@ -276,7 +290,7 @@ const routes = {
     // Round 3: the frame only when you point at something or the screen changed and its words say little; else its note.
     if (live && ids.length < files.MOST) { const f = await call.attachFor(live, m.words).catch(() => null); if (f) ids = [...ids, f]; }
     const screen = live ? call.screenNow(live) : '';
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     // `location`: the phone can say where it is (iPhone build 29 on), with POST /location while this follows.
     // `note` (a live call's, iPhone build 34 on): what happened in the call since its last message (chats.mjs liveNote).
     const said = live && m.note && typeof m.note === 'object' ? { cut: typeof m.note.cut === 'string' ? m.note.cut.slice(0, 600) : undefined, cancelled: m.note.cancelled === true, added: m.note.added === true } : {};
@@ -342,7 +356,7 @@ const routes = {
   'GET /call/events': (q, res, req) => {
     const id = q('id'); if (!call.isActive(id)) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
     const terminal = call.terminalOf(id);
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(': hi\n\n');
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write(': hi\n\n');
     let w = callWatch.get(id);
     if (!w) {
       w = { subs: new Set() }; callWatch.set(id, w);
@@ -361,21 +375,25 @@ const routes = {
     json(res, { ok: true, seconds: s.seconds, frames: s.frames.flatMap((f) => { const l = linkedId(f.id); return l ? [{ ...l, t: f.t }] : []; }), lines: s.lines.map(({ who, text, at }) => ({ who, text, at })) });
   },
   // For the agent's tools (mcp.mjs): what it sees is kept (call.mjs).
-  'GET /call/look': async (q, res) => {
+  'GET /call/look': async (q, res, req) => {
+    if (!(await mine(req, res))) return;
     const r = await call.look({ detail: q('detail'), band: q('band') }); if (!r) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
     if (!r.jpeg) return send(res, 404, 'application/json', JSON.stringify({ ok: false, why: 'no-frame' }));
     res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-frame-at': String(r.at), 'x-frame-seen': String(r.seen), 'x-frame-note': encodeURIComponent(r.note ?? '') }); res.end(r.jpeg);
   },
-  'GET /call/watch': async (q, res) => {
+  'GET /call/watch': async (q, res, req) => {
+    if (!(await mine(req, res))) return;
     const r = await call.watch(q('seconds') || 10, q('count') || 3); if (!r) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
     json(res, { ok: true, frames: r.map((f) => ({ t: f.t, at: f.at, mime: 'image/jpeg', data: f.jpeg.toString('base64'), note: f.note })), notes: r.notes ?? [] });
   },
   // recall(query), for the agent's tool: what was said and seen in the call that matches, and the best screen's picture.
-  'GET /call/recall': async (q, res) => {
+  'GET /call/recall': async (q, res, req) => {
+    if (!(await mine(req, res))) return;
     const r = await call.recall(q('q')); if (!r) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
     json(res, { ok: true, items: r.items, ...(r.jpeg && { frame: { at: r.at, mime: 'image/jpeg', data: r.jpeg.toString('base64') } }) });
   },
-  'GET /call/listen': (q, res) => {
+  'GET /call/listen': async (q, res, req) => {
+    if (!(await mine(req, res))) return;
     const l = call.listen(); if (!l) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
     json(res, { ok: true, active: true, lines: l.map(({ who, text, at }) => ({ who, text, at })) });
   },

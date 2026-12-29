@@ -51,6 +51,10 @@ export const sample = (frames, from, count) => {
 // Why a call should end now, or ''.
 // Never idle while the agent still works on something you said (`c.open`: its /send streams still going), or worked lately.
 export const overWhy = (c, now, { hardMs, goneMs, idleMs }) => (now - c.start >= hardMs ? 'hard-stop' : now - c.seen >= goneMs ? 'phone-gone' : !(c.open > 0) && now - Math.max(c.said, c.worked ?? 0) >= idleMs ? 'idle' : '');
+// May the agent asking (`asker`: the Claude Code conversation that started its MCP server, mcp.mjs sessionOf) see the call
+// with `agent` (claudeIn of the call's terminal: {id, was?})? Only the call's own agent, or when either can't be told (another
+// kind of agent, an older Claude Code with no notes). Pure.
+export const sameAgent = (asker, agent) => !asker || !agent?.id || asker === agent.id || (agent.was ?? []).includes(asker);
 // Each of the agent's words once per call, however many followers see them (the bridge of each message, and the call's own:
 // watch-call.mjs). `told`: the ids said so far. -> true when this one is new (or has no id). Pure apart from adding to `told`.
 export const once = (told, id) => { if (!id) return true; if (told.has(id)) return false; told.add(id); if (told.size > 4000) told.delete(told.values().next().value); return true; };
@@ -160,6 +164,7 @@ export function tick(now = Date.now()) { for (const c of [...calls.values()]) { 
 
 export const newest = () => [...calls.values()].findLast((c) => c.active) ?? null;
 export const isActive = (id) => !!calls.get(id)?.active;
+export const keptCount = (id) => calls.get(id)?.kept.length ?? 0;      // for the checks
 export const terminalOf = (id) => calls.get(id)?.terminal ?? '';
 // That agent is in a live call now: its replies are spoken there, so they don't push (push.mjs).
 export const inCall = (terminal) => newest()?.terminal === terminal;
@@ -184,7 +189,7 @@ export function frame(buf, o = {}) {
   const now = Date.now(), hash = o.raw ?? crypto.createHash('sha1').update(buf).digest('hex'), last = c.ring.at(-1); alive(c); c.lastFrameAt = now;
   if (last && last.hash === hash) { last.seen = now; return { code: 200, ok: true, saved: false }; }
   const at = Math.max(now, (last?.at ?? 0) + 1), file = path.join(c.dir, `${at}.jpg`);
-  try { fs.writeFileSync(file, buf, { mode: 0o600 }); } catch { return { code: 507, ok: false, why: 'low-disk' }; }
+  try { fs.writeFileSync(file, buf, { mode: 0o600 }); } catch { fs.rmSync(file, { force: true }); return { code: 507, ok: false, why: 'low-disk' }; }      // no half a picture left outside the ring
   c.ring.push({ at, seen: now, size: buf.length, hash, file, ...(o.sharp > 0 && { sharp: +o.sharp }), ...(o.note && { note: o.note }) });
   // the timeline (recall): a note when the screen says something new
   if (o.note && (o.note.text || o.note.labels?.length)) {
@@ -265,7 +270,9 @@ export function end(id, why = 'ended') {
 
 // A frame an agent sees: into the attachments folder, once. -> its attachment id.
 // It's kept small (SHORT): what the agent reads when it opens the attachment, and what the call's card shows.
-async function keep(c, f) {
+// Kept once, however many look at it at the same time (`f.keeping`).
+function keep(c, f) { return (f.keeping ??= keepOnce(c, f).catch((e) => { f.keeping = null; throw e; })); }
+async function keepOnce(c, f) {
   if (f.kept) return f.kept;
   const tmp = path.join(c.dir, `keep-${f.at}.jpg`); let from = f.file;
   try { const b = await small(f.file); if (b.length !== f.size) { fs.writeFileSync(tmp, b, { mode: 0o600 }); from = tmp; } } catch {}

@@ -34,6 +34,7 @@ const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], is
 const ago = (at, now) => `${Math.max(0, Math.round((now - at) / 1000))} s ago`;
 // What the server said -> the tool's result. `r`: {code, type, headers, body: Buffer}.
 export const resultOf = (tool, r, now = Date.now()) => {
+  if (r.code === 409 && /other-agent/.test(r.body?.toString('utf8') ?? '')) return text("The user's live call is with another agent, not you.");
   if (r.code === 409) return text(NO_CALL);
   if (r.code === 404 && tool === 'look') return text("They're in a live call but haven't shared their screen yet.");
   if (r.code === 403) return text("Yo Lasso didn't accept this computer's key. Open the Yo Lasso app once so it sets this up again.", true);
@@ -86,11 +87,17 @@ export const same = (got, want) => got.command === want[0] && got.args === want.
 
 // ---- effects ---------------------------------------------------------------------------------------------------
 
+// Which Claude Code conversation started this server: its note (<config>/sessions/<pid>.json, Claude Code writes one per
+// running Claude) names it. The tools only show the call to that agent (server.mjs mine). '' when there's none (another agent).
+export const sessionOf = (pid, env = process.env) => {
+  try { return String(JSON.parse(fs.readFileSync(path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME ?? '', '.claude'), 'sessions', `${pid}.json`), 'utf8')).sessionId ?? '').slice(0, 200); } catch { return ''; }
+};
 const argOf = (args, k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] ?? '' : ''; };
 function serve(port, keyFile) {
   const key = () => { try { return fs.readFileSync(keyFile, 'utf8').trim(); } catch { return ''; } };
   const get = (p) => new Promise((ok, no) => {
-    const r = http.get({ host: '127.0.0.1', port, path: p, headers: { 'x-yolasso-key': key() } }, async (res) => { const b = []; for await (const c of res) b.push(c); ok({ code: res.statusCode, headers: res.headers, body: Buffer.concat(b) }); });
+    const session = sessionOf(process.ppid);
+    const r = http.get({ host: '127.0.0.1', port, path: p, headers: { 'x-yolasso-key': key(), ...(session && { 'x-yolasso-session': session }) } }, async (res) => { const b = []; for await (const c of res) b.push(c); ok({ code: res.statusCode, headers: res.headers, body: Buffer.concat(b) }); });
     r.on('error', no); r.setTimeout(30000, () => r.destroy(new Error('it took too long')));
   });
   const ask = async (tool, a) => {
@@ -115,7 +122,7 @@ function serve(port, keyFile) {
 // Registers this file for Claude Code, at user scope, once: only when Claude Code is here (~/.claude, and its `claude` command).
 // One that's ours but different (a new port, key file or place) is put back as it should be; someone else's `yolasso` stays.
 // It never writes Claude Code's settings itself. -> what it did: no-claude | no-cli | same | added | replaced | not-ours | unknown.
-export async function register({ port, key, node = process.execPath, script = import.meta.filename, home = process.env.HOME ?? '', dirs, env = process.env } = {}) {
+export async function register({ port, key, node = process.execPath, script = import.meta.filename, home = process.env.HOME ?? '', dirs, env = process.env, remove = false } = {}) {
   if (!home || !fs.existsSync(path.join(home, '.claude'))) return 'no-claude';
   const places = dirs ?? [...String(env.PATH ?? '').split(':').filter(Boolean), path.join(home, '.local/bin'), path.join(home, '.claude/local'), '/opt/homebrew/bin', '/usr/local/bin'];
   const cli = places.map((d) => path.join(d, 'claude')).find((f) => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } });
@@ -124,6 +131,8 @@ export async function register({ port, key, node = process.execPath, script = im
   const want = [node, script, '--port', String(port), '--key', key], r = await claude('mcp', 'get', NAME), got = parseGet(r.out, r.code);
   if (got.unknown) return 'unknown';
   if (got.there && !ours(got)) return 'not-ours';
+  // `remove` (yolasso uninstall): ours goes, someone else's stays
+  if (remove) return !got.there ? 'none' : (await claude('mcp', 'remove', NAME, '--scope', 'user')).code === 0 ? 'removed' : 'unknown';
   if (got.there && same(got, want)) return 'same';
   if (got.there && (await claude('mcp', 'remove', NAME, '--scope', 'user')).code !== 0) return 'unknown';
   return (await claude('mcp', 'add', '--scope', 'user', NAME, '--', ...want)).code === 0 ? (got.there ? 'replaced' : 'added') : 'unknown';
@@ -131,7 +140,8 @@ export async function register({ port, key, node = process.execPath, script = im
 
 if (import.meta.main) {
   const args = process.argv.slice(2), port = +argOf(args, '--port'), key = argOf(args, '--key');
-  if (!port || !key) { console.error('usage: mcp.mjs [register] --port <port> --key <key file>'); process.exit(2); }
+  if (args[0] === 'unregister') { console.log(await register({ remove: true }).catch(() => 'unknown')); process.exit(0); }
+  if (!port || !key) { console.error('usage: mcp.mjs [register] --port <port> --key <key file> | mcp.mjs unregister'); process.exit(2); }
   if (args[0] === 'register') console.log(await register({ port, key: path.resolve(key) }).catch(() => 'unknown'));
   else serve(port, key);
 }

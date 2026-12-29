@@ -96,6 +96,11 @@ export const isOurMessage = (entry, needle) =>
 
 export const isUnknown = (e) => e.type === 'system' && /Unknown (command|skill): \/?(?:(start-)?yolasso-converse|yolasso-live)\b/.test(typeof e.content === 'string' ? e.content : JSON.stringify(e.content ?? ''));
 // Esc pressed (POST /command stop): Claude Code writes "[Request interrupted by user…]" and no turn_duration, so that's the end.
+// Your message waits behind the turn it's on (queued) and that turn is stopped (Esc): Claude Code may hand the waiting message
+// back to its input box rather than send it. Then no reply is coming: once QUEUED_GRACE_MS go by without your words, it's the
+// end. -> whether this line starts that wait. Pure.
+export const QUEUED_GRACE_MS = 8000;
+export const queuedStopped = (entry, { started, busy }) => !started && !!busy && isInterrupted(entry);
 export const isInterrupted = (e) => e.type === 'user' && !e.isSidechain && /^\s*\[Request interrupted by user/.test(typeof e.message?.content === 'string' ? e.message.content : (e.message?.content ?? []).map((b) => (b.type === 'text' ? b.text : '')).join(''));
 
 // What Herdr or Rex says when it can't deliver -> words for a person.
@@ -361,6 +366,7 @@ async function main() {
     if (entry.uuid) { if (uuids.has(entry.uuid)) return; uuids.add(entry.uuid); }
     // It doesn't know the skill after all, and dropped the message: send it the plain way.
     if ((skill || liveSkill) && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, attached, live, note: callNote, skill: false, app: 'claude-code' })).then((e) => { if (e) fail(e); }); return; }
+    if (queuedStopped(entry, { started, busy })) setTimeout(() => { if (!started) { stop(); emit({ ev: 'done', interrupted: true }); leave(0); } }, QUEUED_GRACE_MS);
     if (!started) {
       // A queued message can wait a long time behind the current turn: no fallback then, wait for our words.
       if (!isOurMessage(entry, needle) && (busy || Date.now() - t0 < START_FALLBACK_MS)) return;

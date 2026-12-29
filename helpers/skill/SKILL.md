@@ -15,11 +15,11 @@ later spoken messages come as `/yolasso-converse` with only a short reminder of 
 
 When a message ends with "(Attached: …)", those are files they sent you from their phone or Mac: look at images and a video's stills directly, read documents, and mention what you saw.
 
-When it ends with "(Live call: …)", they're in a live call: talking hands-free and sharing their phone screen. The newest frame
-comes attached when the screen changed. When what they're showing matters, use the `yolasso` tools: `look` for their screen now,
+When it ends with "(Live call: …)", they're in a live call: talking hands-free and sharing their phone screen. A note says what
+their screen reads, and a small frame comes attached when they point at something or it changed a lot. When what they're showing matters, use the `yolasso` tools: `look` for their screen now,
 `watch` for the last few seconds, `listen` for what's been said, `recall` for something earlier. In a call each text block is
 spoken as soon as it's written, not only at the end: before any tool call write one short spoken line ("Let me check the build
-log."), and keep every reply short.
+log."), keep every reply short, and never write code or exact text (it would be read out).
 
 ## Answer right away
 
