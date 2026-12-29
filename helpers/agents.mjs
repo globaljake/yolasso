@@ -5,7 +5,7 @@
 //   hc label t1p voice.name="Trading"     (voice.name= removes it)
 // In Rex it's the name you gave the pane. Without one: the name it was started with, then its conversation title, then its folder.
 import path from 'node:path';
-import { NOTE, FROM_APP, isFromApp, fromApp, unmark, isAloud, commandOf, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, atOf, TAIL } from './chats.mjs';
+import { NOTE, LIVE, FROM_APP, isFromApp, fromApp, unmark, isAloud, commandOf, conversation, appOf, appName, statusOf, titleOf, chatOf, readChat, atOf, TAIL } from './chats.mjs';
 import { placeFor } from './places.mjs';
 import { terminals, getTerminal, machineOf, spaces } from './terminals.mjs';
 import { seen } from './voices.mjs';
@@ -146,6 +146,7 @@ export const stateWith = (t, c, ask, done = answeredIn(t.address)) => {
 const LATE_COMMAND = /\s+\/(?:start-)?(?:yo)?lasso-converse(?=\s*(?:\(Attached: |$))/;
 const yours = (c) => {
   if (isFromApp(c)) return [fromApp(c)];
+  if (typeof c === 'string') c = c.replace(LIVE, '');      // a live call's note (bridge.mjs --live)
   if (typeof c === 'string' && !c.includes('<command-') && LATE_COMMAND.test(c)) c = c.replace(LATE_COMMAND, '').replace(/^/, '/yolasso-converse ');
   const aloud = isAloud(c), { text: said, files } = attachedIn(c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || c.replace(NOTE, '').replace(/<command-message>[\s\S]*?<\/command-message>/, '').replace(/<[^>]+>/g, ' '));
   const text = aloud ? said.trim().replace(/^\/(start-)?(yo)?lasso-converse\b\s*/, '') || (files.length ? '' : 'Catch me up') : said.trim();

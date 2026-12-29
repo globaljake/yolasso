@@ -31,6 +31,10 @@ export const titleOf = (t) => {
 // The short way, for an agent that doesn't have our skill as a command: the rules that matter most, and where the rest are.
 export const ALOUD = "(Your reply will be read aloud: answer first in 40 words at most, plain spoken words, no markdown, code or links. Reply within seconds: start anything longer in the background and say so. To switch agents, change voices or list agents, end with a [lasso: ...] tag, as ~/.agents/skills/yolasso-converse/SKILL.md explains.)";
 export const NOTE = /\(Your reply will be read aloud:[^)]*\)/g;
+// The note that goes with what you say in a live call (bridge.mjs --live, call.mjs), after your words and files. Not something you
+// said either, so it's never shown.
+export const LIVE_NOTE = "(Live call: they're talking hands-free and sharing their phone screen; the newest frame is attached when it changed. Keep replies short, they're spoken. Use the yolasso MCP tools look / watch / listen to see more.)";
+export const LIVE = /\s*\(Live call: [^()]*\)/g;
 // An agent changes the app for you by ending its reply with tags: [lasso: agent calendar], [lasso: voice Miles]. That works
 // in any agent on any machine, since it's only words. A tag itself is never shown or read out. These are all it can ask for.
 // [lasso: agents] asks for the list of agents: the app sends it as a message of its own, which isn't something you said.
@@ -82,7 +86,7 @@ export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s) || wordsOf(s)
 // Something you said. `aloud`: through Yo Lasso. `files`: what you sent with it, from the "(Attached: …)" line, which isn't shown.
 const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
 const you = (c) => {
-  const r = raw(c); if (isFromApp(r)) return [fromApp(r)];
+  const r = raw(c).replace(LIVE, ''); if (isFromApp(r)) return [fromApp(r)];
   const { text: s, files } = attachedIn(r), words = wordsOf(s), sent = files.length ? { files } : {};
   if (words !== null) return [{ kind: 'you', text: words || (files.length ? '' : 'Catch me up'), aloud: true, ...sent }];
   const text = s.replace(NOTE, '').trim(); return text || files.length ? [{ kind: 'you', text, ...(isAloud(r) && { aloud: true }), ...sent }] : [];

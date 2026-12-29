@@ -127,6 +127,12 @@ bubble('t2', 'Done with the notes.');
 await say({ type: 'status', terminal: 't2', status: 'idle', since: 12 }); await sleep(10);
 assert.equal(apple.length, 3, 'idle with no working before it: sent');
 assert.equal(apple[2].body.aps.alert.title, 'notes');
+// In a live call (call.mjs, `quiet`): its replies are spoken there, so none push, then or after the call.
+apple = []; let inCall = 't3';
+push.init(DIR, { about, bubbles, send: toRelay, events, quiet: (t) => t === inCall });
+bubble('t3', 'Heard on the call.'); await turn('t3'); assert.equal(apple.length, 0, 'in a call: nothing');
+inCall = ''; await turn('t3'); assert.equal(apple.length, 0, 'not later either');
+bubble('t3', 'After the call.'); await turn('t3'); assert.equal(apple.length, 1, 'after the call: as before');
 // A restart (an update of Yo Lasso): what was told is kept in push.json, so not sent again; an answer from a moment before
 // it started (the agent answered, then the update restarted this) is sent at its next turn.
 apple = [];

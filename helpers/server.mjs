@@ -23,6 +23,12 @@
 // `files`. GET /file?id= gives one back (&thumb=1: its picture), in parts too (Range), for a video. Each file the server hands
 // out comes with `src` and `thumb`: its /file address signed for that file alone (&s=), which needs no key, so an <img> or
 // <video> can show it.
+// A live call (call.mjs): the phone shares its screen while you talk hands-free. POST /call/start {terminal, name} -> {ok, id} (a
+// call before it ends), POST /call/frame (a JPEG as the body, to the newest call: 200 {ok, saved}, 409 no call, 413 too big, 507
+// this computer is low on room), GET /call/status?id= (its poll, which also says it's still there), POST /call/end {id} -> {ok,
+// seconds, frames, lines}; POST /send with `call` (your words go in its transcript, the newest frame goes along when it changed,
+// and the agent is told it's a call); /talk?calls=1 (each finished call as one card, {kind: 'call'}). For the agent's MCP tools
+// (mcp.mjs): GET /call/look (the newest frame), /call/watch?seconds=&count= (some over that time), /call/listen (what was said).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +43,7 @@ import * as stream from './stream.mjs';
 import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
 import * as files from './files.mjs';
+import * as call from './call.mjs';
 import { promptIn, answerIn } from './prompts.mjs';
 import { skillsFor, commandIn } from './commands.mjs';
 import * as events from './events.mjs';
@@ -55,6 +62,7 @@ const KEY = key(), same = (a) => { const [x, y] = [a ?? '', KEY].map((s) => cryp
 
 process.env.YOLASSO_DATA = path.dirname(path.resolve(KEY_FILE));      // the voices you picked are beside the key too, shared with the app
 files.clean();      // files you sent more than 30 days ago
+call.init(process.env.YOLASSO_DATA);      // a live call's frames left from before go
 // Notifications on the phone when its app isn't in front (push.mjs): an agent's name, what it asks, and its bubbles in your
 // Yo Lasso conversation with it (talk: the phone's own chat), for an agent you talked to through Yo Lasso (history.mjs: every
 // message, from the phone or the Mac; answers from the phone here). Others have no conversation, so nothing is read for them.
@@ -62,7 +70,8 @@ const answeredAt = new Map(), yours = (t) => answeredAt.has(t) || talked().some(
 const bubbles = async (t) => (yours(t) ? ((await talk(t)).items ?? []).filter((i) => i.kind === 'say' && i.at > 0).map(({ text, at }) => ({ text, at })) : []);
 push.init(process.env.YOLASSO_DATA, {
   bubbles,
-  prompt: (t) => promptIn(t),      // a Live Activity's question and its choices (live.mjs)
+  prompt: (t) => promptIn(t),
+  quiet: (t) => call.inCall(t),      // a live call's replies are spoken, not pushed      // a Live Activity's question and its choices (live.mjs)
   about: async (t, kind) => {
     if (kind === 'reply') return { name: await getTerminal(t).then((x) => entry(x).name, () => '') };
     const [name, p] = await Promise.all([getTerminal(t).then((x) => entry(x).name, () => ''), promptIn(t).catch(() => null)]);
@@ -78,6 +87,9 @@ const linked = (f) => {
   const m = files.meta(f.id); if (!m) return f; const at = `/file?id=${f.id}&s=${sign(f.id)}`;
   return { ...f, src: at, ...((m.kind === 'video' || files.thumbOf(m)) && { thumb: at + '&thumb=1' }) };
 };
+const linkedId = (id) => { const m = files.meta(id); return m && linked({ id, name: m.name, type: m.type, size: m.size, kind: m.kind }); };
+// The agent's reply in a live call, for its transcript.
+const heardBack = (id, l) => { let e; try { e = JSON.parse(l); } catch { return; } if (e?.ev === 'text') call.replied(id, e.text); };
 const withLinks = (r) => (r?.items ? { ...r, items: r.items.map((i) => (i.files ? { ...i, files: i.files.map(linked) } : i)) } : r);
 
 // Who you're talking to, in a file beside the key: one choice for this computer and every phone. {terminal, name, machine, space}
@@ -153,7 +165,7 @@ const routes = {
   ...Object.fromEntries(SOUNDS.map((p) => [`GET ${p}`, (q, res) => send(res, 200, 'audio/wav', fs.readFileSync(path.join(DIR, p)))])),
   ...Object.fromEntries(Object.entries(XTERM).map(([p, type]) => [`GET ${p}`, (q, res) => { res.writeHead(200, { 'content-type': type + '; charset=utf-8', 'cache-control': 'max-age=31536000, immutable', 'referrer-policy': 'no-referrer' }); res.end(fs.readFileSync(path.join(DIR, p))); }])),
   'GET /ping': (q, res) => send(res, 200, 'text/plain', 'yolasso'),
-  'GET /herd': async (q, res) => json(res, { machine: NAME, agents: (await agents().catch(() => [])).map((a) => ({ ...a, voice: voices.own(a.terminal) })), picked: picked(), voices: voices.list(), voice: voices.general(), page: page().version, can: ['rename'] }),
+  'GET /herd': async (q, res) => json(res, { machine: NAME, agents: (await agents().catch(() => [])).map((a) => ({ ...a, voice: voices.own(a.terminal) })), picked: picked(), voices: voices.list(), voice: voices.general(), page: page().version, can: ['rename', 'call'] }),
   'GET /computers': (q, res) => {
     if (FED && Date.now() - asked > 60000) { asked = Date.now(); process.stdout.write('want-computers\n'); }
     json(res, { here: NAME, computers: computers && computers.map(({ name, origin, link }) => ({ name, origin, ...(link && { key: print(new URL(link).searchParams.get('k')) }) })) });
@@ -177,7 +189,13 @@ const routes = {
   // A reply is read out up to 2,000 characters.
   'GET /tts': async (q, res) => { try { const v = q('v') || voices.voiceOf(q('t')), wav = await say(q('text').slice(0, 2000), v); res.setHeader('x-voice', encodeURIComponent(v)); send(res, 200, 'audio/wav', wav); } catch { send(res, 502, 'text/plain', 'speech failed'); } },
   'GET /watch': chat(async (q) => withLinks(await watch(q('t'), +q('at') || 0, q('id'), q('sub')))),
-  'GET /talk': chat(async (q) => ({ ...withLinks(await talk(q('t'), q('id'), +q('at') || 0, q('lines') === '1')), last: last() })),
+  // calls=1: finished live calls as cards, with what was said in them folded in (call.mjs fold). A call that ended lately is news
+  // the chat itself doesn't know of, so the conversation is sent whole for 2 minutes after.
+  'GET /talk': chat(async (q) => {
+    const t = q('t'), calls = q('calls') === '1' ? call.finished(t) : [], lately = calls.some((c) => Date.now() - c.end < 120e3);
+    const r = withLinks(await talk(t, lately ? '' : q('id'), +q('at') || 0, q('lines') === '1'));
+    return { ...(calls.length && r.items ? { ...r, items: call.fold(r.items, calls.map((c) => ({ start: c.start, end: c.end, card: call.cardOf(c, linkedId) }))) } : r), last: last() };
+  }),
   'GET /screen': chat((q) => screen(q('t'))),
   // An agent that needs you: what it's asking (prompts.mjs), and your answer, as key presses. The answer goes only if it's
   // still asking the same thing (`id`); then the screen is read again to see that it's gone.
@@ -234,21 +252,24 @@ const routes = {
   // Words, files, or both.
   'POST /send': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'text/plain', 'bad request'); }
-    const ids = m?.files ?? [];
+    let ids = m?.files ?? [];
     if (!Array.isArray(ids) || ids.length > files.MOST) return send(res, 400, 'text/plain', `${files.MOST} files at most`);
     if (!ids.every((id) => files.meta(id))) return send(res, 400, 'text/plain', "That file isn't here anymore. Pick it again.");
     if (!isTerminal(m?.terminal) || typeof m.words !== 'string' || (!m.words && !ids.length)) return send(res, 400, 'text/plain', 'terminal and words needed');
     const from = String(m.from ?? 'phone').slice(0, 60); let left = false; write(LAST, from);
+    // In a live call: your words go in its transcript, and its newest frame goes along when it changed (call.mjs attachFor).
+    const live = typeof m.call === 'string' && call.heard(m.call, m.words) ? m.call : '';
+    if (live && ids.length < files.MOST) { const f = await call.attachFor(live).catch(() => null); if (f) ids = [...ids, f]; }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     // `location`: the phone can say where it is (iPhone build 29 on), with POST /location while this follows.
-    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(m.location === true ? ['--location'] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
+    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(m.location === true ? ['--location'] : []), ...(live ? ['--live'] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
     if (m.location === true) { asking.set(m.terminal, child); child.on('close', () => { if (asking.get(m.terminal) === child) asking.delete(m.terminal); }); }
     child.stdin.on('error', () => {});
     let buf = '';
     child.stdout.setEncoding('utf8').on('data', (c) => {
       const lines = (buf + c).split('\n'); buf = lines.pop();
       if (!left && last() !== from) { left = true; res.write('data: {"ev":"elsewhere"}\n\n'); }      // you've since talked on another device: show the answer, don't say it
-      for (const l of lines) if (l.trim()) { movedBy(l); if (!res.destroyed) res.write(`data: ${l}\n\n`); }
+      for (const l of lines) if (l.trim()) { movedBy(l); if (live) heardBack(live, l); if (!res.destroyed) res.write(`data: ${l}\n\n`); }
     });
     child.on('close', () => { if (!res.destroyed) { res.write('data: {"ev":"end"}\n\n'); res.end(); } });
     // The phone went away (a notification's reply leaves as soon as it hears sent): stop following a little later, so the
@@ -271,6 +292,45 @@ const routes = {
     const name = q('name').slice(0, 300), type = files.typeFor(name, q('type'));
     let m; try { m = await files.save(req, name, type); } catch (e) { return e.big ? big() : send(res, 400, 'text/plain', 'The file was cut off. Try again.'); }
     json(res, linked({ id: m.id, name: m.name, type: m.type, size: m.size, kind: m.kind }));
+  },
+  // A live call (call.mjs).
+  'POST /call/start': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
+    if (!isTerminal(m?.terminal)) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'which terminal?' }));
+    json(res, { ok: true, id: call.start({ terminal: m.terminal, name: m.name ?? '' }) });
+  },
+  // One frame, whole in memory (it's small), and only one: anything bigger is turned away before it's read.
+  'POST /call/frame': async (q, res, req) => {
+    const no = (code, why) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', connection: 'close' }); res.end(JSON.stringify({ ok: false, why }), () => req.destroy()); };
+    if (!call.newest()) return no(409, 'no-call');
+    if (+(req.headers['content-length'] ?? 0) > call.LIMITS.frameBytes) return no(413, 'too-big');
+    if (call.lowDisk()) return no(507, 'low-disk');
+    const body = await new Promise((ok) => {
+      const parts = []; let n = 0;
+      req.on('data', (c) => { n += c.length; if (n <= call.LIMITS.frameBytes) parts.push(c); else { req.pause(); ok(null); } }).on('end', () => ok(Buffer.concat(parts))).on('error', () => ok(undefined));
+    });
+    if (body === null) return no(413, 'too-big'); if (!body?.length) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'no-frame' }));
+    const { code, ...r } = call.frame(body); send(res, code, 'application/json', JSON.stringify(r));
+  },
+  'GET /call/status': (q, res) => json(res, call.status(q('id'))),
+  'POST /call/end': async (q, res, req) => {
+    let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
+    const s = typeof m?.id === 'string' && call.end(m.id, 'ended'); if (!s) return send(res, 404, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
+    json(res, { ok: true, seconds: s.seconds, frames: s.frames.flatMap((f) => { const l = linkedId(f.id); return l ? [{ ...l, t: f.t }] : []; }), lines: s.lines.map(({ who, text, at }) => ({ who, text, at })) });
+  },
+  // For the agent's tools (mcp.mjs): what it sees is kept (call.mjs).
+  'GET /call/look': async (q, res) => {
+    const r = await call.look(); if (!r) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
+    if (!r.jpeg) return send(res, 404, 'application/json', JSON.stringify({ ok: false, why: 'no-frame' }));
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-frame-at': String(r.at), 'x-frame-seen': String(r.seen) }); res.end(r.jpeg);
+  },
+  'GET /call/watch': async (q, res) => {
+    const r = await call.watch(q('seconds') || 10, q('count') || 4); if (!r) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
+    json(res, { ok: true, frames: r.map((f) => ({ t: f.t, at: f.at, mime: 'image/jpeg', data: f.jpeg.toString('base64') })) });
+  },
+  'GET /call/listen': (q, res) => {
+    const l = call.listen(); if (!l) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
+    json(res, { ok: true, active: true, lines: l.map(({ who, text, at }) => ({ who, text, at })) });
   },
   'GET /file': (q, res, req) => {
     const m = files.meta(q('id')), file = m && (q('thumb') ? files.thumbOf(m) : m.file); let st;

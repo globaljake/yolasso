@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Sends your words to an agent in its terminal, then streams what it does.
 //
-//   node bridge.mjs <terminal> <words> [--files=<id>,<id>]
+//   node bridge.mjs <terminal> <words> [--files=<id>,<id>] [--live]
 //
 // Files you sent from your phone (files.mjs) go along as one line after your words, with their paths: "(Attached: …)". An agent
 // on another computer gets copies there first, in ~/.yolasso/attachments.
@@ -14,6 +14,8 @@
 // with POST /location (server.mjs), here on stdin as a line {"location": "<text>"}; that goes to the agent as a message from the
 // app, and its answer follows here as before. Without --location (the Mac's chat, an older phone), or with no answer in
 // LOCATION_MS, the agent hears so at once.
+//
+// --live: said in a live call (call.mjs): a note after the words and files says so (LIVE_NOTE), and how to see their screen.
 //
 // It always asks for a short answer that sounds good read aloud. (--speak, which used to ask for that, is ignored.)
 // If the agent is mid-task, the words wait in its queue and are answered after the current turn. Claude Code's chat is
@@ -30,7 +32,7 @@ import { getTerminal, inRex, machineOf, send as type, sh, put } from './terminal
 import { ready, attachedLine, withFiles } from './files.mjs';
 import { names } from './voice.mjs';
 import { catalog, wish, pick, pickAll, pickHeard, seen as settled } from './voices.mjs';
-import { ALOUD, FROM_APP, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat, knowsSkill, COMMANDS } from './chats.mjs';
+import { ALOUD, LIVE_NOTE, FROM_APP, tagsIn, unmark, appOf, appName, statusOf, chatOf, chatsOf, readChat, knowsSkill, COMMANDS } from './chats.mjs';
 
 const MAX_MS = 15 * 60 * 1000;          // give up following a turn after this long
 const LOCATION_MS = 60 * 1000;          // the phone may ask you first (and iOS too, the first time)
@@ -40,10 +42,11 @@ const START_FALLBACK_MS = 20 * 1000;    // if our message is never seen in the t
 
 // With our skill installed (helpers/skill): its command and the words, "/yolasso-converse <words>" in Claude Code, the others'
 // in COMMANDS (chats.mjs). Without it, a short request goes along with the words. `attached`: the line with your files, after them.
+// `live`: in a live call, LIVE_NOTE after that.
 // Claude Code has two skills (server/page.mjs claudeSkills): `full` asks for the whole one, "/start-yolasso-converse <words>",
 // when its chat doesn't have it in mind (hasRules); "/yolasso-converse" is then only a short reminder of it.
-export const buildMessage = ({ words, skill, app, attached = '', full = false }) => {
-  const said = withFiles(words, attached), command = full && app === 'claude-code' ? '/start-yolasso-converse' : COMMANDS[app]?.command ?? '/yolasso-converse';
+export const buildMessage = ({ words, skill, app, attached = '', full = false, live = false }) => {
+  const said = withFiles(withFiles(words, attached), live ? LIVE_NOTE : ''), command = full && app === 'claude-code' ? '/start-yolasso-converse' : COMMANDS[app]?.command ?? '/yolasso-converse';
   return skill ? `${command} ${said}` : `${said}\n\n${app === 'claude-code' ? ALOUD.replace('.agents/', '.claude/') : ALOUD}`;
 };
 
@@ -125,7 +128,7 @@ const emit = (o) => { line = line.then(() => (o.ev === 'text' && unmark(o.text) 
 const leave = (code) => line.then(() => process.exit(code)).then(() => new Promise(() => {}));      // await it: nothing after it runs
 let list = '';      // '' | 'asked' | 'sent': the agent asked which agents there are, once per message at most
 let where = '';     // '' | 'asked' | 'sent': the agent asked where you are ([lasso: location]), once per message at most
-const phoneCan = process.argv.includes('--location');
+const phoneCan = process.argv.includes('--location'), live = process.argv.includes('--live');
 let asker = '';     // the agent's name, for the phone's "Share your location with …?"
 // Pure: the phone's answer -> the message the agent gets. One line from the phone at most, in its own brackets.
 export const locationFor = (said) => {
@@ -262,7 +265,7 @@ function follow(place, file, pos, every, onEntry) {
 async function followOther(t, words, attached, needle) {
   const t0 = Date.now(), name = appName(appOf(t)), busy = statusOf(t) === 'working';
   const from = new Map(await Promise.all((await chatsOf(t)).map(async (c) => [c.id, c.file ? c.size : c.touched])));
-  const err = await send(t.address, buildMessage({ words, attached, app: appOf(t), skill: await knowsSkill(t).catch(() => false) }));
+  const err = await send(t.address, buildMessage({ words, attached, live, app: appOf(t), skill: await knowsSkill(t).catch(() => false) }));
   if (err) await fail(err);
   // Written down before saying sent: the phone can leave as soon as it hears that (server.mjs then stops this).
   note(t, (await chatOf(t).catch(() => null))?.id);
@@ -303,7 +306,7 @@ async function followOther(t, words, attached, needle) {
 
 async function main() {
   const args = process.argv.slice(2), ids = (args.find((a) => a.startsWith('--files='))?.slice(8) ?? '').split(',').filter(Boolean);
-  const [terminal, words = ''] = args.filter((a) => a !== '--speak' && a !== '--location' && !a.startsWith('--files='));
+  const [terminal, words = ''] = args.filter((a) => a !== '--speak' && a !== '--location' && a !== '--live' && !a.startsWith('--files='));
   if (!terminal || (!words && !ids.length)) await fail('usage: bridge.mjs <terminal> <words> [--files=<id>,…]');
 
   const place = placeFor(terminal), far = machineOf(terminal) !== ''; place.home().catch(() => {});      // needed soon; another computer takes a moment
@@ -321,7 +324,7 @@ async function main() {
   let has = start && hasRules(end.buf.toString('utf8'), start);
   if (start && has === null && end.start > 0) has = hasRules((await place.tail(loc.file, 0, FAR).catch(() => ({ buf: '' }))).buf.toString('utf8'), start);
 
-  const err = await send(terminal, buildMessage({ words, attached, skill, full: !!start && !has, app: 'claude-code' }));
+  const err = await send(terminal, buildMessage({ words, attached, live, skill, full: !!start && !has, app: 'claude-code' }));
   if (err) await fail(err);
   if (t) note(t, loc.id); emit({ ev: 'sent' });      // written down first: the phone can leave once it hears sent
   // A new agent has no transcript until its first message: look again for a few seconds, reading it from the start.
@@ -342,7 +345,7 @@ async function main() {
     if (since && Date.parse(entry.timestamp) < since) return;
     if (entry.uuid) { if (uuids.has(entry.uuid)) return; uuids.add(entry.uuid); }
     // It doesn't know the skill after all, and dropped the message: send it the plain way.
-    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, attached, skill: false, app: 'claude-code' })).then((e) => { if (e) fail(e); }); return; }
+    if (skill && !again && isUnknown(entry)) { again = true; send(terminal, buildMessage({ words, attached, live, skill: false, app: 'claude-code' })).then((e) => { if (e) fail(e); }); return; }
     if (!started) {
       // A queued message can wait a long time behind the current turn: no fallback then, wait for our words.
       if (!isOurMessage(entry, needle) && (busy || Date.now() - t0 < START_FALLBACK_MS)) return;

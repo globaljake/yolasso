@@ -29,14 +29,14 @@ const a = process.argv.slice(2), e = a[a.indexOf('-e') + 1] ?? ''; if (!a.includ
 fs.appendFileSync(${JSON.stringify(at('rex-pids'))}, process.pid + '\\n'); let input = ''; for await (const c of process.stdin) input += c; const { block } = JSON.parse(input), say = (o) => console.log(JSON.stringify(o));
 say({ t: 'init', cols: 20, rows: 3, modes: '\\x1b[?25l\\x1b[?1000h', text: ['old', '\\x1b[31mred\\x1b[0m', 'b', ''].join('\\r\\n'), cur: '\\x1b[3;1H', block });
 let n = 0; setInterval(() => say({ t: 'up', d: 1, set: [[3, 'c' + n], [4, 'n' + n++]], cur: '\\x1b[3;2H' }), 100);`;
-for (const d of ['bin', 'data', '.claude/sessions', '.claude/projects/p']) fs.mkdirSync(at(d), { recursive: true });
+for (const d of ['bin', 'data', 'tmp', '.claude/sessions', '.claude/projects/p']) fs.mkdirSync(at(d), { recursive: true });
 fs.writeFileSync(at('hc.mjs'), HC); fs.writeFileSync(at('bin/hc'), `#!/bin/sh\nexec "${process.execPath}" "${at('hc.mjs')}" "$@"\n`, { mode: 0o755 }); fs.writeFileSync(at('bin/herdr-app'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 fs.writeFileSync(at('rex.mjs'), REX); fs.writeFileSync(at('bin/rex'), `#!/bin/sh\nexec "${process.execPath}" "${at('rex.mjs')}" "$@"\n`, { mode: 0o755 });
 // Files sent long ago, and lately: only the old ones go when the server starts.
 const ago = (days) => { const d = new Date(Date.now() - days * 86400e3); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); };
 for (const d of [ago(40), ago(29)]) { fs.mkdirSync(at('data/attachments', d), { recursive: true }); fs.writeFileSync(at('data/attachments', d, 'x'), ''); }
 for (const n of [1, 2]) { fs.writeFileSync(at(`.claude/sessions/${n}.json`), JSON.stringify({ sessionId: `chat-t${n}`, startedAt: 1, status: 'idle' })); fs.writeFileSync(at(`.claude/projects/p/chat-t${n}.jsonl`), ''); }
-const server = spawn(process.execPath, [helper('server.mjs'), PORT, at('data/phone.key')], { env: { HOME, TMPDIR: os.tmpdir(), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: 'ignore' });
+const server = spawn(process.execPath, [helper('server.mjs'), PORT, at('data/phone.key')], { env: { HOME, TMPDIR: at('tmp'), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: 'ignore' });
 
 // As it's written, also an address that fetch would tidy up.
 // Server-sent events, until there are n (or it ends): [event, data]
@@ -69,7 +69,7 @@ try {
   // A new name for an agent from the phone: its Herdr label (Rex: its block's label), there at once in /herd. The key is needed;
   // a name is one line of 1 to 40 characters. /herd says it can, so a phone shows it only for a Mac that can.
   const herd = async () => JSON.parse((await ask('GET', `/herd?${k}`)).body);
-  assert.deepEqual((await herd()).can, ['rename']);
+  assert.deepEqual((await herd()).can, ['rename', 'call']);
   const renameTo = (body, kk = k) => ask('POST', `/rename?${kk}`, JSON.stringify(body));
   assert.equal((await renameTo({ terminal: 't2', name: 'x' }, 'k=nope')).code, 403);
   for (const body of [{ terminal: 't2', name: '   ' }, { terminal: 't2', name: 'x'.repeat(41) }, { terminal: 't2' }, { terminal: '../t2', name: 'x' }]) assert.equal((await renameTo(body)).code, 400, JSON.stringify(body));
@@ -136,7 +136,7 @@ try {
   // Your other computers: only what the app said, over the server's input, and only links that are their own address. The phone
   // gets names, addresses and fingerprints; a link only from /visit. It asks the app now and then.
   assert.deepEqual(JSON.parse((await ask('GET', `/computers?${k}`)).body).computers, null);
-  const fed = spawn(process.execPath, [helper('server.mjs'), PORT + 1, at('data/phone.key')], { env: { HOME, TMPDIR: os.tmpdir(), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: ['pipe', 'pipe', 'ignore'] }); let out = ''; fed.stdout.on('data', (c) => (out += c));
+  const fed = spawn(process.execPath, [helper('server.mjs'), PORT + 1, at('data/phone.key')], { env: { HOME, TMPDIR: at('tmp'), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: ['pipe', 'pipe', 'ignore'] }); let out = ''; fed.stdout.on('data', (c) => (out += c));
   try {
     const ask2 = (p, body) => new Promise((ok, no) => { const r = http.request({ host: '127.0.0.1', port: PORT + 1, path: p, method: body ? 'POST' : 'GET', headers: { 'x-yolasso-key': key } }, async (res) => { let b = ''; for await (const c of res.setEncoding('utf8')) b += c; ok(res.statusCode === 200 ? JSON.parse(b) : res.statusCode); }); r.on('error', no); r.end(body); });
     for (let i = 0; i < 50 && !(await ask2('/computers').catch(() => null)); i++) await sleep(100);
@@ -148,7 +148,7 @@ try {
     fed.stdin.end(); await sleep(200); assert.equal((await ask2('/computers')).computers.length, 2);      // the app going doesn't take the server with it
   } finally { fed.kill(); }
   // An agent whose chat can't be read, busy when you speak: your words wait for its turn, and when it's free for good, that was it.
-  { const t0 = Date.now(), p = spawn(process.execPath, [helper('bridge.mjs'), 't9', 'hello there'], { env: { HOME, TMPDIR: os.tmpdir(), YOLASSO_DATA: at('data'), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; p.stdout.on('data', (c) => (out += c));
+  { const t0 = Date.now(), p = spawn(process.execPath, [helper('bridge.mjs'), 't9', 'hello there'], { env: { HOME, TMPDIR: at('tmp'), YOLASSO_DATA: at('data'), PATH: `${at('bin')}:/usr/bin:/bin` }, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; p.stdout.on('data', (c) => (out += c));
     const kill = setTimeout(() => p.kill(), 20000); await new Promise((r) => p.on('exit', r)); clearTimeout(kill); const got = out.trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(got.map((e) => e.ev), ['sent', 'queued', 'text', 'done'], out); assert.match(got[2].text, /is done\. Its answer is in its terminal/); assert.ok(+fs.readFileSync(at('t9'), 'utf8') > 12, 'not in the gap before its turn'); assert.ok(Date.now() - t0 < 15000); }
   await files(key, k);

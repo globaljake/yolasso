@@ -148,10 +148,10 @@ export async function save(input, name, type) {
 }
 // A file already on this computer, dropped on the Mac's bar: a copy goes in the attachments folder, so from here on it's like one
 // from the phone (the agent gets it the same way, and it's still there if the original is moved). On APFS the copy is a clone:
-// instant, and it takes no room.
-export async function add(from) {
+// instant, and it takes no room. `as`: the name it gets (a live call's frame: call.mjs), else its own.
+export async function add(from, as = path.basename(from)) {
   const st = fs.statSync(from); if (!st.isFile()) throw new Error("Folders can't go yet. Drop the files in it instead.");
-  const id = newId(), dir = path.join(folder(), day()), type = typeFor(path.basename(from)), safe = safeName(path.basename(from), type), file = path.join(dir, `${id}-${safe}`);
+  const id = newId(), dir = path.join(folder(), day()), type = typeFor(as), safe = safeName(as, type), file = path.join(dir, `${id}-${safe}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   await fs.promises.copyFile(from, file, fs.constants.COPYFILE_FICLONE).catch((e) => { fs.rmSync(file, { force: true }); throw e.code === 'ENOSPC' ? new Error(TOO_BIG) : e; });
   return keep(id, file, safe, type, st.size);

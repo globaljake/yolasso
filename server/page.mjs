@@ -198,6 +198,10 @@ export function teach() {
   if (want[0] && raw(skill) && brief) for (const [f, text] of claudeSkills(raw(skill), brief)) { const at = path.join(HOME, f); if (mine(at)) { put(at); fs.writeFileSync(at, text); } }
   for (const [d, f, text] of read(skill) ? commands(fs.readFileSync(skill, 'utf8')) : []) { const at = path.join(HOME, f); if (has(d) && mine(at)) { put(at); fs.writeFileSync(at, text); } }
   forget(OLD);
+  // The live call's tools (helpers/mcp.mjs: look, watch, listen) for Claude Code, at user scope, once: in the background, as
+  // Claude Code's command can take a few seconds. Only with Claude Code here, and an app that has them.
+  const mcp = path.join(APP, 'helpers/mcp.mjs'), node = fs.existsSync(path.join(APP, 'node')) ? path.join(APP, 'node') : process.execPath;
+  if (want[0] && fs.existsSync(mcp)) try { spawn(node, [mcp, 'register', '--port', String(PORT), '--key', KEY], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}
 }
 
 // What's wrong with Tailscale here, or ''.

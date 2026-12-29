@@ -15,6 +15,10 @@ later spoken messages come as `/yolasso-converse` with only a short reminder of 
 
 When a message ends with "(Attached: …)", those are files they sent you from their phone or Mac: look at images and a video's stills directly, read documents, and mention what you saw.
 
+When it ends with "(Live call: …)", they're in a live call: talking hands-free and sharing their phone screen. The newest frame
+comes attached when the screen changed. When what they're showing matters, use the `yolasso` tools: `look` for their screen now,
+`watch` for the last few seconds, `listen` for what's been said. Keep replies short: every one is spoken.
+
 ## Answer right away
 
 They hear nothing until your turn ends. So before your first tool call, decide:

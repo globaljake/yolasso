@@ -66,14 +66,15 @@ const told = new Map();             // terminal -> `at` of its newest bubble tol
 const held = new Map();             // `${phone} ${terminal}` -> {since, until, news, left, timer}: messages held while it showed that agent
 const saw = new Map();              // `${phone} ${terminal}` -> `at` of the newest bubble the app said it drew on screen
 const sees = new Map();             // phone -> when it last said `seen` (an app that says it: no `seen` means not seen)
-let describe = async () => ({ name: '', question: '' }), bubblesOf = async () => [], promptOf = async () => null, startedAt = Date.now();
+let describe = async () => ({ name: '', question: '' }), bubblesOf = async () => [], promptOf = async () => null, quietFor = () => false, startedAt = Date.now();
 
 const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.stringify({ phones, told: Object.fromEntries(told) }), { mode: 0o600 }); fs.renameSync(file + '.new', file); };
 
 // `dir`: where the key is. `about(terminal, kind)`: {name, question, prompt: {kind, id, questions} for an ask} for the words; `bubbles(terminal)`: the agent's bubbles
 // in your Yo Lasso conversation with it, oldest first, [{text, at}] ([] when there's none); server.mjs gives both. Bubbles
-// from before this started are old. Checks give their own `send` (fetch) and `events` ({listen, streams}).
-export function init(dir, { about, bubbles, prompt, send, events: ev } = {}) {
+// from before this started are old. Checks give their own `send` (fetch) and `events` ({listen, streams}). `quiet(terminal)`:
+// true while that agent is in a live call (call.mjs): its replies are spoken there, so they don't push (and don't later).
+export function init(dir, { about, bubbles, prompt, send, events: ev, quiet } = {}) {
   stop(); events = ev ?? live;
   file = path.join(dir, 'push.json');
   let kept = {}; try { kept = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
@@ -83,6 +84,7 @@ export function init(dir, { about, bubbles, prompt, send, events: ev } = {}) {
   if (about) describe = about;
   if (bubbles) bubblesOf = bubbles;
   if (prompt) promptOf = prompt;
+  if (quiet) quietFor = quiet;
   startedAt = Date.now();
   if (send) sender = send;
   keep();
@@ -196,6 +198,7 @@ async function tell(terminal) {
   if (!news.length) return false;
   told.delete(terminal); told.set(terminal, news.at(-1).at); if (told.size > TOLD) told.delete(told.keys().next().value);
   save();
+  if (quietFor(terminal)) return true;      // in a live call: heard there
   // Each phone: what it hasn't said it saw. On screen there now: held. Not: sent.
   const wants = [];
   for (const id of Object.keys(phones).filter((id) => phones[id].replies ?? true)) {
@@ -244,7 +247,7 @@ function settle(key, left = false) {
     return later(key, h, here.get(h.phone).at + HERE_FOR - Date.now() + 10);      // nothing said since: its next beat, or stale
   }
   drop(key);
-  if (!(phones[h.phone]?.replies ?? true)) return;
+  if (!(phones[h.phone]?.replies ?? true) || quietFor(h.terminal)) return;
   (async () => {
     const { name } = await describe(h.terminal, 'reply').catch(() => ({ name: '' })), who = name || 'An agent';
     for (const b of h.news.slice(-MANY)) await deliver(h.phone, replyNote(h.phone, h.terminal, who, b.text));

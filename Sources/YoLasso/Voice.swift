@@ -105,5 +105,8 @@ import Foundation
         log("skill: \(name) in ~/\(h)")
       }
     }
+    // The live call's tools (helpers/mcp.mjs: look, watch, listen) for Claude Code, at user scope, once. In the background: Claude
+    // Code's command can take a few seconds. The key stays in its file; only where it is goes in Claude Code's settings.
+    if has(".claude") { _ = Run(Paths.node, [Paths.helper("mcp.mjs"), "register", "--port", String(Phone.port), "--key", Paths.data + "/phone.key"], line: { if $0 != "same" { log("live call tools for Claude Code: \($0)") } }) }
   }
 }
