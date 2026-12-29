@@ -1,7 +1,8 @@
 // The iPhone app's side of the port protocol (src/Protocol.elm). Inside the app every message Elm sends goes to the native
 // YoLasso plugin (ios/App/App/Lasso/YoLassoPlugin.swift), and what it tells comes back to Elm unchanged: the same JSON as
 // `wire` in ports.js. Only `edit.focus`, `edit.phrase` and `feed.follow` stay here (it's the page's own caret), and
-// uploads (the File is the page's: web/files.js sends it through the app's yolasso-net scheme). In a browser none of this runs.
+// uploads (the File is the page's: web/files.js copies it into the app, which sends it from there; an older app gets it
+// through its yolasso-net scheme in one piece). In a browser none of this runs.
 //
 // Also here: where the page's lasso is, so the native talk button sits right over it (the page's own is hidden, and keeps
 // its place in the layout), and hidden while a sheet covers the bottom bar; the answer sheet's own lasso gets it instead.
@@ -34,6 +35,7 @@ export async function boot() {
   await loadPlugin();
   const [flags, bundle] = await Promise.all([plugin.boot(), bundleInfo()]);
   demo = !!flags.demo;
+  diskUploads = flags.uploadsFromDisk === true;   // build 31 on: the app sends files from disk (Net.swift `Uploads`)
   const fromApp = flags.saved ?? {};
   const page = demo ? {} : Object.fromEntries(PAGE_KEPT.filter((k) => !(k in fromApp)).map((k) => [k, pageKept(k)]).filter(([, v]) => v !== null));
   return { ...flags, saved: { ...page, ...fromApp }, bundle, utcOffset: -new Date().getTimezoneOffset() };
@@ -46,6 +48,8 @@ export async function boot() {
 // `replies` (Settings › Notifications › An agent replies) came with no build at all: the page alone keeps it.
 const PAGE_KEPT = ['reactions', 'replies', 'quick'];
 let demo = false;
+let diskUploads = false;
+const DEMO_LIMIT = 100 * 1024 * 1024;   // the demo's pretend computer keeps files in memory (Demo.swift)
 function pageKept(key) {
   try { const v = localStorage.getItem('yl.' + key); return v === null ? null : JSON.parse(v); } catch { return null; }
 }
@@ -70,9 +74,10 @@ export function connectNative(app) {
   const yl = plugin;
   let n = 0;   // Capacitor may run two calls out of order (audio.play before its audio.load): the app puts them back in order
   const tell = (m) => app.ports.fromHost.send(m);
-  const files = makeFiles(tell, { native: true });
   const post = (m) => yl.post({ ...m, n: n++ }).catch((e) => console.warn('yolasso native', m.t, e));
-  yl.addListener('fromHost', tell);
+  // An app without `uploadsFromDisk` (before build 31) never hears `upload.send`: the bytes go the old way.
+  const files = makeFiles(tell, { native: true, disk: diskUploads && !demo, post, limit: demo ? DEMO_LIMIT : 0 });
+  yl.addListener('fromHost', (m) => (m?.t === 'upload.sent' || m?.t === 'upload.answer' ? files.fromApp(m) : tell(m)));
   app.ports.toHost.subscribe((list) => (Array.isArray(list) ? list : [list]).forEach((m) => {   // one update's, in order
     if (m.t === 'edit.focus') return editFocus();
     if (m.t === 'edit.phrase') return editPhrase(m);

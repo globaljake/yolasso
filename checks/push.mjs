@@ -16,6 +16,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 process.env.YOLASSO_PUSH_WAIT = '50';      // read when push.mjs loads
 process.env.YOLASSO_PUSH_LOOKS = '0,30';
 process.env.YOLASSO_PUSH_HOLD = '60';
+process.env.YOLASSO_PUSH_OLD = '50';
+process.env.YOLASSO_PUSH_SEEN_WAIT = '30';
 const push = await import('../helpers/push.mjs');
 
 // The relay's database, its key, and Apple.
@@ -198,6 +200,55 @@ assert.equal(apple.length, 3, 'in the background: sent');
 push.setTarget({ phone: 'iphone-1', here: true });
 bubble('t3', 'Back.'); await turn('t3');
 assert.equal(apple.length, 4);
+push.setTarget({ phone: 'iphone-1', here: false });
+// Seen on screen, or not (2026-12-28). An app too old to say `seen`: leaving right as a message comes (within OLD) sends
+// it; leaving later, after looking at it a while, doesn't.
+apple = [];
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+bubble('t3', 'Came as you left.'); await turn('t3');
+push.setTarget({ phone: 'iphone-1', here: false }); await sleep(10);
+assert.equal(apple.length, 1, 'older app, left at once: sent');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+bubble('t3', 'You read this one.'); await turn('t3');
+await sleep(80); push.setTarget({ phone: 'iphone-1', here: false }); await sleep(80);
+assert.equal(apple.length, 1, 'older app, left a while after: looking at it, not sent');
+// An app that says `seen`: what it drew is never sent; what it didn't, always.
+const seenOf = (t) => ({ terminal: t, at: conv[t].at(-1).at });
+apple = [];
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: null });
+bubble('t3', 'On screen, then you left.'); await turn('t3');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: seenOf('t3') });
+push.setTarget({ phone: 'iphone-1', here: false }); await sleep(80);
+assert.equal(apple.length, 0, 'seen, then left: not sent');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: seenOf('t3') });
+bubble('t3', 'Its here: false came first.'); await turn('t3');
+push.setTarget({ phone: 'iphone-1', here: false }); await sleep(5);
+push.setTarget({ phone: 'iphone-1', seen: seenOf('t3') }); await sleep(80);
+assert.equal(apple.length, 0, 'seen, said just after here: false: not sent');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: seenOf('t3') });
+bubble('t3', 'Not drawn yet as you left.'); await turn('t3');
+push.setTarget({ phone: 'iphone-1', here: false }); await sleep(5);
+assert.equal(apple.length, 0, 'waits a moment for its seen');
+await sleep(60);
+assert.equal(apple.length, 1, 'left at once, no seen: sent');
+assert.equal(apple[0].body.aps.alert.body, 'Not drawn yet as you left.');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: seenOf('t3') });
+bubble('t3', 'Never drawn.'); await turn('t3');
+await sleep(80); push.setTarget({ phone: 'iphone-1', here: false }); await sleep(60);
+assert.equal(apple.length, 2, 'left later, no seen (it never drew it): sent');
+// Drawn before this looked at it (the phone asks for the chat on its own): not held, not sent, also once you've left.
+apple = [];
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: seenOf('t3') });
+bubble('t3', 'Drawn first.');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: seenOf('t3') });
+push.setTarget({ phone: 'iphone-1', here: false });
+await turn('t3'); await sleep(80);
+assert.equal(apple.length, 0, 'seen before this looked, then left: not sent');
+// Seen in one agent's chat says nothing for another's; another agent on screen: that one's bubble sent.
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3', seen: seenOf('t3') });
+bubble('t3', 'Then you went to another agent.'); await turn('t3');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't1', seen: null }); await sleep(60);
+assert.equal(apple.length, 1, 'another agent on screen, not seen: sent');
 push.setTarget({ phone: 'iphone-1', here: false });
 // Messages off: none. The words themselves off: "<agent> sent a message".
 apple = [];

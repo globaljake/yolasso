@@ -15,17 +15,28 @@
 // across restarts (`told`, kept in push.json); after a restart with nothing kept for that agent, from a moment before it.
 // None while the phone is in front showing that agent: the app says where it is (here, and which agent it shows, again
 // with every /events beat while it's open), and says when it goes to the background (here: false, at once); what it said
-// counts for HERE_FOR only, so a phone that went away without saying so gets its messages. Held for HOLD first, not
-// dropped (`hold`): sent if the app goes to the background meanwhile (you were leaving it as the message came), dropped
-// only once it says again that it's in front on that agent. (Through 0.8.24 it was dropped at once: a reply that came as
-// you left the app was never sent. 2026-12-28.) The Mac's own chat open says
+// counts for HERE_FOR only, so a phone that went away without saying so gets its messages. Held, not dropped (`hold`):
+// what decides it is whether you saw it on screen.
+//   - Seen: the app says so itself (`seen` {terminal, at}: the newest of that agent's bubbles it has drawn in the open
+//     chat, in front of you, sent as soon as it draws one and with every beat). A bubble at or before that `at` is
+//     never sent: held ones are dropped at once, and later looks skip it too, also when you left before this looked.
+//   - Left (here: false, or another agent on screen) with no `seen` for it: an app that says `seen` (it said `seen` in
+//     the last HERE_FOR) didn't draw it, so it's sent, after SEEN_WAIT, as the app's `seen` and the app's here: false go
+//     separately (the web view and iOS) and can come in either order. An app too old to say `seen` (before 2026-12-28):
+//     sent only when you left within OLD of it coming (you were leaving as it came); later, you were looking at it, so
+//     dropped.
+//   - Still there after HOLD, and it said so again since (its beat): seen, dropped. Gone quiet (what it said is too old,
+//     or its stream is gone): sent.
+// (Through 0.8.24 a reply on screen was dropped at once: one that came as you left was never sent. 0.8.25 held it for 8 s
+// and sent it on any leaving in that time, also one you'd read. 2026-12-28.) The Mac's own chat open says
 // nothing for the phone: sent. Another agent on screen: sent (the app shows its own banner then, and iOS keeps the
 // notification quiet). Activity that isn't a bubble (a turn typed in its terminal) sends nothing.
 // (Until 0.8.24 only a status going from working to done or idle sent: an agent with a helper or a build running in the
 // background stays working after it answers, and one already working when this started had no `working` before, so
 // none of its answers were sent. 2026-12-28.)
 //   GET  /push-target?phone=        what this computer has for that phone: {target, questions, replies, full}
-//   POST /push-target {phone, secret?, relay?, computer?, questions?, replies?, full?, here?, showing?, live?}   secret null: forget it;
+//   POST /push-target {phone, secret?, relay?, computer?, questions?, replies?, full?, here?, showing?, seen?, live?}   secret null: forget it;
+//                     seen {terminal, at} or null: what the app has drawn on screen (null: nothing yet, but it says `seen`);
 //                     live {terminal, on}: the phone has a Live Activity for that agent (or not): live.mjs
 //   POST /push-test {phone}         one test notification: {ok, status, why}
 import fs from 'node:fs';
@@ -38,6 +49,10 @@ const PHONE = /^[\w.-]{1,64}$/, SECRET = /^[A-Za-z0-9_-]{43}$/, RELAY_URL = /^ht
 export const HERE_FOR = 35000;      // what the app said about where it is counts this long (it says it again every 15 s)
 // A message for the agent the phone shows is held this long, not dropped: you may be leaving the app as it comes (ms).
 export const HOLD = +process.env.YOLASSO_PUSH_HOLD || 8000;
+// An app too old to say `seen` that leaves within this of a message coming wasn't looking at it yet: sent (ms).
+export const OLD = +process.env.YOLASSO_PUSH_OLD || 2000;
+// Left, with no `seen` for it yet: its `seen` may still be on its way, so waited for this long before sending (ms).
+export const SEEN_WAIT = +process.env.YOLASSO_PUSH_SEEN_WAIT || 1000;
 const FRESH = 15 * 60e3, GRACE = 30e3, MANY = 3, TOLD = 200, SEEN = 200, TITLE = 120, BODY = 300, REPLY = 150, BLOCKED_WAIT = +process.env.YOLASSO_PUSH_WAIT || 1500;
 // A turn's end can come before its words are in its chat: looked at again after these (ms).
 const LOOKS = (process.env.YOLASSO_PUSH_LOOKS ?? '0,1500,4000,10000').split(',').map(Number);
@@ -48,7 +63,9 @@ const seen = new Set();             // asks already sent: `${terminal} ${at}`
 const was = new Map();              // terminal -> its last status
 const asked = new Set();            // terminals told about while they're blocked
 const told = new Map();             // terminal -> `at` of its newest bubble told, or held for a phone showing it (`held`)
-const held = new Map();             // `${phone} ${terminal}` -> {since, until, notes, timer}: messages held while it showed that agent
+const held = new Map();             // `${phone} ${terminal}` -> {since, until, news, left, timer}: messages held while it showed that agent
+const saw = new Map();              // `${phone} ${terminal}` -> `at` of the newest bubble the app said it drew on screen
+const sees = new Map();             // phone -> when it last said `seen` (an app that says it: no `seen` means not seen)
 let describe = async () => ({ name: '', question: '' }), bubblesOf = async () => [], promptOf = async () => null, startedAt = Date.now();
 
 const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.stringify({ phones, told: Object.fromEntries(told) }), { mode: 0o600 }); fs.renameSync(file + '.new', file); };
@@ -70,7 +87,7 @@ export function init(dir, { about, bubbles, prompt, send, events: ev } = {}) {
   if (send) sender = send;
   keep();
 }
-export function stop() { stopListening?.(); stopListening = null; activities.reset(); for (const h of held.values()) clearTimeout(h.timer); held.clear(); here.clear(); seen.clear(); was.clear(); asked.clear(); told.clear(); }
+export function stop() { stopListening?.(); stopListening = null; activities.reset(); for (const h of held.values()) clearTimeout(h.timer); held.clear(); saw.clear(); sees.clear(); here.clear(); seen.clear(); was.clear(); asked.clear(); told.clear(); }
 
 // Looking runs while there's anyone to tell.
 function keep() {
@@ -88,10 +105,19 @@ export const target = (phone) => {
 export function setTarget(m) {
   if (!PHONE.test(m?.phone ?? '')) return [400, { ok: false, why: 'which phone?' }];
   const id = m.phone, p = phones[id];
+  if (m.seen !== undefined) {
+    sees.set(id, Date.now());
+    const s = m.seen, key = `${id} ${s?.terminal}`;
+    if (typeof s?.terminal === 'string' && s.terminal && s.terminal.length <= 300 && Number.isFinite(s.at) && s.at > (saw.get(key) ?? 0)) {
+      saw.delete(key); saw.set(key, s.at); if (saw.size > TOLD) saw.delete(saw.keys().next().value);
+    }
+  }
   if (typeof m.here === 'boolean') {
     here.set(id, { on: m.here, at: Date.now(), showing: !m.here ? null : typeof m.showing === 'string' ? m.showing.slice(0, 300) : here.get(id)?.showing ?? null });
-    for (const [key, h] of held) if (h.phone === id) settle(key);      // gone to the background, or another agent: sent now
   }
+  // Seen: dropped. Gone to the background, or another agent: left (`settle`).
+  if (typeof m.here === 'boolean' || m.seen !== undefined)
+    for (const [key, h] of held) if (h.phone === id) settle(key, m.here === false || (typeof m.showing === 'string' && m.showing !== h.terminal));
   if (m.secret === null) { delete phones[id]; save(); keep(); return [200, { ok: true, ...target(id) }]; }
   // A Live Activity on the phone for this agent (live.mjs), started or gone.
   if (m.live !== undefined) {
@@ -170,37 +196,54 @@ async function tell(terminal) {
   if (!news.length) return false;
   told.delete(terminal); told.set(terminal, news.at(-1).at); if (told.size > TOLD) told.delete(told.keys().next().value);
   save();
-  const all = Object.keys(phones).filter((id) => phones[id].replies ?? true), wants = all.filter((id) => !showing(id, terminal));
-  for (const id of all.filter((id) => !wants.includes(id))) hold(id, terminal, news);
+  // Each phone: what it hasn't said it saw. On screen there now: held. Not: sent.
+  const wants = [];
+  for (const id of Object.keys(phones).filter((id) => phones[id].replies ?? true)) {
+    const mine = unseen(id, terminal, news);
+    if (!mine.length) continue;
+    if (showing(id, terminal)) hold(id, terminal, mine); else wants.push([id, mine]);
+  }
   if (!wants.length) return true;
   const { name } = await describe(terminal, 'reply').catch(() => ({ name: '' })), who = name || 'An agent';
-  for (const b of news) for (const id of wants) await deliver(id, replyNote(id, terminal, who, b.text));
+  for (const [id, mine] of wants) for (const b of mine) await deliver(id, replyNote(id, terminal, who, b.text));
   return true;
 }
 const replyNote = (id, terminal, who, text) => {
   const said = String(text).replace(/\s+/g, ' ').trim();
   return (phones[id]?.full ?? true) ? { kind: 'reply', title: cut(who, TITLE), body: cut(said, REPLY), terminal, sender: cut(who, TITLE) } : { kind: 'reply', title: cut(`${who} sent a message`, TITLE), body: '', terminal, sender: cut(who, TITLE) };
 };
-// Held, not dropped: the phone showed that agent as its message came, but you may be leaving the app right then (its
-// here: false comes a moment later). After HOLD: sent if the app went to the background, moved to another agent, or
-// stopped saying where it is (what it said is too old, or its stream is gone); dropped only if it's still in front on that
-// agent and said so again after the message came (each /events beat): you saw it. Sent at once if it says it left before.
-// Only in memory: a restart while one is held loses it (its `told` is already set, so no repeat at the next look either).
+// The bubbles the phone hasn't said it saw on screen.
+const unseen = (id, terminal, news) => news.filter((b) => b.at > (saw.get(`${id} ${terminal}`) ?? 0));
+// The phone says `seen` (said so lately): no `seen` for a bubble means it wasn't drawn.
+const saysSeen = (id) => Date.now() - (sees.get(id) ?? -Infinity) < HERE_FOR;
+// Held, not dropped: the phone showed that agent as its message came (the rules: at the top). `since`: when the newest
+// came. Only in memory: a restart while one is held loses it (its `told` is already set, so no repeat at the next look).
 function hold(id, terminal, news) {
   const key = `${id} ${terminal}`, h = held.get(key) ?? { phone: id, terminal, news: [] };
-  h.since = Date.now(); h.until = h.since + HOLD;      // seen means: said so again after the newest one came
+  h.since = Date.now(); h.until = h.since + HOLD; h.left = 0;      // seen by a beat means: said so again after the newest one came
   for (const b of news) if (!h.news.some((x) => x.at === b.at)) h.news.push(b);
   held.set(key, h); later(key, h, HOLD);
 }
 function later(key, h, ms) { clearTimeout(h.timer); h.timer = setTimeout(() => settle(key), Math.max(0, ms)); h.timer.unref?.(); }
-function settle(key) {
+const drop = (key) => { clearTimeout(held.get(key)?.timer); held.delete(key); };
+// Looked at again: when its timer ends, when the phone says where it is or what it saw (`left`: it went to the background,
+// or to another agent).
+function settle(key, left = false) {
   const h = held.get(key); if (!h) return;
-  if (showing(h.phone, h.terminal)) {
+  h.news = unseen(h.phone, h.terminal, h.news);
+  if (!h.news.length) return drop(key);                                // it said it saw them
+  if (!h.left && left) {
+    h.left = Date.now();
+    if (saysSeen(h.phone)) return later(key, h, SEEN_WAIT);            // its `seen` may still be on its way
+    if (h.left - h.since >= OLD) return drop(key);                     // an older app, in front on it a while: seen
+  }
+  if (h.left) { if (Date.now() < h.left + SEEN_WAIT && saysSeen(h.phone)) return; }      // its timer sends it
+  else if (showing(h.phone, h.terminal)) {
     if (Date.now() < h.until) return;                                  // still in the hold: its timer looks again
-    if (here.get(h.phone).at >= h.since) { clearTimeout(h.timer); held.delete(key); return; }      // still there, said so since: seen
+    if (here.get(h.phone).at >= h.since) return drop(key);             // still there, said so since: seen
     return later(key, h, here.get(h.phone).at + HERE_FOR - Date.now() + 10);      // nothing said since: its next beat, or stale
   }
-  clearTimeout(h.timer); held.delete(key);
+  drop(key);
   if (!(phones[h.phone]?.replies ?? true)) return;
   (async () => {
     const { name } = await describe(h.terminal, 'reply').catch(() => ({ name: '' })), who = name || 'An agent';
