@@ -70,14 +70,18 @@ async function bundleInfo() {
 
 // Synchronous, right after Elm starts, so not even the first message (the lasso's colour) is missed: `boot` has already
 // loaded the plugin.
-export function connectNative(app) {
+export function connectNative(app, boxNow = () => {}) {
   const yl = plugin;
   let n = 0;   // Capacitor may run two calls out of order (audio.play before its audio.load): the app puts them back in order
   const tell = (m) => app.ports.fromHost.send(m);
   const post = (m) => yl.post({ ...m, n: n++ }).catch((e) => console.warn('yolasso native', m.t, e));
   // An app without `uploadsFromDisk` (before build 31) never hears `upload.send`: the bytes go the old way.
   const files = makeFiles(tell, { native: true, disk: diskUploads && !demo, post, limit: demo ? DEMO_LIMIT : 0 });
-  yl.addListener('fromHost', (m) => (m?.t === 'upload.sent' || m?.t === 'upload.answer' ? files.fromApp(m) : tell(m)));
+  yl.addListener('fromHost', (m) => {
+    if (m?.t === 'upload.sent' || m?.t === 'upload.answer') return files.fromApp(m);
+    if (m?.t === 'press.down' || m?.t === 'press.up') boxNow();   // the native send button: what the box has now (ports.js)
+    tell(m);
+  });
   app.ports.toHost.subscribe((list) => (Array.isArray(list) ? list : [list]).forEach((m) => {   // one update's, in order
     if (m.t === 'edit.focus') return editFocus();
     if (m.t === 'edit.phrase') return editPhrase(m);
@@ -95,19 +99,37 @@ export function connectNative(app) {
 }
 
 
+// Where the native button goes must follow the page's button wherever it moves, or the button you see is not over the bar
+// (the keyboard came up, the box grew) and a tap there can miss it until something else moves it again. So it's measured on
+// every change to the page (the <html> too: its `keys` class tightens the bar for the keyboard), on every resize and scroll
+// of the page or what's visible of it, when the text box gains or loses the focus, and every quarter second as well, for
+// whatever moves it with none of those (WebKit scrolling the page for the keyboard, then put back). Measured in the page's
+// own coordinates (with any scroll the page is about to have put back added in): the page never scrolls as a whole
+// (web/pin.js, Shell.swift), so that's where the bar is. A place is told again a little after it changes, once things have
+// settled, so a move told mid-way is never the last word.
 function place(yl) {
-  let last = '', queued = false;
+  let last = '', queued = false, settle = 0, force = false;
   const tell = () => {
     queued = false;
     // the answer sheet has a talk button of its own: the native one goes there while it's open
     const inSheet = document.querySelector('#sheet .lasso'), b = inSheet ?? document.querySelector('.lasso'), r = b?.getBoundingClientRect();
     const shown = !!b && (inSheet || !document.querySelector('#sheet')) && !document.querySelector('#peek, #viewer, #dropzone') && r.width > 0;
-    const at = shown ? { x: r.left, y: r.top, w: r.width, h: r.height, shown } : { shown: false };
-    const key = JSON.stringify(at); if (key === last) return; last = key;
-    yl.place(at).catch(() => {});
+    const at = shown ? { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, shown } : { shown: false };
+    const key = JSON.stringify(at), moved = key !== last;
+    if (!moved && !force) return;
+    last = key; force = false;
+    yl.place(at).catch(() => { last = ''; });      // not placed: told again at the next look
+    if (moved) { clearTimeout(settle); settle = setTimeout(again, 350); }
   };
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(tell); } };
-  new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true });
-  addEventListener('resize', soon); addEventListener('transitionend', soon);      // a sheet slides up: its button moves with it globalThis.visualViewport?.addEventListener('resize', soon); globalThis.visualViewport?.addEventListener('scroll', soon);
+  const again = () => { force = true; soon(); };      // the same place, told again
+  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+  addEventListener('resize', soon); addEventListener('scroll', soon, { passive: true });
+  addEventListener('transitionend', soon);      // a sheet slides up: its button moves with it
+  globalThis.visualViewport?.addEventListener('resize', soon); globalThis.visualViewport?.addEventListener('scroll', soon);
+  document.addEventListener('focusin', () => { soon(); setTimeout(again, 400); });
+  document.addEventListener('focusout', () => { soon(); setTimeout(again, 400); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) again(); });
+  setInterval(() => { if (!document.hidden) soon(); }, 250);
   soon();
 }

@@ -33,6 +33,8 @@ export const wire = {
   // Only the iPhone app's native talk button sends these (ios/App/App/Lasso/TalkButton.swift makes the same JSON).
   pressed: () => ({ t: 'press.down' }),
   released: (ms) => ({ t: 'press.up', ms }),
+  // the text box's words, just before a press or a submit, when they changed without an `input` event (web/look.js `ylBox`)
+  boxText: (text) => ({ t: 'box.text', text }),
   feedScrolled: (bottom) => ({ t: 'feed.scrolled', bottom }),
   tailscale: (off) => ({ t: 'tailscale', off }),   // the app only
   ...fileWire,     // uploads (web/files.js)
@@ -51,7 +53,13 @@ export function me() {
 
 export function connect(app) {
   startPin((m) => app.ports.fromHost.send(m));   // the page's own: the same in the app
-  if (isNative()) return connectNative(app);
+  // Before the send button or Return acts: the box's words, if iOS changed them with no `input` event (web/look.js `ylBox`),
+  // so Elm sends what you see. Capturing, so Elm hears them before the press or the submit itself.
+  const boxNow = () => { const text = globalThis.ylBox?.(); if (typeof text === 'string') app.ports.fromHost.send(wire.boxText(text)); };
+  document.addEventListener('submit', boxNow, true);
+  document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.lasso')) boxNow(); }, true);
+  document.addEventListener('pointerup', (e) => { if (e.target.closest?.('.lasso')) boxNow(); }, true);
+  if (isNative()) return connectNative(app, boxNow);
   const tell = (m) => app.ports.fromHost.send(m);
   const jobs = {
     'speech.start': () => speech.start(), 'speech.stop': () => speech.stop(), 'speech.abort': () => speech.abort(),

@@ -281,8 +281,16 @@ if (typeof document !== 'undefined') {
     if (f && f.scrollTop !== was) f.scrollTop = was;
     if (t.scrollTop !== inside) t.scrollTop = inside;
   };
-  document.addEventListener('input', (e) => { if (e.target.id === 't') { last = null; grow(); } });
+  document.addEventListener('input', (e) => { if (e.target.id === 't') { last = null; heard = e.target.value; grow(); } });
   setInterval(grow, 200);
+  // The words Elm last heard from the box (its `input` events). iOS can change them with none: dictation into the box,
+  // a suggestion picked, a correction put in. `ylBox()` gives the box's words when they're not those, else null: web/
+  // native.js and ports.js tell Elm (`box.text`) just before the send button or Return acts. Words Elm put there itself
+  // (cleared after sending, a draft) it has already: telling it again changes nothing. And just after a send, before Elm
+  // has cleared the box on screen, the box still has what was heard: null, so the sent words don't come back.
+  let heard = '';
+  document.addEventListener('compositionend', (e) => { if (e.target.id === 't') last = null; });
+  window.ylBox = () => { const t = document.getElementById('t'); return t && t.value !== heard ? (heard = t.value) : null; };
 }
 
 // ---- <yl-media>: photos and videos (see the top). One object URL per File, kept as long as the page: the same photo shows
