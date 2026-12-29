@@ -41,7 +41,7 @@ const events = { listen: (fn) => { listener = fn; return () => { listener = null
 const say = async (ev) => { listener?.(ev); await sleep(5); };
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-push-'));
 // Each agent's bubbles in your Yo Lasso conversation, as server.mjs gives them (talk: the phone's own rules). t2 has none.
-const conv = { t1: [], t2: [], t3: [{ text: 'An old answer, from before Yo Lasso started.', at: Date.now() - 60000 }] };
+const conv = { t1: [], t2: [], t4: [], t3: [{ text: 'An old answer, from before Yo Lasso started.', at: Date.now() - 60000 }] };
 // t1's prompt, as prompts.mjs reads it (null: none read).
 let prompt = null;
 const about = async (t) => ({ name: { t1: 'api-server', t2: 'notes', t3: 'web' }[t] ?? '', question: t === 't1' ? 'Keep the old cookie for a week?' : '', ...(t === 't1' && { prompt }) });
@@ -99,11 +99,42 @@ bubble('t3', 'The build finished: all green.');
 await sleep(60);
 assert.equal(apple.length, 2, 'looked at again');
 assert.equal(apple[1].body.aps.alert.body, 'The build finished: all green.');
-// Two bubbles since: the newest. Long words are cut to about 150 characters.
+// Two bubbles since: each, oldest first. Long words are cut to about 150 characters.
 bubble('t3', 'First.'); bubble('t3', 'word '.repeat(80));
 await turn('t3');
-assert.equal(apple.length, 3);
-assert.ok(apple[2].body.aps.alert.body.length <= 150 && apple[2].body.aps.alert.body.endsWith('…'));
+assert.equal(apple.length, 4, 'each bubble');
+assert.equal(apple[2].body.aps.alert.body, 'First.');
+assert.ok(apple[3].body.aps.alert.body.length <= 150 && apple[3].body.aps.alert.body.endsWith('…'));
+// Its turn ended but its status stays working (a helper or a build still runs in the background; 2026-12-28): the turn
+// end (events.mjs `turn`) sends it, and the status going idle much later sends nothing again.
+apple = [];
+await say({ type: 'status', terminal: 't3', status: 'working', since: 10 });
+bubble('t3', "I've got a helper looking into it now.");
+await say({ type: 'turn', terminal: 't3', at: clock }); await sleep(10);
+assert.equal(apple.length, 1, 'turn ended while still working: sent');
+assert.equal(apple[0].body.aps.alert.body, "I've got a helper looking into it now.");
+// ...and its next turn (the helper finished: a turn it started on its own), with its status still working all along.
+bubble('t3', 'The digits change is live.');
+await say({ type: 'turn', terminal: 't3', at: clock }); await sleep(10);
+assert.equal(apple.length, 2, 'a turn it started on its own: sent');
+await say({ type: 'status', terminal: 't3', status: 'idle', since: 11 }); await sleep(40);
+assert.equal(apple.length, 2, 'idle later: nothing new to send');
+// Already working when this started (no `working` heard before): idle still sends.
+bubble('t2', 'Done with the notes.');
+await say({ type: 'status', terminal: 't2', status: 'idle', since: 12 }); await sleep(10);
+assert.equal(apple.length, 3, 'idle with no working before it: sent');
+assert.equal(apple[2].body.aps.alert.title, 'notes');
+// A restart (an update of Yo Lasso): what was told is kept in push.json, so not sent again; an answer from a moment before
+// it started (the agent answered, then the update restarted this) is sent at its next turn.
+apple = [];
+conv.t4.push({ text: 'Answered right before the restart.', at: Date.now() - 5000 });
+assert.ok(JSON.parse(fs.readFileSync(path.join(DIR, 'push.json'), 'utf8')).told.t3 > 0, 'told: kept');
+push.init(DIR, { about, bubbles, send: toRelay, events });
+await turn('t3'); await turn('t2');
+assert.equal(apple.length, 0, 'after a restart: told ones not again');
+await turn('t4');
+assert.equal(apple.length, 1, 'from a moment before the restart: sent');
+assert.deepEqual(apple[0].body.aps.alert, { title: 'An agent', body: 'Answered right before the restart.' });
 // The app in front, showing that agent: nothing, and not later either. Showing another agent: sent.
 apple = []; streams = 1;
 push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
@@ -154,6 +185,17 @@ assert.equal(apple.length, 1, 'said it was open, but its stream is gone: sent');
 streams = 1; push.setTarget({ phone: 'iphone-1', here: false });
 await say({ type: 'ask', terminal: 't1', at: 202 });
 assert.equal(apple.length, 2, 'in the background: sent');
+// It said it was open, long ago, and never that it went away, while another stream (the Mac's own chat) is open: sent.
+push.setTarget({ phone: 'iphone-1', here: true });
+Date.now = () => realNow() + push.HERE_FOR + 1000;
+await say({ type: 'ask', terminal: 't1', at: 203 });
+Date.now = realNow; await sleep(20);
+assert.equal(apple.length, 3, 'said it was open too long ago: sent');
+push.setTarget({ phone: 'iphone-1', here: false });
+// In the background with the Mac's chat open (a stream, but the phone said it went away): a message is sent too.
+bubble('t3', 'For your phone.'); await turn('t3');
+assert.equal(apple.length, 4);
+assert.equal(apple[3].body.aps.alert.body, 'For your phone.');
 
 // Only the agent's name, when you asked for that.
 apple = [];

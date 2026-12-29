@@ -4,16 +4,23 @@
 // through the push relay (relay/ in this repository: it holds Apple's key, this computer never does). Each phone registers
 // with the relay itself and gets a secret back; it gives this computer that secret here (POST /push-target), and this
 // computer sends with it. Kept in push.json beside the key, readable by you only:
-//   {phones: {<phone id>: {secret, relay, computer, questions, replies: messages, full, at}}}
+//   {phones: {<phone id>: {secret, relay, computer, questions, replies: messages, full, at}}, told: {<terminal>: at}}
 // While any phone has a target, events.mjs keeps looking (as it does while a phone is watching), so nothing is missed
 // with nobody watching. A question is sent once (by its terminal and time); a permission prompt (blocked, with no question)
 // once each time it stops; nothing for either while the phone is open (it said so, here, and an /events stream is open).
-// A message: when an agent's turn ends, its conversation (agents.mjs talk, the phone's own rules: no bubble for
-// [lasso: nothing new], your reactions or the system lines) is looked at for bubbles newer than the last one told; the
-// newest goes, "<agent>: <its words>". Each bubble once. None while the phone is in front showing that agent: the app says
-// where it is (here, and which agent it shows, again with every /events beat while it's open); that counts for HERE_FOR
-// only, so a phone that went away without saying so gets its messages. Another agent on screen: sent (the app shows its
-// own banner then, and iOS keeps the notification quiet). Activity that isn't a bubble (a turn typed in its terminal) sends nothing.
+// A message: when an agent's turn ends (events.mjs `turn`: its chat says so, though its status may stay working while a
+// helper or a script of its runs in the background; or its status goes done or idle), its conversation (agents.mjs talk,
+// the phone's own rules: no bubble for [lasso: nothing new], your reactions or the system lines) is looked at for bubbles
+// newer than the last one told; each goes, oldest first (the last few), "<agent>: <its words>". Each bubble once, also
+// across restarts (`told`, kept in push.json); after a restart with nothing kept for that agent, from a moment before it.
+// None while the phone is in front showing that agent: the app says where it is (here, and which agent it shows, again
+// with every /events beat while it's open), and says when it goes to the background (here: false, at once); what it said
+// counts for HERE_FOR only, so a phone that went away without saying so gets its messages. The Mac's own chat open says
+// nothing for the phone: sent. Another agent on screen: sent (the app shows its own banner then, and iOS keeps the
+// notification quiet). Activity that isn't a bubble (a turn typed in its terminal) sends nothing.
+// (Until 0.8.24 only a status going from working to done or idle sent: an agent with a helper or a build running in the
+// background stays working after it answers, and one already working when this started had no `working` before, so
+// none of its answers were sent. 2026-12-28.)
 //   GET  /push-target?phone=        what this computer has for that phone: {target, questions, replies, full}
 //   POST /push-target {phone, secret?, relay?, computer?, questions?, replies?, full?, here?, showing?, live?}   secret null: forget it;
 //                     live {terminal, on}: the phone has a Live Activity for that agent (or not): live.mjs
@@ -25,8 +32,8 @@ import * as activities from './live.mjs';
 
 export const RELAY = 'https://push.yolasso.app';
 const PHONE = /^[\w.-]{1,64}$/, SECRET = /^[A-Za-z0-9_-]{43}$/, RELAY_URL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i;
-export const HERE_FOR = 45000;      // what the app said about where it is counts this long (it says it again every 15 s)
-const FRESH = 15 * 60e3, SEEN = 200, TITLE = 120, BODY = 300, REPLY = 150, BLOCKED_WAIT = +process.env.YOLASSO_PUSH_WAIT || 1500;
+export const HERE_FOR = 35000;      // what the app said about where it is counts this long (it says it again every 15 s)
+const FRESH = 15 * 60e3, GRACE = 30e3, MANY = 3, TOLD = 200, SEEN = 200, TITLE = 120, BODY = 300, REPLY = 150, BLOCKED_WAIT = +process.env.YOLASSO_PUSH_WAIT || 1500;
 // A turn's end can come before its words are in its chat: looked at again after these (ms).
 const LOOKS = (process.env.YOLASSO_PUSH_LOOKS ?? '0,1500,4000,10000').split(',').map(Number);
 
@@ -38,7 +45,7 @@ const asked = new Set();            // terminals told about while they're blocke
 const told = new Map();             // terminal -> `at` of its newest bubble told (or seen while you looked)
 let describe = async () => ({ name: '', question: '' }), bubblesOf = async () => [], promptOf = async () => null, startedAt = Date.now();
 
-const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.stringify({ phones }), { mode: 0o600 }); fs.renameSync(file + '.new', file); };
+const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.stringify({ phones, told: Object.fromEntries(told) }), { mode: 0o600 }); fs.renameSync(file + '.new', file); };
 
 // `dir`: where the key is. `about(terminal, kind)`: {name, question, prompt: {kind, id, questions} for an ask} for the words; `bubbles(terminal)`: the agent's bubbles
 // in your Yo Lasso conversation with it, oldest first, [{text, at}] ([] when there's none); server.mjs gives both. Bubbles
@@ -46,7 +53,9 @@ const save = () => { if (!file) return; fs.writeFileSync(file + '.new', JSON.str
 export function init(dir, { about, bubbles, prompt, send, events: ev } = {}) {
   stop(); events = ev ?? live;
   file = path.join(dir, 'push.json');
-  try { phones = JSON.parse(fs.readFileSync(file, 'utf8')).phones ?? {}; } catch { phones = {}; }
+  let kept = {}; try { kept = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  phones = kept.phones ?? {};
+  for (const [t, at] of Object.entries(kept.told ?? {})) if (typeof at === 'number' && t.length <= 300) told.set(t, at);
   for (const [id, p] of Object.entries(phones)) if (!PHONE.test(id) || !SECRET.test(p?.secret ?? '')) delete phones[id];
   if (about) describe = about;
   if (bubbles) bubblesOf = bubbles;
@@ -94,9 +103,10 @@ export function setTarget(m) {
 }
 
 // A phone that's open in front of you: it said so, and it's still listening.
-const looking = (id) => here.get(id)?.on === true && events.streams() > 0;
-// ...and showing this agent, as it said lately.
-const showing = (id, terminal) => { const h = here.get(id); return looking(id) && h.showing === terminal && Date.now() - h.at < HERE_FOR; };
+// What it said counts for HERE_FOR (it says it again with every beat while it's open).
+const looking = (id) => { const h = here.get(id); return h?.on === true && Date.now() - h.at < HERE_FOR && events.streams() > 0; };
+// ...and showing this agent.
+const showing = (id, terminal) => looking(id) && here.get(id).showing === terminal;
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 async function deliver(id, note) {
@@ -135,7 +145,7 @@ async function needs(terminal, kind) {
   for (const id of wants) await deliver(id, phones[id].full && question ? { kind: 'ask', title: cut(who, TITLE), body: cut(question, BODY), terminal, sender: by, ...answersFor(prompt) } : { kind: 'ask', title: cut(`${who} needs you`, TITLE), body: '', terminal, sender: by });
 }
 
-// An agent's turn ended: its newest bubble since the last one told, if any, to each phone that wants messages and isn't
+// An agent's turn ended: its bubbles since the last one told, if any, to each phone that wants messages and isn't
 // showing that agent. Looked at again a few times, as its words can be written down after its status says it's done.
 async function finished(terminal) {
   for (const ms of LOOKS) {
@@ -144,16 +154,20 @@ async function finished(terminal) {
     if (await tell(terminal)) return;
   }
 }
+// No await between reading `told` and setting it: two looks at once never send a bubble twice.
 async function tell(terminal) {
-  const list = await bubblesOf(terminal).catch(() => []), floor = Math.max(told.get(terminal) ?? 0, startedAt, Date.now() - FRESH);
-  const b = list.filter((x) => x?.at > floor && String(x.text ?? '').trim()).at(-1);
-  if (!b) return false;
-  told.set(terminal, b.at);
+  const list = await bubblesOf(terminal).catch(() => []), floor = Math.max(told.get(terminal) ?? startedAt - GRACE, Date.now() - FRESH);
+  const news = list.filter((x) => x?.at > floor && String(x.text ?? '').trim()).slice(-MANY);
+  if (!news.length) return false;
+  told.delete(terminal); told.set(terminal, news.at(-1).at); if (told.size > TOLD) told.delete(told.keys().next().value);
+  save();
   const wants = Object.keys(phones).filter((id) => (phones[id].replies ?? true) && !showing(id, terminal));
   if (!wants.length) return true;
   const { name } = await describe(terminal, 'reply').catch(() => ({ name: '' })), who = name || 'An agent';
-  const said = String(b.text).replace(/\s+/g, ' ').trim();
-  for (const id of wants) await deliver(id, (phones[id]?.full ?? true) ? { kind: 'reply', title: cut(who, TITLE), body: cut(said, REPLY), terminal, sender: cut(who, TITLE) } : { kind: 'reply', title: cut(`${who} sent a message`, TITLE), body: '', terminal, sender: cut(who, TITLE) });
+  for (const b of news) {
+    const said = String(b.text).replace(/\s+/g, ' ').trim();
+    for (const id of wants) await deliver(id, (phones[id]?.full ?? true) ? { kind: 'reply', title: cut(who, TITLE), body: cut(said, REPLY), terminal, sender: cut(who, TITLE) } : { kind: 'reply', title: cut(`${who} sent a message`, TITLE), body: '', terminal, sender: cut(who, TITLE) });
+  }
   return true;
 }
 // The newest bubble in a conversation, for the app's own banner (GET /last): {text, at} or null.
@@ -170,9 +184,11 @@ async function heard(ev) {
       setTimeout(() => { if (was.get(ev.terminal) === 'blocked' && !asked.has(ev.terminal)) needs(ev.terminal, 'blocked').catch(() => {}); }, BLOCKED_WAIT).unref?.();
       return;
     }
-    if (before !== 'working' || !['done', 'idle'].includes(ev.status)) return;
+    // Into done or idle (from working, blocked, or unknown: it was already working when this started).
+    if (before === ev.status || !['done', 'idle'].includes(ev.status)) return;
     await finished(ev.terminal);
   }
+  if (ev.type === 'turn') await finished(ev.terminal);
   if (ev.type === 'ask') {
     const key = `${ev.terminal} ${ev.at}`; if (seen.has(key)) return;
     seen.add(key); if (seen.size > SEEN) seen.delete(seen.values().next().value);

@@ -1,6 +1,8 @@
 // Checks /events (helpers/events.mjs) through the server, with a pretend Herdr and Claude Code chats written here: a question
 // shows within a second, its answer turns it back to working, several phones each get it, the long poll, the key, and that
 // nothing is left running when the phones go. Twice: with fs.watch, and with the 500 ms look that stands in where it fails.
+// Then, inside (listen, as push.mjs hears it): a turn's end, while its status stays working (a helper in the background),
+// and none of that on the phones' streams.
 //   node checks/events.mjs
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -30,18 +32,20 @@ assert.equal(hoped(1000, { ...idle, status: 'blocked' }, 1500).status, 'blocked'
 assert.equal(endedAt(lines({ type: 'user' }, { type: 'system', subtype: 'turn_duration', timestamp: '2026-12-26T10:00:00.000Z' }, { type: 'user' })), Date.parse('2026-12-26T10:00:00.000Z'));
 assert.equal(endedAt(lines({ type: 'user' })), 0);
 
-async function check(mode) {
-  const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-events-')), at = (...p) => path.join(HOME, ...p), PORT = 19700 + Math.floor(Math.random() * 1000);
-  const chat = (t) => at(`.claude/projects/p/chat-${t}.jsonl`), add = (t, ...l) => fs.appendFileSync(chat(t), lines(...l));
-  // The pretend `hc`: t1 and t2 are Claude Codes, t3 is Codex. Each one's status is in the file status-<t>, and every call is
-  // written down in `calls`, so it shows whether anything still runs.
-  const HC = `import fs from 'node:fs';
+// The pretend `hc`: t1 and t2 are Claude Codes, t3 is Codex. Each one's status is in the file status-<t>, and every call is
+// written down in `calls`, so it shows whether anything still runs.
+const hcScript = (HOME) => `import fs from 'node:fs';
 const [cmd, t] = process.argv.slice(2), f = (n) => ${JSON.stringify(HOME)} + '/' + n; fs.appendFileSync(f('calls'), cmd + '\\n');
 const st = (t) => { try { return fs.readFileSync(f('status-' + t), 'utf8').trim().split(' '); } catch { return ['idle', '1']; } };
 if (cmd === 'ls') console.log(JSON.stringify({ terminals: ['t1', 't2', 't3'].map((address) => ({ address, state: 'live' })) }));
 const shown = f('screen-' + t); if (cmd === 'read') console.log(JSON.stringify({ text: fs.existsSync(shown) ? fs.readFileSync(shown, 'utf8') : '' }));
 if (cmd === 'keys' && fs.existsSync(f('screen-' + process.argv[3]))) fs.rmSync(f('screen-' + process.argv[3]));
 if (cmd === 'get') { const [state, ms] = st(t); console.log(JSON.stringify({ address: t, state: 'live', name: t, cwd: '/x', status: { app: t === 't3' ? 'codex' : 'claude-code', state }, status_ms: +ms, foreground: { pid: +t.slice(1) } })); }`;
+
+async function check(mode) {
+  const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-events-')), at = (...p) => path.join(HOME, ...p), PORT = 19700 + Math.floor(Math.random() * 1000);
+  const chat = (t) => at(`.claude/projects/p/chat-${t}.jsonl`), add = (t, ...l) => fs.appendFileSync(chat(t), lines(...l));
+  const HC = hcScript(HOME);
   for (const d of ['bin', 'data', '.claude/sessions', '.claude/projects/p']) fs.mkdirSync(at(d), { recursive: true });
   fs.writeFileSync(at('hc.mjs'), HC); fs.writeFileSync(at('bin/hc'), `#!/bin/sh\nexec "${process.execPath}" "${at('hc.mjs')}" "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(at('bin/herdr-app'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
@@ -140,6 +144,7 @@ if (cmd === 'get') { const [state, ms] = st(t); console.log(JSON.stringify({ add
 
     // One phone goes: the other still gets news. The question answered from the phone (POST /answer): working at once, though
     // its chat gets the answer only later; then not blocked again, and no ask (the card came back, 2026-12-23).
+    assert.deepEqual(a.got.filter((e) => e.type === 'turn'), [], 'turn ends: not on the phones\' streams');
     b.close(); await sleep(100);
     fs.writeFileSync(at('screen-t1'), fs.readFileSync(new URL('./prompts/ask1-2.1.txt', import.meta.url), 'utf8'));
     const pr = JSON.parse((await ask('GET', `/prompt?t=t1&${k}`)).body), answeredAt = Date.now();
@@ -157,5 +162,43 @@ if (cmd === 'get') { const [state, ms] = st(t); console.log(JSON.stringify({ add
   } finally { server.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }
 }
 
-await Promise.all([check('watch'), check('poll')]);
+// Inside this server (push.mjs listens): a turn's end comes as `turn`, also while its status stays working (a helper of its
+// still runs in the background: its note stays busy), and for a short turn it took on its own while idle, never seen working
+// (2026-12-28: neither sent a notification).
+async function turns() {
+  const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yolasso-turns-')), at = (...p) => path.join(HOME, ...p);
+  const chat = (t) => at(`.claude/projects/p/chat-${t}.jsonl`), add = (t, ...l) => fs.appendFileSync(chat(t), lines(...l));
+  for (const d of ['bin', 'data', '.claude/sessions', '.claude/projects/p']) fs.mkdirSync(at(d), { recursive: true });
+  fs.writeFileSync(at('hc.mjs'), hcScript(HOME)); fs.writeFileSync(at('bin/hc'), `#!/bin/sh\nexec "${process.execPath}" "${at('hc.mjs')}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(at('bin/herdr-app'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const note = (n, status) => fs.writeFileSync(at(`.claude/sessions/${n}.json`), JSON.stringify({ pid: n, sessionId: `chat-t${n}`, startedAt: 1, status, statusUpdatedAt: Date.now() }));
+  for (const n of [1, 2]) fs.writeFileSync(chat(`t${n}`), lines({ type: 'user', message: { content: 'hi' } }));
+  note(1, 'busy'); note(2, 'idle');
+  fs.writeFileSync(at('status-t1'), 'working 100'); fs.writeFileSync(at('status-t2'), 'idle 200'); fs.writeFileSync(at('status-t3'), 'idle 300');
+  fs.writeFileSync(at('listen.mjs'), `import { listen } from ${JSON.stringify(new URL('../helpers/events.mjs', import.meta.url).href)};
+listen((e) => process.stdout.write(JSON.stringify({ ...e, came: Date.now() }) + '\\n'));`);
+  const env = { HOME, TMPDIR: os.tmpdir(), PATH: `${at('bin')}:/usr/bin:/bin`, YOLASSO_DATA: at('data') };
+  const child = spawn(process.execPath, [at('listen.mjs')], { env, stdio: ['ignore', 'pipe', 'ignore'] }), got = [];
+  let buf = ''; child.stdout.setEncoding('utf8').on('data', (c) => { buf += c; for (let i; (i = buf.indexOf('\n')) >= 0;) { got.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); } });
+  const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) { const e = got.find(f); if (e) return e; } return null; };
+  const answer = (text) => [{ type: 'assistant', timestamp: new Date().toISOString(), message: { id: 'm' + Math.random(), content: [{ type: 'text', text }] } }, { type: 'system', subtype: 'turn_duration', timestamp: new Date().toISOString() }];
+  try {
+    await sleep(2500);      // the first look: settled
+    // t1 answers, and stays working (its note busy): a helper runs on.
+    const t0 = Date.now(); add('t1', ...answer("I've got a helper on it."));
+    const first = await until((e) => e.type === 'turn' && e.terminal === 't1' && e.came >= t0, 2500);
+    assert.ok(first, 'its turn ended, though it still works: turn');
+    assert.ok(!got.some((e) => e.type === 'status' && e.terminal === 't1' && e.came >= t0 && e.status !== 'working'), 'still working');
+    // The helper finished: a turn of its own, and again.
+    const t1 = Date.now(); add('t1', { type: 'user', message: { content: '<task-notification>done</task-notification>' } }, ...answer('It is live.'));
+    const second = await until((e) => e.type === 'turn' && e.terminal === 't1' && e.came >= t1, 2500);
+    assert.ok(second && second.at > first.at, 'the next turn: turn again');
+    // t2, idle: a short turn on its own, over before anything saw it working. Its note changes (busy, then idle at once).
+    const t2 = Date.now(); add('t2', ...answer('Done on my own.')); note(2, 'idle');
+    assert.ok(await until((e) => e.type === 'turn' && e.terminal === 't2' && e.came >= t2, 3000), 'a short turn never seen working: turn');
+    assert.equal(got.filter((e) => e.type === 'turn' && e.terminal === 't2').length, 1, 'once');
+  } finally { child.kill(); fs.rmSync(HOME, { recursive: true, force: true }); }
+}
+
+await Promise.all([check('watch'), check('poll'), turns()]);
 console.log('events: ok');

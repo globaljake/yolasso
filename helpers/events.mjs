@@ -4,6 +4,10 @@
 //     {type:'status', terminal, status, since}    an agent's status, or its `since`, changed: the same two as /herd has
 //     {type:'ask', terminal, at}                  a Claude Code asked a question (AskUserQuestion), at `at` (ms)
 //     {type:'beat'}                               every 15 s: a quiet connection stays open, and the phone knows it's alive
+//   Inside this server only (listen: push.mjs), not on the streams:
+//     {type:'turn', terminal, at}                 a Claude Code's turn ended (a turn_duration line in its chat), whatever its
+//                                                 status says: with a helper or a script still running in the background it
+//                                                 stays working after its turn, so its status alone never says it answered
 //   GET /events?wait=25&after=<seq>   one long poll, for a page that can't stream: {seq, events} at the first change after
 //     `after`, or after `wait` seconds (25 at most) with none. Without `after`, or too far behind: how each agent is now, at once.
 // While somebody listens: the terminal list every 5 s (Rex's every 15 s; Herdr's shells only every 30 s: they're no agent);
@@ -33,7 +37,8 @@ const run = promisify(execFile), LIST = 5000, REX = 15000, ALL = 6, FAR = 15000,
 const HOPE = 20000, HOPE_LOOK = 1000, SENT = 15000, TYPED = 5000;      // TYPED: how long before it's written down your words can reach it
 const BEAT = +process.env.YOLASSO_EVENTS_BEAT || 15000, POLL = process.env.YOLASSO_EVENTS_POLL === '1';      // for the checks: a quick beat; the 500 ms look instead of fs.watch
 
-const clients = new Set();      // (event) => void, one per open stream
+const clients = new Set();      // (event) => void, one per open stream, and listen's
+const inside = new Set();       // listen's only: they hear `turn` too
 const known = new Map();        // terminal -> {t, tAt: when t was read, status, since, ask: its id, at, file, c: claudeIn's, far: when last read there}
 const watched = new Map();      // chat file -> {stop, terminals: Set}
 const later = new Map();        // terminal -> the timer of its look again
@@ -45,6 +50,7 @@ let seq = 0, base = 0, ring = [], leases = 0;
 const waiting = new Set();
 
 function emit(ev) {
+  if (ev.type === 'turn') { for (const c of [...inside]) { try { c(ev); } catch {} } return; }      // not for the phones
   seq++; ring.push({ seq, ev }); if (ring.length > KEEP) ring = ring.slice(-KEEP);
   for (const c of [...clients]) { try { c(ev); } catch {} }
   for (const w of [...waiting]) w();
@@ -66,9 +72,9 @@ function stop() {
   notes?.(); notes = null; sends?.(); sends = null; known.clear(); chats.clear(); busy.clear(); hopes.clear(); rexList = [];
 }
 const maybeStop = () => { if (!clients.size && !leases) stop(); };
-export const stopAll = () => { clients.clear(); leases = 0; for (const w of [...waiting]) w(); stop(); };
+export const stopAll = () => { clients.clear(); inside.clear(); leases = 0; for (const w of [...waiting]) w(); stop(); };
 // Inside this server (push.mjs): what the phones hear, and the looking kept running as it is for a phone. -> stop listening
-export function listen(fn) { clients.add(fn); start(); return () => { clients.delete(fn); maybeStop(); }; }
+export function listen(fn) { clients.add(fn); inside.add(fn); start(); return () => { clients.delete(fn); inside.delete(fn); maybeStop(); }; }
 // How many phones have a stream open now (not counting listen's).
 let streaming = 0; export const streams = () => streaming;
 
@@ -110,7 +116,7 @@ async function look(t, at = Date.now()) {
   if (k && k.tAt > at) return;      // something newer is known already
   let st;
   if (appOf(t) !== 'claude-code') st = { status: statusOf(t), since: t.status_ms };
-  else if (machineOf(a) && !hopes.has(a) && k?.far && Date.now() - k.far < FAR && statusOf(k.t) === statusOf(t) && k.t.status_ms === t.status_ms) st = { status: k.status, since: k.since, ask: k.ask, at: k.at, file: k.file, c: k.c, far: k.far, waits: k.waits };
+  else if (machineOf(a) && !hopes.has(a) && k?.far && Date.now() - k.far < FAR && statusOf(k.t) === statusOf(t) && k.t.status_ms === t.status_ms) st = { status: k.status, since: k.since, ask: k.ask, at: k.at, file: k.file, c: k.c, far: k.far, waits: k.waits, end: k.end };
   else st = await claudeState(t);
   if (!running || (known.get(a)?.tAt ?? 0) > at) return;
   set(a, { ...st, t, tAt: at });
@@ -168,9 +174,12 @@ export const hoped = (hope, st, now = Date.now()) => (hope && hoping(hope, st, n
 function set(a, st) {
   const h = hopes.get(a); if (h && !hoping(h, st)) hopes.delete(a);
   st = hoped(hopes.get(a), st);
-  const k = known.get(a); known.set(a, { ...st, watching: k?.watching });
+  const k = known.get(a), ended = Math.max(st.end ?? 0, k?.end ?? 0);      // a chat that couldn't be read this time keeps the last end
+  if (st.end !== undefined || k?.end) st = { ...st, end: ended };
+  known.set(a, { ...st, watching: k?.watching });
   if (k ? k.status !== st.status || k.since !== st.since : warm) emit({ type: 'status', terminal: a, status: st.status ?? '', since: st.since ?? 0 });
   if (st.ask && st.ask !== k?.ask && (k || warm)) emit({ type: 'ask', terminal: a, at: st.at || st.since || Date.now() });
+  if (k && ended > (k.end ?? 0)) emit({ type: 'turn', terminal: a, at: ended });      // a turn ended since the last look
   const want = !machineOf(a) && st.file && ['working', 'blocked'].includes(st.status) ? st.file : null, had = k?.watching;
   if (want !== had) { if (had) unwatch(a, had); if (want) watch(a, want); known.get(a).watching = want; }
   if (hopes.has(a)) again(a, HOPE_LOOK);      // only the one just sent to: until it says so itself
