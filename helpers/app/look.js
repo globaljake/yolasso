@@ -31,6 +31,13 @@ const ICONS = {
   x: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg>',
   pencil: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+  // Go live (src/Call.elm): the + menu's items and the call screen's buttons, as in its prototype
+  'call-mic': '<svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="slash" d="M4 4l16 16"/></svg>',
+  'call-screen': '<svg class="ic" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 5h4"/><path class="slash" d="M3 4l18 16"/></svg>',
+  'call-end': '<svg class="ic" viewBox="0 0 24 24"><path d="M3 14.5c5-4.6 13-4.6 18 0l-2.3 2.6-3.3-1.4v-2.4a10 10 0 0 0-6.8 0v2.4l-3.3 1.4z" fill="currentColor"/></svg>',
+  'call-down': '<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+  'photo': '<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 15l-5-5-8 9"/></svg>',
+  'camera': '<svg class="ic" viewBox="0 0 24 24"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.3"/></svg>',
 };
 
 if (typeof customElements !== 'undefined' && !customElements.get('yl-icon')) {
@@ -344,7 +351,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('yl-media')) {
 
 // The file picker: emptied after each pick (Elm has the files by then), so picking the same file again still counts.
 if (typeof document !== 'undefined') {
-  document.addEventListener('change', (e) => { if (e.target.id === 'pick') setTimeout(() => { e.target.value = ''; }, 0); });
+  document.addEventListener('change', (e) => { if (e.target.id === 'pick' || e.target.id === 'snap') setTimeout(() => { e.target.value = ''; }, 0); });
 }
 
 // An agent row's actions (src/View.elm `agentRow`): a swipe to the left slides the row over them, to the right back. Elm

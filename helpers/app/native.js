@@ -5,7 +5,8 @@
 // through its yolasso-net scheme in one piece). In a browser none of this runs.
 //
 // Also here: where the page's lasso is, so the native talk button sits right over it (the page's own is hidden, and keeps
-// its place in the layout), and hidden while a sheet covers the bottom bar; the answer sheet's own lasso gets it instead.
+// its place in the layout), and hidden while a sheet covers the bottom bar (or Go live's call screen: src/Call.elm); the
+// answer sheet's own lasso gets it instead.
 
 import { editFocus, editPhrase } from './editable.js';
 import { follow } from './pin.js';
@@ -113,7 +114,7 @@ function place(yl) {
     queued = false;
     // the answer sheet has a talk button of its own: the native one goes there while it's open
     const inSheet = document.querySelector('#sheet .lasso'), b = inSheet ?? document.querySelector('.lasso'), r = b?.getBoundingClientRect();
-    const shown = !!b && (inSheet || !document.querySelector('#sheet')) && !document.querySelector('#peek, #viewer, #dropzone') && r.width > 0;
+    const shown = !!b && (inSheet || !document.querySelector('#sheet')) && !document.querySelector('#peek, #viewer, #dropzone, #call') && r.width > 0;
     const at = shown ? { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, shown } : { shown: false };
     const key = JSON.stringify(at), moved = key !== last;
     if (!moved && !force) return;
