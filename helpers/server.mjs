@@ -293,7 +293,7 @@ const routes = {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     // `location`: the phone can say where it is (iPhone build 29 on), with POST /location while this follows.
     // `note` (a live call's, iPhone build 34 on): what happened in the call since its last message (chats.mjs liveNote).
-    const said = live && m.note && typeof m.note === 'object' ? { cut: typeof m.note.cut === 'string' ? m.note.cut.slice(0, 600) : undefined, cancelled: m.note.cancelled === true, added: m.note.added === true } : {};
+    const said = live && m.note && typeof m.note === 'object' ? { cut: typeof m.note.cut === 'string' ? m.note.cut.slice(0, 600) : undefined, cancelled: m.note.cancelled === true, added: m.note.added === true, continues: m.note.continues === true } : {};
     const note = live && (Object.values(said).some((v) => v !== undefined && v !== false) || screen) ? { ...said, ...(screen && { screen }) } : null;
     const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(m.location === true ? ['--location'] : []), ...(live ? ['--live'] : []), ...(note ? [`--note=${JSON.stringify(note)}`] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
     // A comment line every 15 s, so a long tool run doesn't look like a dead connection to the phone (or anything between).

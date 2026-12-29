@@ -43,7 +43,8 @@ export const liveNote = (n = {}) => {
   const parts = [];
   if (n.cancelled) parts.push('They said stop while you worked: Esc was pressed and that request is cancelled, unless they ask again');
   if (typeof n.cut === 'string') parts.push(q(n.cut) ? `Your last reply was cut off after: '${q(n.cut)}'. They didn't hear the rest` : "They cut your last reply off before hearing any of it");
-  if (n.added) parts.push('They added this while you were still working on their last message');
+  if (n.continues) parts.push("They weren't done: this finishes what they were saying in their last message, before you answered it");
+  else if (n.added) parts.push('They added this while you were still working on their last message');
   if (q(n.screen)) parts.push(`On their screen now, read by the app: ${q(n.screen)}`);
   return parts.length ? `(Live call: ${parts.join('. ')}.)` : '';
 };

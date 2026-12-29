@@ -61,6 +61,7 @@ try {
   assert.equal(liveNote({}), ''); assert.equal(liveNote(), '');
   assert.equal(liveNote({ cut: 'The timer "shows" (20)' }), "(Live call: Your last reply was cut off after: 'The timer shows 20'. They didn't hear the rest.)");
   assert.equal(liveNote({ cut: '' }), '(Live call: They cut your last reply off before hearing any of it.)');
+  assert.match(liveNote({ added: true, continues: true }), /They weren't done: this finishes what they were saying/); assert.doesNotMatch(liveNote({ added: true, continues: true }), /while you were still working/, 'a continuation, not an addition');
   assert.match(liveNote({ cancelled: true, added: true }), /^\(Live call: They said stop while you worked: Esc was pressed[^()]*They added this while you were still working[^()]*\.\)$/);
   const noted = buildMessage({ words: 'no the other one', skill: true, app: 'claude-code', live: true, liveSkill: true, note: { cut: 'Sure, the' } });
   assert.ok(noted.endsWith("\n\n(Live call: Your last reply was cut off after: 'Sure, the'. They didn't hear the rest.)"));
