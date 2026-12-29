@@ -17,6 +17,13 @@ assert.match(agent('n', 's', 'k', 'p', 'l'), /<string>Background<\/string>/, 'al
 // What another computer says is only believed when it makes sense.
 const odd = stateOf({ state: 'on', version: '<b>', address: 'javascript:1' }, { user: 'me', name: 'box' }); assert.deepEqual([odd.version, odd.address], ['', undefined]);
 for (const [err, code] of [['ssh: connect to host m port 22: Connection refused', 'remote-login'], ['dev@m: Permission denied (publickey).', 'ssh-key'], ['ssh: Could not resolve hostname m', '']]) assert.equal(sshSays(err), code);
+// Every helper another computer runs comes with it: a file one of them imports, or a skill it installs, missing from FILES stops the update there.
+const SENT = FILES.filter((f) => f.startsWith('helpers/')).map((f) => f.slice(8));
+for (const f of SENT.filter((f) => /\.m?js$/.test(f))) {
+  const text = fs.readFileSync(new URL(`../helpers/${f}`, import.meta.url), 'utf8');
+  for (const [, r] of text.matchAll(/(?:from|import\()\s*'\.\/([^']+)'/g)) assert.ok(SENT.includes(r), `${f} imports ${r}, which isn't sent`);
+}
+for (const [, r] of fs.readFileSync(new URL('../server/page.mjs', import.meta.url), 'utf8').matchAll(/'helpers\/(skill\/[\w-]+\.md)'/g)) assert.ok(SENT.includes(r), `page.mjs installs ${r}, which isn't sent`);
 // Macs: Apple silicon only, and not one with the app on it.
 const mac = (more) => understand(`yolasso-probe\nos Darwin\narch arm64\nuid 501\nuser me\napp yes\n${more}`, 'm');
 assert.deepEqual([mac('').state, mac('').mac], ['none', true]); assert.equal(mac('macapp yes').trouble.code, 'mac'); assert.equal(understand('yolasso-probe\nos Darwin\narch x86_64\nuid 501\nuser me\napp yes', 'm').trouble.code, 'intel');
