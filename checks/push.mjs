@@ -15,6 +15,7 @@ import relay from '../relay/src/index.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 process.env.YOLASSO_PUSH_WAIT = '50';      // read when push.mjs loads
 process.env.YOLASSO_PUSH_LOOKS = '0,30';
+process.env.YOLASSO_PUSH_HOLD = '60';
 const push = await import('../helpers/push.mjs');
 
 // The relay's database, its key, and Apple.
@@ -135,15 +136,53 @@ assert.equal(apple.length, 0, 'after a restart: told ones not again');
 await turn('t4');
 assert.equal(apple.length, 1, 'from a moment before the restart: sent');
 assert.deepEqual(apple[0].body.aps.alert, { title: 'An agent', body: 'Answered right before the restart.' });
-// The app in front, showing that agent: nothing, and not later either. Showing another agent: sent.
+// The app in front, showing that agent: held, and dropped once it says again (its beat) that it's still there: seen. Not
+// sent later either. Showing another agent: sent.
 apple = []; streams = 1;
 push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
 bubble('t3', 'Looking now.'); await turn('t3');
 assert.equal(apple.length, 0, 'in front, on that agent: no push');
+await sleep(100);
+assert.equal(apple.length, 0, 'held past the hold, nothing said since: still held');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });      // its next beat
+await sleep(20);
+assert.equal(apple.length, 0, 'still there, said so since: seen, dropped');
 push.setTarget({ phone: 'iphone-1', here: true, showing: 't1' });
-await turn('t3');
+await turn('t3'); await sleep(100);
 assert.equal(apple.length, 0, 'seen there: not sent later');
 bubble('t3', 'Another one.'); await turn('t3');
+assert.equal(apple.length, 1, 'in front, on another agent: sent');
+// A reply comes while the app shows that agent, and you leave it a moment later (here: false, within the hold): sent.
+apple = [];
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+bubble('t3', 'Nice, so notifications are working now.'); await turn('t3');
+assert.equal(apple.length, 0, 'in front, on that agent: held');
+await sleep(20);
+push.setTarget({ phone: 'iphone-1', here: false }); await sleep(20);
+assert.equal(apple.length, 1, 'left the app within the hold: sent');
+assert.equal(apple[0].body.aps.alert.body, 'Nice, so notifications are working now.');
+await sleep(100);
+assert.equal(apple.length, 1, 'once');
+await turn('t3');
+assert.equal(apple.length, 1, 'told: not again at the next turn');
+// ...and leaving without saying so: sent once what it said goes stale.
+apple = [];
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+bubble('t3', 'Gone quietly?'); await turn('t3');
+assert.equal(apple.length, 0);
+streams = 0; await sleep(100); streams = 1;
+assert.equal(apple.length, 1, 'its stream gone by the end of the hold: sent');
+// ...and staying in front on that agent through the hold, saying so with its beats: not sent.
+apple = [];
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+bubble('t3', 'Watching this one.'); await turn('t3');
+await sleep(30); push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
+await sleep(80); push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' }); await sleep(20);
+assert.equal(apple.length, 0, 'stayed on that agent: not sent');
+push.setTarget({ phone: 'iphone-1', here: false }); await sleep(20);
+assert.equal(apple.length, 0, 'seen: leaving later sends nothing');
+push.setTarget({ phone: 'iphone-1', here: true, showing: 't1' });
+bubble('t3', 'Another one, again.'); await turn('t3');
 assert.equal(apple.length, 1, 'in front, on another agent: sent');
 // It said so more than 45 s ago (gone without saying): sent. Then here: false.
 push.setTarget({ phone: 'iphone-1', here: true, showing: 't3' });
