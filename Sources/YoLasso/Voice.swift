@@ -96,6 +96,8 @@ import Foundation
       if h == ".claude" {
         guard let brief = try? String(contentsOfFile: Paths.helper("skill/brief.md"), encoding: .utf8) else { continue }
         put = claudeSkills(ours, brief)
+        // The live call's skill (helpers/skill/live.md): "/yolasso-live <words>" in a call (helpers/bridge.mjs). The same as server/page.mjs.
+        if let live = try? String(contentsOfFile: Paths.helper("skill/live.md"), encoding: .utf8) { put.append(("yolasso-live", live)) }
       }
       for (name, text) in put {
         let folder = Paths.home + "/\(h)/skills/\(name)", file = folder + "/SKILL.md", now = try? String(contentsOfFile: file, encoding: .utf8)

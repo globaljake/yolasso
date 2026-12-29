@@ -16,6 +16,7 @@ const AGENT = path.join(HOME, 'Library/LaunchAgents', `${LABEL}.plist`), LOGS = 
 export const VOICE = path.join(DATA, 'voice');
 const SKILLS = ['.claude', '.agents'].map((d) => path.join(HOME, d, 'skills/yolasso-converse/SKILL.md'));      // Claude Code's folder, and the one other agents share
 const START = path.join(HOME, '.claude/skills/start-yolasso-converse/SKILL.md');
+export const LIVE_SKILL = '.claude/skills/yolasso-live/SKILL.md';      // in the home folder: the live call's skill (helpers/skill/live.md)
 const OLD = SKILLS.map((f) => f.replace('yolasso-', 'lasso-'));      // its name until 2026-12-19
 // Claude Code gets two skills: start-yolasso-converse, the whole skill, which comes with the first thing you say in a chat (and
 // again after it's compacted), and yolasso-converse, a short reminder of it for the rest (helpers/skill/brief.md). Other agents
@@ -196,6 +197,9 @@ export function teach() {
   for (const f of SKILLS.filter((f, i) => i > 0 && want[i] && mine(f))) { put(f); fs.copyFileSync(skill, f); }
   const raw = (f) => (read(f) ? fs.readFileSync(f, 'utf8') : ''), brief = raw(path.join(APP, 'helpers/skill/brief.md'));
   if (want[0] && raw(skill) && brief) for (const [f, text] of claudeSkills(raw(skill), brief)) { const at = path.join(HOME, f); if (mine(at)) { put(at); fs.writeFileSync(at, text); } }
+  // The live call's skill (helpers/skill/live.md): Claude Code gets "/yolasso-live <words>" in a call (bridge.mjs).
+  const live = raw(path.join(APP, 'helpers/skill/live.md')), liveAt = path.join(HOME, LIVE_SKILL);
+  if (want[0] && live && mine(liveAt)) { put(liveAt); fs.writeFileSync(liveAt, live); }
   for (const [d, f, text] of read(skill) ? commands(fs.readFileSync(skill, 'utf8')) : []) { const at = path.join(HOME, f); if (has(d) && mine(at)) { put(at); fs.writeFileSync(at, text); } }
   forget(OLD);
   // The live call's tools (helpers/mcp.mjs: look, watch, listen) for Claude Code, at user scope, once: in the background, as
@@ -255,7 +259,7 @@ export async function off() { unserve(); halt(); await gone(); }
 export async function reset() { const on = isActive() || isEnabled(); fs.rmSync(KEY, { force: true }); if (on) await start(); }
 export async function remove() {
   unserve(); halt(); if (!mac()) { fs.rmSync(UNIT, { force: true }); systemctl('daemon-reload'); } await gone();
-  forget([...SKILLS, START, ...OLD, ...COMMANDS]);
+  forget([...SKILLS, START, path.join(HOME, LIVE_SKILL), ...OLD, ...COMMANDS]);
   for (const p of [APP, APP + '.old', APP + '.new', DATA, COMMAND, ...(mac() ? [path.join(LOGS, 'host.log')] : [])]) fs.rmSync(p, { recursive: true, force: true });
   if (mac()) try { fs.rmdirSync(LOGS); } catch {}      // only when nothing else is in it
 }

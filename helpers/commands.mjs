@@ -20,7 +20,7 @@ import * as terms from './terminals.mjs';
 
 const run = promisify(execFile);
 export const ACTIONS = ['stop', 'compact', 'clear', 'skill', 'exit'];
-const HIDDEN = new Set(['yolasso-converse', 'start-yolasso-converse', 'lasso-converse', 'start-lasso-converse']);
+const HIDDEN = new Set(['yolasso-converse', 'start-yolasso-converse', 'yolasso-live', 'lasso-converse', 'start-lasso-converse']);
 export const isName = (s) => typeof s === 'string' && /^[A-Za-z0-9][\w.:-]{0,99}$/.test(s);
 const MAX_ARGS = 2000;
 

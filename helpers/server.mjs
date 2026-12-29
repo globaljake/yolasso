@@ -29,6 +29,8 @@
 // seconds, frames, lines}; POST /send with `call` (your words go in its transcript, the newest frame goes along when it changed,
 // and the agent is told it's a call); /talk?calls=1 (each finished call as one card, {kind: 'call'}). For the agent's MCP tools
 // (mcp.mjs): GET /call/look (the newest frame), /call/watch?seconds=&count= (some over that time), /call/listen (what was said).
+// GET /call/events?id= (what the agent says on its own during the call: watch-call.mjs). /send's `note` {cut, cancelled, added}
+// tells the agent what happened in the call since its last message; /send streams send ': ping' every 15 s while the agent works.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,6 +46,7 @@ import { say, names } from './voice.mjs';
 import * as voices from './voices.mjs';
 import * as files from './files.mjs';
 import * as call from './call.mjs';
+import { watchAgent } from './watch-call.mjs';
 import { promptIn, answerIn } from './prompts.mjs';
 import { skillsFor, commandIn } from './commands.mjs';
 import * as events from './events.mjs';
@@ -88,8 +91,19 @@ const linked = (f) => {
   return { ...f, src: at, ...((m.kind === 'video' || files.thumbOf(m)) && { thumb: at + '&thumb=1' }) };
 };
 const linkedId = (id) => { const m = files.meta(id); return m && linked({ id, name: m.name, type: m.type, size: m.size, kind: m.kind }); };
-// The agent's reply in a live call, for its transcript.
-const heardBack = (id, l) => { let e; try { e = JSON.parse(l); } catch { return; } if (e?.ev === 'text') call.replied(id, e.text); };
+// One line from a follower of a live call's agent (a bridge, or the call's own: watch-call.mjs) -> whether it goes to the phone.
+// Each of its words once per call (call.mjs tell: two bridges, or a bridge and the call's follower, see the same turn), and into
+// the call's transcript once.
+const PING_MS = +process.env.YOLASSO_PING_MS || 15000;
+const onCall = (id, l) => {
+  let e; try { e = JSON.parse(l); } catch { return true; }
+  if (e?.ev === 'tool') call.busy(id);
+  if (e?.ev !== 'text') return true;
+  if (!call.tell(id, e.id)) return false;
+  call.replied(id, e.text); return true;
+};
+// The call's own follower of its agent (watch-call.mjs), shared by everyone listening at GET /call/events: id -> {stop, subs}.
+const callWatch = new Map();
 const withLinks = (r) => (r?.items ? { ...r, items: r.items.map((i) => (i.files ? { ...i, files: i.files.map(linked) } : i)) } : r);
 
 // Who you're talking to, in a file beside the key: one choice for this computer and every phone. {terminal, name, machine, space}
@@ -262,16 +276,21 @@ const routes = {
     if (live && ids.length < files.MOST) { const f = await call.attachFor(live).catch(() => null); if (f) ids = [...ids, f]; }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     // `location`: the phone can say where it is (iPhone build 29 on), with POST /location while this follows.
-    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(m.location === true ? ['--location'] : []), ...(live ? ['--live'] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
+    // `note` (a live call's, iPhone build 34 on): what happened in the call since its last message (chats.mjs liveNote).
+    const note = live && m.note && typeof m.note === 'object' ? { cut: typeof m.note.cut === 'string' ? m.note.cut.slice(0, 600) : undefined, cancelled: m.note.cancelled === true, added: m.note.added === true } : null;
+    const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(m.location === true ? ['--location'] : []), ...(live ? ['--live'] : []), ...(note ? [`--note=${JSON.stringify(note)}`] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
+    // A comment line every 15 s, so a long tool run doesn't look like a dead connection to the phone (or anything between).
+    const beat = setInterval(() => { if (!res.destroyed) res.write(': ping\n\n'); }, PING_MS); beat.unref();
+    if (live) call.sending(live, 1);
     if (m.location === true) { asking.set(m.terminal, child); child.on('close', () => { if (asking.get(m.terminal) === child) asking.delete(m.terminal); }); }
     child.stdin.on('error', () => {});
     let buf = '';
     child.stdout.setEncoding('utf8').on('data', (c) => {
       const lines = (buf + c).split('\n'); buf = lines.pop();
       if (!left && last() !== from) { left = true; res.write('data: {"ev":"elsewhere"}\n\n'); }      // you've since talked on another device: show the answer, don't say it
-      for (const l of lines) if (l.trim()) { movedBy(l); if (live) heardBack(live, l); if (!res.destroyed) res.write(`data: ${l}\n\n`); }
+      for (const l of lines) if (l.trim()) { movedBy(l); if (live && !onCall(live, l)) continue; if (!res.destroyed) res.write(`data: ${l}\n\n`); }
     });
-    child.on('close', () => { if (!res.destroyed) { res.write('data: {"ev":"end"}\n\n'); res.end(); } });
+    child.on('close', () => { clearInterval(beat); if (live) call.sending(live, -1); if (!res.destroyed) { res.write('data: {"ev":"end"}\n\n'); res.end(); } });
     // The phone went away (a notification's reply leaves as soon as it hears sent): stop following a little later, so the
     // bridge can still send your words again the plain way if the agent didn't know the skill. The agent keeps working.
     res.on('close', () => setTimeout(() => child.kill(), 20000).unref());
@@ -297,7 +316,7 @@ const routes = {
   'POST /call/start': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
     if (!isTerminal(m?.terminal)) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'which terminal?' }));
-    json(res, { ok: true, id: call.start({ terminal: m.terminal, name: m.name ?? '' }) });
+    json(res, { ok: true, id: call.start({ terminal: m.terminal, name: m.name ?? '' }), events: true, notes: true });      // events: GET /call/events; notes: /send's `note`
   },
   // One frame, whole in memory (it's small), and only one: anything bigger is turned away before it's read.
   'POST /call/frame': async (q, res, req) => {
@@ -313,6 +332,25 @@ const routes = {
     const { code, ...r } = call.frame(body); send(res, code, 'application/json', JSON.stringify(r));
   },
   'GET /call/status': (q, res) => json(res, call.status(q('id'))),
+  // What the agent says on the call that no message of yours is waiting for (a turn of its own, when background work is done):
+  // server-sent events, `text` {text, id}, `tool` {text, id}, `done`; each text once across this and /send (onCall). Ends when
+  // the call does ({"ev":"end"}). iPhone build 34 on.
+  'GET /call/events': (q, res, req) => {
+    const id = q('id'); if (!call.isActive(id)) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
+    const terminal = call.terminalOf(id);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(': hi\n\n');
+    let w = callWatch.get(id);
+    if (!w) {
+      w = { subs: new Set() }; callWatch.set(id, w);
+      w.stop = watchAgent(terminal, (e) => { const l = JSON.stringify(e); if (!onCall(id, l)) return; for (const r of w.subs) if (!r.destroyed) r.write(`data: ${l}\n\n`); });
+      w.timer = setInterval(() => {
+        for (const r of w.subs) if (!r.destroyed) r.write(': ping\n\n');
+        if (!call.isActive(id)) { w.stop(); clearInterval(w.timer); callWatch.delete(id); for (const r of w.subs) if (!r.destroyed) { r.write('data: {"ev":"end"}\n\n'); r.end(); } }
+      }, Math.min(PING_MS, 5000)); w.timer.unref();
+    }
+    w.subs.add(res);
+    req.on('close', () => { w.subs.delete(res); if (!w.subs.size) setTimeout(() => { if (!w.subs.size && callWatch.get(id) === w) { w.stop(); clearInterval(w.timer); callWatch.delete(id); } }, 30000).unref(); });
+  },
   'POST /call/end': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
     const s = typeof m?.id === 'string' && call.end(m.id, 'ended'); if (!s) return send(res, 404, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));

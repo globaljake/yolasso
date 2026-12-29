@@ -51,6 +51,37 @@ try {
   assert.equal(back[0].text, 'what is this'); assert.equal(back[0].files.length, 1);
   assert.equal(watchItems({ type: 'user', message: { content: msg } })[0].text, 'what is this');
   assert.equal(attachedIn(msg.replace(LIVE_NOTE, '')).files.length, 1);
+  // Go live, conversational (0.8.28): the live skill's command, what happened since as one more note, an Esc that ends a turn,
+  // each text once per call, never idle while the agent works, and the call's own follower saying only untagged words.
+  const { liveNote, isLive, conversation } = await import('../helpers/chats.mjs'), { eventsFor, isInterrupted } = await import('../helpers/bridge.mjs'), { spoken } = await import('../helpers/watch-call.mjs');
+  assert.equal(buildMessage({ words: 'hi', skill: true, app: 'claude-code', live: true, liveSkill: true }), `/yolasso-live hi\n\n${LIVE_NOTE}`);
+  assert.equal(buildMessage({ words: 'hi', skill: true, app: 'claude-code', live: true, liveSkill: false }), `/yolasso-converse hi\n\n${LIVE_NOTE}`, 'no live skill: the converse one and the note');
+  assert.equal(buildMessage({ words: 'hi', skill: true, app: 'codex', live: true, liveSkill: true }), `$yolasso-converse hi\n\n${LIVE_NOTE}`, 'only Claude Code has it');
+  assert.equal(buildMessage({ words: 'hi', skill: true, app: 'claude-code', liveSkill: true }), '/yolasso-converse hi', 'not in a call: never');
+  assert.equal(liveNote({}), ''); assert.equal(liveNote(), '');
+  assert.equal(liveNote({ cut: 'The timer "shows" (20)' }), "(Live call: Your last reply was cut off after: 'The timer shows 20'. They didn't hear the rest.)");
+  assert.equal(liveNote({ cut: '' }), '(Live call: They cut your last reply off before hearing any of it.)');
+  assert.match(liveNote({ cancelled: true, added: true }), /^\(Live call: They said stop while you worked: Esc was pressed[^()]*They added this while you were still working[^()]*\.\)$/);
+  const noted = buildMessage({ words: 'no the other one', skill: true, app: 'claude-code', live: true, liveSkill: true, note: { cut: 'Sure, the' } });
+  assert.ok(noted.endsWith("\n\n(Live call: Your last reply was cut off after: 'Sure, the'. They didn't hear the rest.)"));
+  assert.equal(watchItems({ type: 'user', message: { content: `<command-message>yolasso-live</command-message>\n<command-name>/yolasso-live</command-name>\n<command-args>${noted.slice(14)}</command-args>` } })[0].text, 'no the other one', 'notes never shown');
+  assert.equal(watchItems({ type: 'user', message: { content: `<command-name>/yolasso-live</command-name>\n<command-args>hey${'\n\n' + LIVE_NOTE}</command-args>` } })[0].live, true, 'tagged live');
+  assert.ok(isLive(`/yolasso-live hi`) && isLive(`hi\n\n${LIVE_NOTE}`) && !isLive('/yolasso-converse hi'));
+  const conv = conversation([{ kind: 'you', text: 'a', aloud: true, live: true, at: 1 }, { kind: 'say', text: 'b', at: 2 }, { kind: 'end' }, { kind: 'say', text: 'later', at: 3, id: 'x' }, { kind: 'end' }, { kind: 'you', text: 'c', aloud: true, at: 4 }, { kind: 'say', text: 'd', at: 5 }, { kind: 'end' }], true);
+  assert.deepEqual(conv.map((i) => [i.text, !!i.live]), [['a', true], ['b', true], ['later', true], ['c', false], ['d', false]], 'a call\'s lines, and its own turns after, are live');
+  assert.ok(isInterrupted({ type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } }) && isInterrupted({ type: 'user', message: { content: '[Request interrupted by user for tool use]' } }));
+  assert.ok(!isInterrupted({ type: 'user', isSidechain: true, message: { content: '[Request interrupted by user]' } }));
+  assert.deepEqual(eventsFor({ type: 'user', message: { content: '[Request interrupted by user]' } }, new Set()), [{ ev: 'done', interrupted: true }], 'Esc ends the turn');
+  assert.deepEqual(eventsFor({ type: 'assistant', uuid: 'u1', message: { content: [{ type: 'text', text: 'One.' }, { type: 'tool_use', id: 't9', name: 'Read', input: { file_path: '/a/server.mjs' } }] } }, new Set()),
+    [{ ev: 'text', text: 'One.', id: 'u1:0' }, { ev: 'tool', text: 'Read: /a/server.mjs', id: 't9' }]);
+  const told = new Set(); assert.deepEqual([call.once(told, 'a'), call.once(told, 'a'), call.once(told, 'b'), call.once(told, undefined), call.once(told, undefined)], [true, false, true, true, true], 'each id once; no id: always');
+  assert.equal(call.overWhy({ ...c0, seen: 79, open: 1 }, 80, lim), '', 'the agent still works: not idle'); assert.equal(call.overWhy({ ...c0, seen: 79, worked: 20 }, 80, lim), '', 'worked lately: not idle');
+  assert.equal(call.overWhy({ ...c0, seen: 80, open: 1 }, 100, lim), 'hard-stop', 'the hard stop still holds');
+  assert.deepEqual(spoken({ ev: 'text', text: ' Tests passed. ', id: 'u:0' }), { ev: 'text', text: 'Tests passed.', id: 'u:0' });
+  assert.equal(spoken({ ev: 'text', text: '[lasso: nothing new]' }), null, 'nothing new: never said'); assert.equal(spoken({ ev: 'text', text: 'Moving you. [lasso: agent x]' }), null, 'tags: the bridge acts on them');
+  assert.equal(spoken({ ev: 'thinking' }), null); assert.deepEqual(spoken({ ev: 'done' }), { ev: 'done' });
+  console.log('ok live');
+
   // MCP: the messages, and a tool's result from what the server says.
   const ask = async (name) => ({ content: [{ type: 'text', text: name }], isError: false });
   assert.deepEqual((await reply({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, ask)).result.protocolVersion, '2025-03-26');
@@ -136,10 +167,12 @@ fs.writeFileSync(f, JSON.stringify(all));`;
   assert.deepEqual(servers().yolasso.args, [helper('mcp.mjs'), '--port', '8791', '--key', at('data/phone.key')]); assert.equal(servers().yolasso.command, process.execPath);
   // On Linux, server/page.mjs teach() does it in the background, when the app has mcp.mjs and Claude Code is here.
   fs.writeFileSync(path.join(R, 'fake-mcp.json'), '{}'); const app = path.join(R, '.local/share/yolasso/helpers'); fs.mkdirSync(path.join(app, 'skill'), { recursive: true });
-  for (const f of ['skill/SKILL.md', 'skill/brief.md', 'mcp.mjs']) fs.copyFileSync(helper(f), path.join(app, f));
+  for (const f of ['skill/SKILL.md', 'skill/brief.md', 'skill/live.md', 'mcp.mjs']) fs.copyFileSync(helper(f), path.join(app, f));
   execFileSync(process.execPath, ['--input-type=module', '-e', `(await import(${JSON.stringify(new URL('../server/page.mjs', import.meta.url).href)})).teach()`], { env: { HOME: R, PATH: `${rbin}:/usr/bin:/bin` } });
   for (let i = 0; i < 100 && !servers().yolasso; i++) await sleep(100);
   assert.deepEqual(servers().yolasso.args, [path.join(app, 'mcp.mjs'), '--port', '8791', '--key', path.join(R, '.config/yolasso/phone.key')]);
+  assert.equal(fs.readFileSync(path.join(R, '.claude/skills/yolasso-live/SKILL.md'), 'utf8'), fs.readFileSync(helper('skill/live.md'), 'utf8'), 'the live skill, for Claude Code');
+  assert.match(fs.readFileSync(helper('skill/live.md'), 'utf8'), /^---\nname: yolasso-live\n[\s\S]*-lasso; the app replaces this file/);
   console.log('ok register');
 
   // ---- the page server, with a pretend Herdr and Claude Code ---------------------------------------------------
@@ -172,7 +205,8 @@ if (cmd === 'answer') { await new Promise((r) => setTimeout(r, 200)); add({ type
     assert.equal((await req('POST', '/call/frame', 'x', { ...K, 'content-length': String(50e6) }).catch((e) => ({ code: e.code }))).code, 413, 'too big, from its length');
     const st = j(await req('GET', `/call/status?id=${id}`, '', K)); assert.deepEqual([st.ok, st.active, st.frames, st.sharing, st.lowDisk], [true, true, 1, true, false]);
     // Your words in the call: the frame goes along once, the agent is told it's a call, and the bubble shows only your words.
-    const send = async (words) => (await req('POST', '/send', JSON.stringify({ terminal: 't1', words, from: 'phone', call: id }), K)).body.split('\n\n').filter(Boolean).map((l) => JSON.parse(l.slice(6)));
+    const send = async (words) => (await req('POST', '/send', JSON.stringify({ terminal: 't1', words, from: 'phone', call: id }), K)).body.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+    const send2 = async (m) => (await req('POST', '/send', JSON.stringify({ terminal: 't1', from: 'phone', call: id, ...m }), K)).body.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
     const lastSaid = () => JSON.parse(fs.readFileSync(at('.claude/projects/p/chat-t1.jsonl'), 'utf8').trim().split('\n').filter((l) => l.includes('"user"')).at(-1)).message.content;
     assert.ok((await send('what is this')).some((e) => e.ev === 'text' && e.text === 'I see it.'));
     let said = lastSaid(); assert.match(said, /what is this\n\n\(Attached: [^)]*\/attachments\/\d{4}-\d{2}-\d{2}\/[\w-]{12}-live-\d{6}\.jpg\)\n\n\(Live call: /); assert.ok(said.includes(LIVE_NOTE));
@@ -186,6 +220,19 @@ if (cmd === 'answer') { await new Promise((r) => setTimeout(r, 200)); add({ type
     await req('POST', '/call/frame', jpeg(10, 10, 50, 3), K);
     const w = j(await req('GET', '/call/watch?seconds=60&count=20', '', K)); assert.equal(w.frames.length, 3); assert.ok(w.frames.every((f) => f.mime === 'image/jpeg' && Buffer.from(f.data, 'base64')[0] === 0xff));
     assert.deepEqual(j(await req('GET', '/call/listen', '', K)).lines.map((l) => l.who), ['you', 'agent', 'you', 'agent', 'you', 'agent']);
+    // What happened since goes as a note; the stream keeps the line alive; the call's own follower says a turn the agent
+    // started itself, once, and never one with only tags; a bridge doesn't say again what it already said.
+    await send2({ words: 'no the other one', note: { cut: 'Sure, the' } });
+    assert.ok(lastSaid().includes("(Live call: Your last reply was cut off after: 'Sure, the'. They didn't hear the rest.)"), 'the note');
+    const evs = []; const sse = http.get({ host: '127.0.0.1', port: PORT, path: `/call/events?id=${id}`, headers: K }, (res) => { assert.equal(res.statusCode, 200); res.setEncoding('utf8').on('data', (c) => { for (const l of c.split('\n\n')) if (l.startsWith('data: ')) evs.push(JSON.parse(l.slice(6))); }); });
+    await sleep(700);
+    const own = (uuid, text) => fs.appendFileSync(at('.claude/projects/p/chat-t1.jsonl'), JSON.stringify({ type: 'assistant', uuid, timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text }] } }) + '\n');
+    own('own-1', 'The tests are back, all passed.'); own('own-2', '[lasso: nothing new]'); own('own-1', 'The tests are back, all passed.');
+    for (let i = 0; i < 40 && !evs.some((e) => e.ev === 'text'); i++) await sleep(100);
+    await sleep(500);
+    assert.deepEqual(evs.filter((e) => e.ev === 'text'), [{ ev: 'text', text: 'The tests are back, all passed.', id: 'own-1:0' }], 'once, and nothing new says nothing');
+    assert.ok(j(await req('GET', '/call/listen', '', K)).lines.some((l) => l.who === 'agent' && l.text === 'The tests are back, all passed.'), 'in the transcript');
+    sse.destroy();
 
     // ---- the MCP server over stdio, against this server ----------------------------------------------------------
     await req('POST', '/call/frame', jpeg(10, 10, 50, 4), K);
@@ -205,13 +252,13 @@ if (cmd === 'answer') { await new Promise((r) => setTimeout(r, 200)); add({ type
       assert.equal((await rpc('nope')).error.code, -32601); void before;
       // The call's end: what it kept, what was said; then the tools say there's no call.
       const e = j(await req('POST', '/call/end', JSON.stringify({ id }), K)); assert.equal(e.ok, true); assert.equal(e.frames.length, keptNow()); assert.ok(e.frames.every((f) => f.src && f.kind === 'image' && f.t >= 0 && /^live-\d{6}\.jpg$/.test(f.name)));
-      assert.equal(e.lines.length, 6); assert.deepEqual(j(await req('POST', '/call/end', JSON.stringify({ id }), K)), e, 'again: the same');
+      assert.equal(e.lines.length, 9); assert.deepEqual(j(await req('POST', '/call/end', JSON.stringify({ id }), K)), e, 'again: the same');
       assert.equal(j(await req('GET', `/call/status?id=${id}`, '', K)).active, false); assert.ok(!fs.readdirSync(at('tmp')).some((d) => d === `yolasso-call-${id}`), 'its frames folder is gone');
       assert.equal((await rpc('tools/call', { name: 'look', arguments: {} })).result.content[0].text, NO_CALL);
       // With calls=1 the call is one card where it began, and what was said in it is folded into it.
       const withCalls = j(await req('GET', '/talk?t=t1&calls=1', '', K)).items; assert.deepEqual(withCalls.map((i) => i.kind), ['call']);
       assert.equal(withCalls[0].text, 'Live call · 1 min'); assert.equal(withCalls[0].call.id, id); assert.equal(withCalls[0].call.lines[0].text, 'what is this'); assert.ok(withCalls[0].call.frames[0].src);
-      assert.equal(j(await req('GET', '/talk?t=t1', '', K)).items.filter((i) => i.kind === 'you').length, 3, 'unchanged without it');
+      assert.equal(j(await req('GET', '/talk?t=t1', '', K)).items.filter((i) => i.kind === 'you').length, 4, 'unchanged without it');
       assert.equal((await req('POST', '/send', JSON.stringify({ terminal: 't1', words: 'after', from: 'phone', call: id }), K)).code, 200); assert.ok(!lastSaid().includes('(Live call: '), 'an ended call: a plain message');
     } finally { mcp.kill(); }
   } finally { server.kill(); }

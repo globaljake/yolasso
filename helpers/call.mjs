@@ -47,7 +47,11 @@ export const sample = (frames, from, count) => {
   return [...new Set(Array.from({ length: count }, (_, i) => Math.round((i * (all.length - 1)) / (count - 1))))].map((i) => all[i]);
 };
 // Why a call should end now, or ''.
-export const overWhy = (c, now, { hardMs, goneMs, idleMs }) => (now - c.start >= hardMs ? 'hard-stop' : now - c.seen >= goneMs ? 'phone-gone' : now - c.said >= idleMs ? 'idle' : '');
+// Never idle while the agent still works on something you said (`c.open`: its /send streams still going), or worked lately.
+export const overWhy = (c, now, { hardMs, goneMs, idleMs }) => (now - c.start >= hardMs ? 'hard-stop' : now - c.seen >= goneMs ? 'phone-gone' : !(c.open > 0) && now - Math.max(c.said, c.worked ?? 0) >= idleMs ? 'idle' : '');
+// Each of the agent's words once per call, however many followers see them (the bridge of each message, and the call's own:
+// watch-call.mjs). `told`: the ids said so far. -> true when this one is new (or has no id). Pure apart from adding to `told`.
+export const once = (told, id) => { if (!id) return true; if (told.has(id)) return false; told.add(id); if (told.size > 4000) told.delete(told.values().next().value); return true; };
 // Kept frames, oldest first: [{size}] -> {keep, drop} so the rest are under `most` bytes.
 export const capKept = (saved, most) => {
   let bytes = saved.reduce((n, f) => n + f.size, 0), from = 0;
@@ -119,6 +123,7 @@ export function tick(now = Date.now()) { for (const c of [...calls.values()]) { 
 
 export const newest = () => [...calls.values()].findLast((c) => c.active) ?? null;
 export const isActive = (id) => !!calls.get(id)?.active;
+export const terminalOf = (id) => calls.get(id)?.terminal ?? '';
 // That agent is in a live call now: its replies are spoken there, so they don't push (push.mjs).
 export const inCall = (terminal) => newest()?.terminal === terminal;
 const alive = (c) => { c.seen = Date.now(); };
@@ -127,7 +132,7 @@ export function start({ terminal = '', name = '' } = {}) {
   for (const c of calls.values()) if (c.active) end(c.id, 'replaced');
   const id = files.newId(), dir = path.join(base, `yolasso-call-${id}`), now = Date.now();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  calls.set(id, { id, terminal: String(terminal).slice(0, 200), name: String(name).slice(0, 200), start: now, dir, ring: [], kept: [], lines: [], seen: now, said: now, attached: 0, lastFrameAt: 0, active: true });
+  calls.set(id, { id, terminal: String(terminal).slice(0, 200), name: String(name).slice(0, 200), start: now, dir, ring: [], kept: [], lines: [], seen: now, said: now, worked: 0, open: 0, told: new Set(), attached: 0, lastFrameAt: 0, active: true });
   for (const [k, c] of calls) if (!c.active && calls.size > 20) calls.delete(k);      // ended ones stay a while, for status and end
   return id;
 }
@@ -188,9 +193,15 @@ export function heard(id, words) {
   c.said = c.seen = Date.now(); if (words) c.lines.push({ who: 'you', text: String(words).slice(0, 4000), at: Date.now() });
   return true;
 }
+// A /send of this call started (+1) or ended (-1): while any is open the call doesn't end for being idle.
+export function sending(id, n) { const c = calls.get(id); if (!c) return; c.open = Math.max(0, (c.open ?? 0) + n); c.worked = c.seen = Date.now(); }
+// The agent did something on the call (a tool, its own turn): it's not idle.
+export function busy(id) { const c = calls.get(id); if (c?.active) c.worked = Date.now(); }
+// Should this text, with this id, be said on the call? Once per id (`once`). false for a call that isn't on.
+export function tell(id, textId) { const c = calls.get(id); return !!c && once(c.told ??= new Set(), textId); }
 // The agent's reply. One that comes just after the call ended still goes in its transcript.
 export function replied(id, text) {
-  const c = calls.get(id); if (!c || !text?.trim()) return;
+  const c = calls.get(id); if (!c || !text?.trim()) return; c.worked = Date.now();
   (c.active ? c.lines : c.summary.lines).push({ who: 'agent', text: String(text).slice(0, 4000), at: Date.now() }); if (!c.active) save();
 }
 // The newest frame, to go with your words: when it's newer than the last one sent along and still on screen in the last

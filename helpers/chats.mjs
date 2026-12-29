@@ -33,7 +33,18 @@ export const ALOUD = "(Your reply will be read aloud: answer first in 40 words a
 export const NOTE = /\(Your reply will be read aloud:[^)]*\)/g;
 // The note that goes with what you say in a live call (bridge.mjs --live, call.mjs), after your words and files. Not something you
 // said either, so it's never shown.
-export const LIVE_NOTE = "(Live call: they're talking hands-free and sharing their phone screen; the newest frame is attached when it changed. Keep replies short, they're spoken. Use the yolasso MCP tools look / watch / listen to see more.)";
+export const LIVE_NOTE = "(Live call: they're talking hands-free and sharing their phone screen; the newest frame is attached when it changed. Keep replies short, they're spoken. Use the yolasso MCP tools look / watch / listen / recall to see more.)";
+// What happened in the call since its last message, from the phone (POST /send `note`): one line in the same brackets, after
+// LIVE_NOTE, so it's never shown either. `cut`: what they heard of your last reply before cutting it off; `cancelled`: they
+// said stop and Esc was pressed; `added`: these words came while you worked on their last message. Pure.
+export const liveNote = (n = {}) => {
+  const q = (s) => String(s ?? '').replace(/[()"\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const parts = [];
+  if (n.cancelled) parts.push('They said stop while you worked: Esc was pressed and that request is cancelled, unless they ask again');
+  if (typeof n.cut === 'string') parts.push(q(n.cut) ? `Your last reply was cut off after: '${q(n.cut)}'. They didn't hear the rest` : "They cut your last reply off before hearing any of it");
+  if (n.added) parts.push('They added this while you were still working on their last message');
+  return parts.length ? `(Live call: ${parts.join('. ')}.)` : '';
+};
 export const LIVE = /\s*\(Live call: [^()]*\)/g;
 // An agent changes the app for you by ending its reply with tags: [lasso: agent calendar], [lasso: voice Miles]. That works
 // in any agent on any machine, since it's only words. A tag itself is never shown or read out. These are all it can ask for.
@@ -61,11 +72,11 @@ const item = (kind, text, id) => (text?.trim() || kind === 'end' ? [{ kind, text
 const texts = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n')).replace(NOTE, '');
 // lasso-converse: its name until 2026-12-19, in older chats. start-yolasso-converse: Claude Code's whole skill, with the first thing
 // you say in a chat (bridge.mjs); there yolasso-converse is a short reminder of it after that.
-const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?(start-)?(yo)?lasso-converse\b/;
+const SKILL = /^\s*(<command-message>[\s\S]*)?(<command-name>)?\/?(?:(start-)?(yo)?lasso-converse|yolasso-live)\b/;
 // Our command as an agent writes it down -> only the words you said, or null. As typed ("$yolasso-converse Hi" in COMMANDS), or
 // with the skill's text put in, which has our mark: Qwen's <skill-args>, Kimi's "ARGUMENTS:", Pi's </skill>, our command files'
 // "What they said:" (server/page.mjs commands).
-const TYPED = /^\s*(?:\$|\/skill:|\/)(?:start-)?(?:yo)?lasso[-:]converse(?:\s+|$)/;
+const TYPED = /^\s*(?:\$|\/skill:|\/)(?:(?:start-)?(?:yo)?lasso[-:]converse|yolasso-live)(?:\s+|$)/;
 export const wordsOf = (s) => {
   if (TYPED.test(s)) return s.replace(TYPED, '').trim();
   if (!s.includes('-lasso; the app replaces this file')) return null;
@@ -75,7 +86,7 @@ export const wordsOf = (s) => {
 // A slash command you sent Claude Code (/compact, /clear, a skill like /tldr), as its chat writes it down:
 // <command-name>/tldr</command-name> with <command-message> and <command-args> -> {kind: 'command', name, args, text}, or null.
 // Not our own skill: what you say through it stays your words. `name` has no "/"; `text` is the line as typed, for the pages.
-const OURS = /^(?:start-)?(?:yo)?lasso-converse$/;
+const OURS = /^(?:(?:start-)?(?:yo)?lasso-converse|yolasso-live)$/;
 export const commandOf = (s) => {
   const name = typeof s === 'string' ? s.match(/<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/)?.[1] : null;
   if (!name || OURS.test(name)) return null;
@@ -85,11 +96,13 @@ export const commandOf = (s) => {
 export const isAloud = (s) => s.search(NOTE) >= 0 || SKILL.test(s) || wordsOf(s) !== null;
 // Something you said. `aloud`: through Yo Lasso. `files`: what you sent with it, from the "(Attached: …)" line, which isn't shown.
 const raw = (c) => (typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join('\n'));
+// Said in a live call (bridge.mjs --live): its note, or the live skill's command. The phone groups those as one call.
+export const isLive = (s) => s.search(LIVE) >= 0 || /^\s*(?:<command-message>[\s\S]*?)?(?:<command-name>)?\/yolasso-live\b/.test(s) || s.includes('Base directory for this skill: ') && /[\\/]yolasso-live\s*\n/.test(s);
 const you = (c) => {
-  const r = raw(c).replace(LIVE, ''); if (isFromApp(r)) return [fromApp(r)];
+  const live = isLive(raw(c)) ? { live: true } : {}, r = raw(c).replace(LIVE, ''); if (isFromApp(r)) return [fromApp(r)];
   const { text: s, files } = attachedIn(r), words = wordsOf(s), sent = files.length ? { files } : {};
-  if (words !== null) return [{ kind: 'you', text: words || (files.length ? '' : 'Catch me up'), aloud: true, ...sent }];
-  const text = s.replace(NOTE, '').trim(); return text || files.length ? [{ kind: 'you', text, ...(isAloud(r) && { aloud: true }), ...sent }] : [];
+  if (words !== null) return [{ kind: 'you', text: words || (files.length ? '' : 'Catch me up'), aloud: true, ...sent, ...live }];
+  const text = s.replace(NOTE, '').trim(); return text || files.length ? [{ kind: 'you', text, ...(isAloud(r) && { aloud: true }), ...sent, ...live }] : [];
 };
 const parse = (s) => { try { return JSON.parse(s); } catch { return {}; } };
 // A tool and what it was asked: "shell: List the files", then the command.
@@ -157,14 +170,14 @@ export const likeliest = (chats, start, alone) => [...chats].sort((a, b) => (alo
 // asked there and what it last said (`outsideOf`). `summary`: Claude Code's own recap ({kind: 'recap'}, agents.mjs linesOf)
 // written in that stretch, or after it and before your next words through Yo Lasso; the latest one.
 export const conversation = (items, whole, lines = false) => {
-  const out = []; let open = false, last = null, answered = false, aside = null, recapped = null;
+  const out = []; let open = false, last = null, answered = false, aside = null, recapped = null, live = false;
   for (const i of items) {
     const at = i.at > 0 ? { at: i.at } : {};
     if (i.kind === 'command') { open = false; last = null; answered = false; aside = null; out.push({ kind: 'command', name: i.name, args: i.args, text: i.text, ...at }); }      // a line of its own, not something said
     else if (i.kind === 'answer') { if (lines) { out.push({ kind: 'answer', text: i.text, question: i.question ?? '', ...at }); if (open && !answered) last = null; } }      // its words after the question come after the line
     else if (i.kind === 'you') {
       open = !!i.aloud; last = null; answered = false;
-      if (open) { aside = recapped = null; out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }), ...at }); }
+      if (open) { aside = recapped = null; live = !!i.live; out.push({ kind: 'you', text: i.text, ...(i.files && { files: i.files }), ...(live && { live }), ...at }); }
       else if (lines && !/^\s*(\[Request interrupted|This session is being continued)/.test(i.text)) {
         if (!aside) out.push(recapped = aside = { kind: 'outside', turns: [], ...(i.at > 0 && { from: i.at }) });
         aside.turns.push({ you: i.text || (i.files?.length ? 'Sent files' : ''), say: '' }); if (i.at > 0) aside.to = i.at;
@@ -176,9 +189,9 @@ export const conversation = (items, whole, lines = false) => {
     else if (i.kind === 'end' && last) { if (answered) out.push(last); answered = true; last = null; }
     else if (i.kind === 'say' && open) {
       const text = unmark(i.text);
-      if (answered) last = { kind: 'say', text, late: true, id: i.id, ...at };
+      if (answered) last = { kind: 'say', text, late: true, id: i.id, ...(live && { live }), ...at };
       else if (last) Object.assign(last, { text }, at);
-      else out.push(last = { kind: 'say', text, ...at });
+      else out.push(last = { kind: 'say', text, ...(live && { live }), ...at });
     }
     else if (i.kind === 'say' && aside?.turns.length) { aside.turns.at(-1).say = unmark(i.text); if (i.at > 0) aside.to = i.at; }
   }
