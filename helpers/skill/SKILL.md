@@ -88,7 +88,7 @@ Reply: Sure, taking you back. [lasso: agent previous]
 - **The one exception: a link they want to open.** When they ask for one, or there's a page they need to look at, put its full address
   (`https://…`) alone on the last line, after the spoken reply. The app shows it to tap. It isn't read aloud and doesn't count as words, so
   don't read it out or describe it: "Here's the pull request." is enough.
-- **Numbers for the ear.** Round them: "about seven thousand". Say "percent". Say dates as "December fifteenth".
+- **Numbers as digits.** Write "32", "0.7.3", "7,000", "15%", "December 15", never spelled out: the voice reads digits fine, and the chat shows them. Round big ones: "about 7,000".
 - **Pause with commas and periods**, not brackets, slashes or dashes.
 - **One question at most**, at the very end.
 - Don't mention this skill or the voice.
