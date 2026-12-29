@@ -135,7 +135,53 @@ try {
   call.init(at('mod'), { tmp: at('mod-tmp'), every: 3600e3 }); assert.equal(call.finished('t1').length, 4); assert.ok(!call.finished('t1').some((c) => c.id === 'oldoldoldold')); assert.equal(call.status(id).endedWhy, 'ended');
   if (process.platform === 'darwin') {      // a big frame is made smaller for the agent
     execFileSync('/usr/bin/sips', ['-s', 'format', 'jpeg', '-z', '1500', '2000', helper('icon.png'), '--out', at('big.jpg')], { stdio: 'ignore' });
-    assert.deepEqual(call.jpegSize(await call.small(at('big.jpg'))), { w: 1024, h: 768 });
+    const near = (a, b, why) => assert.ok(Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1, `${why}: ${JSON.stringify(a)}`);      // sips rounds down
+    near(call.jpegSize(await call.small(at('big.jpg'))), { w: 523, h: 392 }, 'the short side at 392');
+    near(call.jpegSize(await call.small(at('big.jpg'), { short: 784 })), { w: 1045, h: 784 }, 'detail');
+    execFileSync('/usr/bin/sips', ['-s', 'format', 'jpeg', '-z', '1560', '720', helper('icon.png'), '--out', at('tall.jpg')], { stdio: 'ignore' });
+    near(call.jpegSize(await call.small(at('tall.jpg'))), { w: 392, h: 849 }, 'a phone screen: about 400 wide');
+    near(call.jpegSize(await call.small(at('tall.jpg'), { band: 'bottom' })), { w: 720, h: 784 }, 'a band of it, at its own width');
+  }
+  // ---- Round 3: the screen in words, cleaned before it's kept; frames only when they're wanted; recall ------------
+  assert.ok(call.sensitive([{ text: 'Enter your password' }]) && call.sensitive(['Verification code']) && call.sensitive(['Available balance $1,204.33']), 'secrets and money');
+  assert.ok(call.sensitive(['Card 4111 1111 1111 1111']) && !call.sensitive(['Order 4111 1111 1111 1112']), 'a card number passes the Luhn check; others don\'t');
+  assert.ok(call.sensitive(['IBAN']) && call.sensitive(['DE89 3704 0044 0532 0130 00']), 'an IBAN');
+  assert.ok(!call.sensitive(['Build failed: missing API key', 'Settings', '12:45']), 'an ordinary screen');
+  assert.deepEqual(call.noteOf({ lines: [{ text: 'body', x: 0, y: 0.5 }, { text: 'Title', x: 0, y: 0.1 }], labels: ['screenshot', 'text', 'document', 'x'] }), { text: 'Title · body', labels: ['screenshot', 'text', 'document'] });
+  assert.ok(call.alike('Build failed: missing key', 'build FAILED missing key') === 1 && call.alike('a b c d', 'e f g h') === 0);
+  assert.ok(call.POINTING.test('what is this') && call.POINTING.test('look at the top') && !call.POINTING.test('run the tests'));
+  assert.deepEqual(call.recallIn([{ text: 'The error said missing key' }, { text: 'hello there' }, { text: 'another error, timeout' }], 'what was that error earlier').map((i) => i.text), ['another error, timeout', 'The error said missing key'], 'matches, newest first among equals');
+  assert.deepEqual(call.fit({ w: 720, h: 1560 }), { w: 392, h: 849 }); assert.deepEqual(call.fit({ w: 300, h: 600 }), { w: 300, h: 600 }, 'never bigger');
+  {
+    const seen = new Map(); let asked = 0;
+    call.setSeer(async (file, out) => { asked++; const b = fs.readFileSync(file), r = seen.get(b.at(-3)) ?? { ok: true, lines: [], labels: [] }; if (r.redacted) fs.writeFileSync(out, jpeg(10, 10, 200, 99)); return r; });
+    call.init(at('mod'), { tmp: at('mod-tmp'), free: () => 10e9, every: 3600e3 }); const c3 = call.start({ terminal: 't1' }), d3 = at('mod-tmp', `yolasso-call-${c3}`);
+    seen.set(1, { ok: true, lines: [{ text: 'Password', x: 0, y: 0.3 }], labels: [] });
+    assert.deepEqual(await call.frameIn(jpeg(10, 10, 200, 1)), { code: 200, ok: true, saved: false, redacted: 'sensitive' }, 'a password screen: never kept');
+    assert.equal(fs.readdirSync(d3).length, 0, 'nothing on disk'); assert.equal(call.status(c3).frames, 0);
+    seen.set(2, { ok: true, lines: [{ text: 'Sam: lunch?', x: 0, y: 0.05 }, { text: 'Build failed: missing API key in the config file', x: 0, y: 0.5 }], labels: ['screenshot'], banners: [{}], redacted: true });
+    assert.equal((await call.frameIn(jpeg(10, 10, 200, 2), { sharp: 40 })).saved, true);
+    const kept3 = fs.readdirSync(d3); assert.equal(kept3.length, 1); assert.equal(fs.readFileSync(path.join(d3, kept3[0])).at(-3), 99, 'the banner-cleaned copy is what was kept');
+    assert.match(call.screenNow(c3), /^Sam: lunch\? · Build failed: missing API key in the config file \(screenshot\)$/);
+    assert.deepEqual(await call.frameIn(jpeg(10, 10, 200, 2)), { code: 200, ok: true, saved: false }, 'the same picture again: not read again'); assert.equal(asked, 2);
+    seen.set(3, { ok: true, lines: [{ text: 'Sam: lunch?', x: 0, y: 0.05 }, { text: 'Build failed: missing API key in the config file', x: 0, y: 0.5 }], labels: ['screenshot'] });
+    await call.frameIn(jpeg(10, 10, 200, 3), { sharp: 10 });
+    seen.set(4, { ok: true, lines: [{ text: 'Timer 20:00', x: 0, y: 0.5 }], labels: [] });
+    await call.frameIn(jpeg(10, 10, 200, 4), { sharp: 5 });
+    const tl = (await call.recall('missing key')).items; assert.deepEqual(tl.map((i) => i.kind), ['seen'], 'one note for the same words twice'); assert.match(tl[0].text, /missing API key/);
+    assert.ok((await call.recall('missing key')).jpeg, 'with the picture of that screen');
+    call.heard(c3, 'what is this'); call.replied(c3, 'A timer, 20 minutes.');
+    assert.deepEqual((await call.recall('timer')).items.map((i) => i.kind), ['seen', 'agent'], 'what was said too');
+    assert.equal((await call.recall('banana')).items.length, 0);
+    assert.ok(call.status(c3).frames === 3);
+    // a thin note and no pointing: the frame goes; pointing: the sharpest of the last seconds; a screen its words describe: the note only
+    const a3 = await call.attachFor(c3, 'and the timer'); assert.ok(a3, 'Timer 20:00 says little: the frame goes');
+    await call.frameIn(jpeg(10, 10, 200, 3), { sharp: 10 }); seen.set(5, { ok: true, lines: [{ text: 'A long page of words about settings and accounts and more', x: 0, y: 0.5 }], labels: [] });
+    await call.frameIn(jpeg(10, 10, 200, 5), { sharp: 1 });
+    assert.equal(await call.attachFor(c3, 'and then what'), null, 'its words say enough: no frame');
+    const p3 = await call.attachFor(c3, 'what is this'); assert.ok(p3, 'pointing: a frame');
+    assert.equal(fs.readFileSync(files.meta(p3).file).at(-3), 3, 'the sharpest of the last few seconds');
+    call.setSeer(null); call.end(c3);
   }
   call.stopAll();
   console.log('ok ring');
@@ -243,12 +289,15 @@ if (cmd === 'answer') { await new Promise((r) => setTimeout(r, 200)); add({ type
     try {
       const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check', version: '1' } }); assert.equal(init.result.serverInfo.name, 'yolasso'); assert.ok(init.result.capabilities.tools);
       mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-      assert.deepEqual((await rpc('tools/list')).result.tools.map((t) => t.name), ['look', 'watch', 'listen']);
+      assert.deepEqual((await rpc('tools/list')).result.tools.map((t) => t.name), ['look', 'watch', 'listen', 'recall']);
       const before = call.kept.length, keptNow = () => JSON.parse(fs.readFileSync(at('data/calls.json'), 'utf8')).frames.length, k0 = keptNow();
       const l = (await rpc('tools/call', { name: 'look', arguments: {} })).result; assert.equal(l.isError, false); assert.equal(l.content[0].type, 'image'); assert.equal(l.content[0].mimeType, 'image/jpeg'); assert.match(l.content[1].text, /^Their screen, \d+ s ago$/);
       assert.equal(keptNow(), k0 + 1, 'looked at: kept');
       const wt = (await rpc('tools/call', { name: 'watch', arguments: { seconds: 60, count: 8 } })).result; assert.equal(wt.content.filter((c) => c.type === 'image').length, 4);
       const li = (await rpc('tools/call', { name: 'listen', arguments: {} })).result; assert.match(li.content[0].text, /^User: what is this\nYou: I see it\./);
+      const rc = (await rpc('tools/call', { name: 'recall', arguments: { query: 'the tests from before' } })).result; assert.match(rc.content[0].text, /^\d+ s into the call, You said: The tests are back, all passed\.$/m);
+      assert.equal((await rpc('tools/call', { name: 'recall', arguments: { query: 'zebra' } })).result.content[0].text, 'Nothing in this call matches that.');
+      const hi = (await rpc('tools/call', { name: 'look', arguments: { detail: 'high' } })).result; assert.equal(hi.content[0].type, 'image');
       assert.equal((await rpc('nope')).error.code, -32601); void before;
       // The call's end: what it kept, what was said; then the tools say there's no call.
       const e = j(await req('POST', '/call/end', JSON.stringify({ id }), K)); assert.equal(e.ok, true); assert.equal(e.frames.length, keptNow()); assert.ok(e.frames.every((f) => f.src && f.kind === 'image' && f.t >= 0 && /^live-\d{6}\.jpg$/.test(f.name)));

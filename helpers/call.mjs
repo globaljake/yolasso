@@ -16,7 +16,7 @@
 //
 // Shape: small pure functions (the ring, sampling, when to end, the card, folding) and a thin effectful shell.
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,7 +29,9 @@ export const LIMITS = {
   frameBytes: 3 * MB, ringMs: 10 * 60e3, ringBytes: 300 * MB, keptBytes: 1024 * MB, lowDisk: 2048 * MB,
   hardMs: 2 * 3600e3, goneMs: 3 * 60e3, idleMs: 12 * 60e3, sharingMs: 4000, attachMs: 60e3, days: 30, every: 5000,
 };
-export const SIDE = 1024;      // what an agent gets: the long side at most this many pixels
+// What an agent gets: by default the short side at most SHORT pixels (a phone screen ~392 × 850: about 430 image tokens, not
+// 1,500 to 4,000); with detail, up to DETAIL (a phone frame at its own size, or a band of it). SIDE: the long side at most.
+export const SHORT = 392, DETAIL = 784, SIDE = 1568, THUMB = 252;
 
 // ---- pure ------------------------------------------------------------------------------------------------------
 
@@ -97,6 +99,41 @@ export const fold = (items, calls) => {
 // What's written down of a call when it ends.
 const summaryOf = (c) => ({ id: c.id, terminal: c.terminal, name: c.name, start: c.start, end: c.end, seconds: Math.round((c.end - c.start) / 1000), endedWhy: c.endedWhy, frames: c.kept.map(({ id, t }) => ({ id, t })), lines: c.lines });
 
+// ---- the screen, in words (Round 3) -----------------------------------------------------------------------------
+
+// What the screen reader (the Mac's Vision, Sources/YoLasso/See.swift) read -> whether it's a screen no one else should see:
+// a password or code being typed, a card number, an IBAN, a bank balance. Then the frame is never kept or seen. Pure.
+const SECRET = /\b(passwords?|passcode|passwort|mot de passe|contraseña|one[- ]time (?:pass)?code|verification code|security code|cvv|cvc|social security|ssn|seed phrase|recovery phrase|private key)\b/i;
+const BANKING = /\b(available balance|account balance|current balance|routing number|account number|sort code|iban)\b/i;
+const luhn = (d) => { let sum = 0; for (let i = 0; i < d.length; i++) { let n = +d[d.length - 1 - i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } sum += n; } return sum % 10 === 0; };
+export const sensitive = (lines = []) => {
+  const all = lines.map((l) => l.text ?? l).join('\n');
+  if (SECRET.test(all) || BANKING.test(all)) return true;
+  for (const m of all.matchAll(/(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])/g)) { const d = m[0].replace(/\D/g, ''); if (d.length >= 13 && d.length <= 19 && luhn(d)) return true; }
+  return /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/.test(all);
+};
+// A frame's words -> its note in the call's timeline: the words read top to bottom, a few hundred characters at most, and what
+// Vision says it is. Pure.
+export const noteOf = (r) => {
+  const text = (r?.lines ?? []).filter((l) => l.text?.trim()).sort((a, b) => a.y - b.y || a.x - b.x).map((l) => l.text.trim()).join(' · ').replace(/\s+/g, ' ').slice(0, 400);
+  return { text, labels: (r?.labels ?? []).slice(0, 3) };
+};
+const words = (s) => String(s ?? '').toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+// How alike two notes are, 0…1 (the words they share). A new note goes in the timeline only when the screen says something new.
+export const alike = (a, b) => { const x = new Set(words(a)), y = new Set(words(b)); if (!x.size && !y.size) return 1; let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.max(x.size, y.size); };
+// Words that mean "look at this": then the frame goes along (the sharpest of the last few seconds), else only its note.
+export const POINTING = /\b(this|that|these|those|here|there|look|looking|see|seeing|screen|showing|show|watch|it says|says)\b/i;
+// recall: what was said and seen in the call that best matches `query`, newest first among equals. items: [{at, kind: you |
+// agent | seen, text}]. Pure.
+const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'on', 'at', 'is', 'was', 'it', 'that', 'this', 'what', 'from', 'earlier', 'before', 'about', 'with', 'for', 'i', 'you', 'we', 'my', 'me', 'did', 'do', 'there']);
+export const recallIn = (items, query, most = 6) => {
+  const q = [...new Set(words(query).filter((w) => !STOP.has(w)))]; if (!q.length) return items.slice(-most);
+  return items.map((i, n) => { const w = new Set(words(i.text)); return { i, n, score: q.filter((x) => w.has(x) || [...w].some((y) => y.length > 3 && x.length > 3 && (y.startsWith(x) || x.startsWith(y)))).length }; })
+    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.n - a.n).slice(0, most).map((x) => x.i);
+};
+// How an agent's picture is made smaller: the long side for a short side of `short` (never bigger than it is). Pure.
+export const fit = ({ w, h }, short = SHORT, long = SIDE) => { const k = Math.min(1, short / Math.min(w, h), long / Math.max(w, h)); return { w: Math.round(w * k), h: Math.round(h * k) }; };
+
 // ---- effects ---------------------------------------------------------------------------------------------------
 
 let L = LIMITS, base = os.tmpdir(), data = '.', free = null, timer = null;
@@ -139,18 +176,73 @@ export function start({ terminal = '', name = '' } = {}) {
 
 // One frame, to the newest call: {code, ok, saved?, why?}. The same picture again (an unchanged screen) isn't saved twice: the
 // one there is marked as still on screen (`seen`).
-export function frame(buf) {
+// `o`: {sharp: how sharp the phone found it, note: what it says (noteOf), raw: the hash of the picture as it came, before a
+// banner was blacked out}.
+export function frame(buf, o = {}) {
   const c = newest(); if (!c) return { code: 409, ok: false, why: 'no-call' };
   if (lowDisk()) return { code: 507, ok: false, why: 'low-disk' };
-  const now = Date.now(), hash = crypto.createHash('sha1').update(buf).digest('hex'), last = c.ring.at(-1); alive(c); c.lastFrameAt = now;
+  const now = Date.now(), hash = o.raw ?? crypto.createHash('sha1').update(buf).digest('hex'), last = c.ring.at(-1); alive(c); c.lastFrameAt = now;
   if (last && last.hash === hash) { last.seen = now; return { code: 200, ok: true, saved: false }; }
   const at = Math.max(now, (last?.at ?? 0) + 1), file = path.join(c.dir, `${at}.jpg`);
   try { fs.writeFileSync(file, buf, { mode: 0o600 }); } catch { return { code: 507, ok: false, why: 'low-disk' }; }
-  c.ring.push({ at, seen: now, size: buf.length, hash, file });
+  c.ring.push({ at, seen: now, size: buf.length, hash, file, ...(o.sharp > 0 && { sharp: +o.sharp }), ...(o.note && { note: o.note }) });
+  // the timeline (recall): a note when the screen says something new
+  if (o.note && (o.note.text || o.note.labels?.length)) {
+    const prev = (c.notes ??= []).at(-1), said = [o.note.text, ...(o.note.labels ?? [])].join(' ');
+    if (!prev || alike(prev.text, said) < 0.6) { c.notes.push({ at, t: Math.max(0, Math.round((at - c.start) / 1000)), text: said.slice(0, 500), frame: at }); if (c.notes.length > 600) c.notes.shift(); }
+  }
   const { keep, drop } = trimRing(c.ring, now, L); c.ring = keep;
   for (const f of drop) fs.rmSync(f.file, { force: true });
   return { code: 200, ok: true, saved: true };
 }
+
+// The screen reader (YOLASSO_SEE --see, Sources/YoLasso/See.swift): one at a time, one JSON line each way. null when there's
+// none (Linux, an older app) or it fails: then frames are kept as they come, with no notes.
+let seer = null, seerQueue = Promise.resolve();
+export const setSeer = (f) => { seer = f; };      // for the checks: (file, out) -> a promise of what See.swift answers
+function seeProcess() {
+  const exe = process.env.YOLASSO_SEE; if (!exe || !fs.existsSync(exe)) return null;
+  let child = null, buf = '', waiting = [];
+  const startIt = () => {
+    child = spawn(exe, ['--see'], { stdio: ['pipe', 'pipe', 'ignore'] }); buf = '';
+    child.stdout.setEncoding('utf8').on('data', (c) => { buf += c; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let r = null; try { r = JSON.parse(l); } catch {} waiting.shift()?.(r); } });
+    child.on('exit', () => { child = null; for (const w of waiting.splice(0)) w(null); });
+    child.on('error', () => {}); child.stdin.on('error', () => {});
+  };
+  return (file, out) => new Promise((ok) => {
+    if (!child) startIt();
+    const t = setTimeout(() => { const i = waiting.indexOf(done); if (i >= 0) waiting.splice(i, 1); child?.kill(); ok(null); }, 10000);
+    const done = (r) => { clearTimeout(t); ok(r); }; waiting.push(done);
+    child.stdin.write(JSON.stringify({ file, out }) + '\n');
+  });
+}
+// A frame from the phone, read and cleaned first: a screen with a password, a card number or a balance on it is never kept
+// (the timeline says "[redacted: sensitive screen]"); a notification banner is blacked out before it's kept. Then frame().
+// `sharp`: from the phone (x-frame-sharpness).
+export async function frameIn(buf, { sharp = 0 } = {}) {
+  const c = newest(); if (!c) return frame(buf);
+  const raw = crypto.createHash('sha1').update(buf).digest('hex'), last = c.ring.at(-1);
+  if (last && last.hash === raw) return frame(buf, { raw });      // the same picture: nothing to read again
+  const see = seer ?? (seer = seeProcess() ?? false);
+  if (!see) return frame(buf, { raw, sharp });
+  const go = seerQueue.then(async () => {
+    const tmp = path.join(c.dir, `in-${crypto.randomBytes(4).toString('hex')}.jpg`), out = tmp.replace(/\.jpg$/, '-clean.jpg');
+    try {
+      fs.writeFileSync(tmp, buf, { mode: 0o600 });
+      const r = await see(tmp, out);
+      if (r?.ok && sensitive(r.lines)) {
+        c.lastFrameAt = Date.now(); alive(c);
+        if ((c.notes ??= []).at(-1)?.text !== REDACTED) c.notes.push({ at: Date.now(), t: Math.max(0, Math.round((Date.now() - c.start) / 1000)), text: REDACTED });
+        return { code: 200, ok: true, saved: false, redacted: 'sensitive' };
+      }
+      const clean = r?.redacted && fs.existsSync(out) ? fs.readFileSync(out) : buf;
+      return frame(clean, { raw, sharp, ...(r?.ok && { note: noteOf(r) }) });
+    } finally { fs.rmSync(tmp, { force: true }); fs.rmSync(out, { force: true }); }
+  });
+  seerQueue = go.catch(() => {});
+  return go;
+}
+export const REDACTED = '[redacted: sensitive screen]';
 
 // A finished call, from this run or calls.json.
 const done = (id) => record.calls.find((c) => c.id === id) ?? null;
@@ -172,9 +264,12 @@ export function end(id, why = 'ended') {
 }
 
 // A frame an agent sees: into the attachments folder, once. -> its attachment id.
+// It's kept small (SHORT): what the agent reads when it opens the attachment, and what the call's card shows.
 async function keep(c, f) {
   if (f.kept) return f.kept;
-  const m = await files.add(f.file, liveName(f.at)); f.kept = m.id;
+  const tmp = path.join(c.dir, `keep-${f.at}.jpg`); let from = f.file;
+  try { const b = await small(f.file); if (b.length !== f.size) { fs.writeFileSync(tmp, b, { mode: 0o600 }); from = tmp; } } catch {}
+  const m = await files.add(from, liveName(f.at)).finally(() => fs.rmSync(tmp, { force: true })); f.kept = m.id;
   c.kept.push({ id: m.id, at: f.at, t: Math.max(0, Math.round((f.at - c.start) / 1000)) });
   record.frames.push({ id: m.id, file: m.file, size: m.size, at: f.at });
   const { keep: left, drop } = capKept(record.frames, L.keptBytes);
@@ -206,34 +301,77 @@ export function replied(id, text) {
 }
 // The newest frame, to go with your words: when it's newer than the last one sent along and still on screen in the last
 // attachMs. -> its attachment id, or null.
-export async function attachFor(id) {
-  const c = calls.get(id), f = c?.active && c.ring.at(-1);
-  if (!f || f.at <= c.attached || Date.now() - f.seen > L.attachMs) return null;
+// The frame to go with your words, when it should, as its own small picture (SHORT): when you point at something ("this",
+// "look": POINTING), the sharpest of the last few seconds; otherwise only when the screen changed a lot and there's little to
+// say about it in words (its note is thin). Never one that was sent before, or that left the screen more than attachMs ago.
+// -> its attachment id, or null. Without `words` (an older caller): the newest, when it changed, as before.
+export async function attachFor(id, words) {
+  const c = calls.get(id); if (!c?.active) return null;
+  const now = Date.now(), fresh = c.ring.filter((f) => f.at > c.attached && now - f.seen <= L.attachMs);
+  if (!fresh.length) return null;
+  let f = fresh.at(-1);
+  if (typeof words === 'string') {
+    if (POINTING.test(words)) { const recent = fresh.filter((x) => x.at >= now - 4000); if (recent.some((x) => x.sharp > 0)) f = recent.reduce((a, b) => ((b.sharp ?? 0) >= (a.sharp ?? 0) ? b : a)); }
+    else if ((f.note?.text ?? '').length >= 40) return null;      // the words on it say enough: the note goes instead
+  }
   c.attached = f.at; return keep(c, f);
 }
+// What's on the screen now, in words, for the note that goes with your words (chats.mjs liveNote `screen`). '' when nothing
+// is known.
+export const screenNow = (id) => { const c = calls.get(id), f = c?.active && c.ring.at(-1); return f?.note ? [f.note.text, f.note.labels?.length ? `(${f.note.labels.join(', ')})` : ''].filter(Boolean).join(' ').slice(0, 300) : ''; };
 
-// A picture for an agent: the long side at most SIDE pixels (sips on a Mac; ImageMagick or ffmpeg elsewhere; else as it is).
+// A picture for an agent: the short side at most `short` pixels (SHORT, about 430 tokens for a phone screen), or with `band`
+// (top | middle | bottom) a DETAIL-tall band of it at up to DETAIL wide. sips on a Mac; ImageMagick or ffmpeg elsewhere;
+// else as it is.
 const has = (cmd) => run('/bin/sh', ['-c', 'command -v "$1"', 'sh', cmd]).then(() => true, () => false);
-export async function small(file) {
-  const b = fs.readFileSync(file), size = jpegSize(b); if (size && Math.max(size.w, size.h) <= SIDE) return b;
-  const dir = fs.mkdtempSync(path.join(base, 'yolasso-call-small-')), out = path.join(dir, 'small.jpg');
+export async function small(file, { short = SHORT, band = '' } = {}) {
+  const b = fs.readFileSync(file), size = jpegSize(b); if (!size) return b;
+  const want = fit(size, short);
+  let crop = null;
+  if (['top', 'middle', 'bottom'].includes(band)) {
+    const k = Math.min(1, DETAIL / Math.min(size.w, size.h)), w = Math.round(size.w * k), h = Math.round(size.h * k), ch = Math.min(h, DETAIL);
+    crop = { w, h, ch, y: band === 'top' ? 0 : band === 'bottom' ? h - ch : Math.round((h - ch) / 2) };
+    if (ch >= h && w === size.w) crop = null;
+  }
+  if (!crop && want.w === size.w && want.h === size.h) return b;
+  const dir = fs.mkdtempSync(path.join(base, 'yolasso-call-small-')), mid = path.join(dir, 'mid.jpg'), out = path.join(dir, 'small.jpg');
   try {
-    if (process.platform === 'darwin') await run('/usr/bin/sips', ['-Z', String(SIDE), file, '--out', out], { timeout: 15000 });
-    else if (await has('magick')) await run('magick', [file, '-resize', `${SIDE}x${SIDE}>`, out], { timeout: 15000 });
-    else if (await has('convert')) await run('convert', [file, '-resize', `${SIDE}x${SIDE}>`, out], { timeout: 15000 });
-    else if (await has('ffmpeg')) await run('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale='if(gt(iw,ih),min(${SIDE},iw),-2)':'if(gt(iw,ih),-2,min(${SIDE},ih))'`, '-q:v', '3', '-y', out], { timeout: 15000 });
+    if (crop) {
+      if (process.platform === 'darwin') { await run('/usr/bin/sips', ['-z', String(crop.h), String(crop.w), file, '--out', mid], { timeout: 15000 }); await run('/usr/bin/sips', ['-c', String(crop.ch), String(crop.w), '--cropOffset', String(Math.max(0, Math.min(crop.y, crop.h - crop.ch - 1))), '0', mid, '--out', out], { timeout: 15000 }); }      // sips crops nothing when the crop reaches the bottom edge: a pixel up
+      else if (await has('magick')) await run('magick', [file, '-resize', `${crop.w}x${crop.h}!`, '-crop', `${crop.w}x${crop.ch}+0+${crop.y}`, '+repage', out], { timeout: 15000 });
+      else if (await has('convert')) await run('convert', [file, '-resize', `${crop.w}x${crop.h}!`, '-crop', `${crop.w}x${crop.ch}+0+${crop.y}`, '+repage', out], { timeout: 15000 });
+      else if (await has('ffmpeg')) await run('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=${crop.w}:${crop.h},crop=${crop.w}:${crop.ch}:0:${crop.y}`, '-q:v', '3', '-y', out], { timeout: 15000 });
+    } else {
+      const long = Math.max(want.w, want.h);
+      if (process.platform === 'darwin') await run('/usr/bin/sips', ['-Z', String(long), file, '--out', out], { timeout: 15000 });
+      else if (await has('magick')) await run('magick', [file, '-resize', `${want.w}x${want.h}`, out], { timeout: 15000 });
+      else if (await has('convert')) await run('convert', [file, '-resize', `${want.w}x${want.h}`, out], { timeout: 15000 });
+      else if (await has('ffmpeg')) await run('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=${want.w}:${want.h}`, '-q:v', '3', '-y', out], { timeout: 15000 });
+    }
     return fs.existsSync(out) ? fs.readFileSync(out) : b;
   } catch { return b; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-// For the MCP tools. null: no live call. look -> {jpeg, at, seen} (no jpeg yet: nothing shared so far). Both keep what they show.
-export async function look() {
+// For the MCP tools. null: no live call. look -> {jpeg, at, seen, note} (no jpeg yet: nothing shared so far). `detail`: 'high'
+// for the frame at up to DETAIL on its short side (small text), `band` to crop to the top, middle or bottom. They keep what they show.
+export async function look({ detail = 'low', band = '' } = {}) {
   const c = newest(); if (!c) return null; const f = c.ring.at(-1); if (!f) return { at: 0 };
-  const jpeg = await small(f.file); await keep(c, f); return { jpeg, at: f.at, seen: f.seen };
+  const jpeg = await small(f.file, band ? { band } : { short: detail === 'high' ? DETAIL : SHORT }); await keep(c, f); return { jpeg, at: f.at, seen: f.seen, note: f.note?.text ?? '' };
 }
-export async function watch(seconds = 10, count = 4) {
-  const c = newest(); if (!c) return null; const s = Math.min(600, Math.max(1, +seconds || 10)), n = Math.min(8, Math.max(1, Math.round(+count) || 4)), out = [];
-  for (const f of sample(c.ring, Date.now() - s * 1000, n)) { const jpeg = await small(f.file); await keep(c, f); out.push({ t: Math.max(0, Math.round((f.at - c.start) / 1000)), at: f.at, jpeg }); }
+// watch: what changed over the last `seconds`, as the timeline's notes in that time and `count` (3 by default) small frames.
+export async function watch(seconds = 10, count = 3) {
+  const c = newest(); if (!c) return null; const s = Math.min(600, Math.max(1, +seconds || 10)), n = Math.min(8, Math.max(1, Math.round(+count) || 3)), out = [], from = Date.now() - s * 1000;
+  for (const f of sample(c.ring, from, n)) { const jpeg = await small(f.file, { short: THUMB }); await keep(c, f); out.push({ t: Math.max(0, Math.round((f.at - c.start) / 1000)), at: f.at, jpeg, note: f.note?.text ?? '' }); }
+  out.notes = (c.notes ?? []).filter((x) => x.at >= from).map(({ t, text }) => ({ t, text }));
   return out;
+}
+// recall: what was said and seen in this call that matches `query` (recallIn), oldest first, with the picture of the best
+// matching screen when it's still in the last 10 minutes. null: no call.
+export async function recall(query) {
+  const c = newest(); if (!c) return null;
+  const items = [...c.lines.map((l) => ({ at: l.at, kind: l.who, text: l.text })), ...(c.notes ?? []).map((n) => ({ at: n.at, kind: 'seen', text: n.text, frame: n.frame }))].sort((a, b) => a.at - b.at);
+  const found = recallIn(items, query), best = found.find((i) => i.kind === 'seen' && i.text !== REDACTED), f = best && c.ring.find((x) => x.at === best.frame);
+  const jpeg = f ? await small(f.file) : null; if (f) await keep(c, f);
+  return { items: found.sort((a, b) => a.at - b.at).map((i) => ({ t: Math.max(0, Math.round((i.at - c.start) / 1000)), kind: i.kind, text: i.text })), ...(jpeg && { jpeg, at: f.at }) };
 }
 export const listen = () => { const c = newest(); return c ? c.lines : null; };
 // Finished calls with this agent, for /talk?calls=1.

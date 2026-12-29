@@ -13,6 +13,9 @@
 //   Chat   the phone app's conversation on this Mac (helpers/app): under the menu-bar icon, or in a window
 import AppKit
 
+// `--see`: the helper that reads a live call's screen with Vision for the page server (See.swift), not the app.
+if CommandLine.arguments.dropFirst().first == "--see" { See.serve() }
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let delegate = MainActor.assumeIsolated { AppDelegate() }

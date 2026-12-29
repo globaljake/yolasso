@@ -140,7 +140,7 @@ const leave = (code) => line.then(() => process.exit(code)).then(() => new Promi
 let list = '';      // '' | 'asked' | 'sent': the agent asked which agents there are, once per message at most
 let where = '';     // '' | 'asked' | 'sent': the agent asked where you are ([lasso: location]), once per message at most
 const phoneCan = process.argv.includes('--location'), live = process.argv.includes('--live');
-// --note=<json>: what happened in the call since its last message (chats.mjs liveNote): {cut?, cancelled?, added?}.
+// --note=<json>: what happened in the call since its last message (chats.mjs liveNote): {cut?, cancelled?, added?, screen?}.
 const callNote = (() => { try { return JSON.parse(process.argv.find((a) => a.startsWith('--note='))?.slice(7) ?? '{}') ?? {}; } catch { return {}; } })();
 let asker = '';     // the agent's name, for the phone's "Share your location with …?"
 // Pure: the phone's answer -> the message the agent gets. One line from the phone at most, in its own brackets.

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // The live call's tools for agents (MCP, over stdio): what's on the user's phone screen while they're in a live call with you
 // (call.mjs), and what's been said in it.
-//   look()                 the newest frame (the long side at most 1024 px)
-//   watch(seconds, count)  up to 8 frames spread over the last `seconds` (10 by default, at most 600), each with its time
+//   look(detail, band)     the newest frame, small (about 400 px wide) or `detail: high`, or a band of it; with its words
+//   watch(seconds, count)  what the screen said over the last `seconds` (10 by default, at most 600), and up to 8 small frames
 //   listen()               the call's transcript so far
+//   recall(query)          what was said and seen earlier in the call that matches, and the best matching screen
 // Each asks this computer's Yo Lasso server (server.mjs) at 127.0.0.1:<port>, with the key read from its file at that moment, so
 // the key itself is never in an agent's settings. What an agent looks at is kept as an attachment (call.mjs).
 //   node mcp.mjs --port <port> --key <key file>
@@ -23,9 +24,10 @@ export const NAME = 'yolasso', VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-
 // ---- pure ------------------------------------------------------------------------------------------------------
 
 export const TOOLS = [
-  { name: 'look', description: "See the user's phone screen right now, during a Yo Lasso live call: the newest frame they shared. Use it when what they're showing matters.", inputSchema: { type: 'object', properties: {} } },
-  { name: 'watch', description: "Several frames of the user's phone screen over the last few seconds of a Yo Lasso live call, oldest first, to see what changed or what they did.", inputSchema: { type: 'object', properties: { seconds: { type: 'number', description: 'How far back, in seconds (default 10, at most 600)' }, count: { type: 'integer', description: 'How many frames (default 4, at most 8)' } } } },
+  { name: 'look', description: "See the user's phone screen right now, during a Yo Lasso live call: the newest frame they shared, small, with the words on it. Use it when what they're showing matters. detail 'high' for small text; band to see only the top, middle or bottom of the screen sharper.", inputSchema: { type: 'object', properties: { detail: { type: 'string', enum: ['low', 'high'], description: "low (default, about 400 px wide) or high (the frame at its own size)" }, band: { type: 'string', enum: ['top', 'middle', 'bottom'], description: 'Only this part of the screen, sharper' } } } },
+  { name: 'watch', description: "What changed on the user's phone screen over the last few seconds of a Yo Lasso live call: what the screen said, in words, and a few small frames, oldest first.", inputSchema: { type: 'object', properties: { seconds: { type: 'number', description: 'How far back, in seconds (default 10, at most 600)' }, count: { type: 'integer', description: 'How many frames (default 3, at most 8)' } } } },
   { name: 'listen', description: 'The transcript of the current Yo Lasso live call so far: what the user said and what you answered.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'recall', description: "Find something said or seen earlier in the current Yo Lasso live call (\"the error from before\", \"that price\"): the matching lines of the call and of what their screen showed, with when, and a picture of the best matching screen.", inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'A few words about what to find' } }, required: ['query'] } },
 ];
 export const NO_CALL = "There's no live call right now. The user isn't sharing their screen.";
 const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], isError });
@@ -37,13 +39,19 @@ export const resultOf = (tool, r, now = Date.now()) => {
   if (r.code === 403) return text("Yo Lasso didn't accept this computer's key. Open the Yo Lasso app once so it sets this up again.", true);
   if (r.code !== 200) return text(`Yo Lasso answered ${r.code}.`, true);
   if (tool === 'look') {
-    const at = +r.headers['x-frame-at'] || now;
-    return { content: [{ type: 'image', data: r.body.toString('base64'), mimeType: 'image/jpeg' }, { type: 'text', text: `Their screen, ${ago(+r.headers['x-frame-seen'] || at, now)}` }], isError: false };
+    const at = +r.headers['x-frame-at'] || now, said = decodeURIComponent(r.headers['x-frame-note'] ?? '');
+    return { content: [{ type: 'image', data: r.body.toString('base64'), mimeType: 'image/jpeg' }, { type: 'text', text: `Their screen, ${ago(+r.headers['x-frame-seen'] || at, now)}${said ? `. It reads: ${said}` : ''}` }], isError: false };
   }
   const o = JSON.parse(r.body.toString('utf8'));
   if (tool === 'watch') {
-    if (!o.frames?.length) return text('Nothing was shared in that time.');
-    return { content: o.frames.flatMap((f) => [{ type: 'text', text: `${f.t} s into the call (${ago(f.at, now)}):` }, { type: 'image', data: f.data, mimeType: f.mime }]), isError: false };
+    if (!o.frames?.length && !o.notes?.length) return text('Nothing was shared in that time.');
+    const notes = (o.notes ?? []).map((n) => `${n.t} s: ${n.text}`).join('\n');
+    return { content: [...(notes ? [{ type: 'text', text: `What the screen said, in that time:\n${notes}` }] : []), ...(o.frames ?? []).flatMap((f) => [{ type: 'text', text: `${f.t} s into the call (${ago(f.at, now)}):` }, { type: 'image', data: f.data, mimeType: f.mime }])], isError: false };
+  }
+  if (tool === 'recall') {
+    if (!o.items?.length) return text('Nothing in this call matches that.');
+    const who = { you: 'They said', agent: 'You said', seen: 'On their screen' };
+    return { content: [{ type: 'text', text: o.items.map((i) => `${i.t} s into the call, ${who[i.kind] ?? i.kind}: ${i.text}`).join('\n') }, ...(o.frame ? [{ type: 'image', data: o.frame.data, mimeType: o.frame.mime }] : [])], isError: false };
   }
   return text(o.lines?.length ? o.lines.map((l) => `${l.who === 'you' ? 'User' : 'You'}: ${l.text}`).join('\n') : 'Nothing has been said in this call yet.');
 };
@@ -55,7 +63,7 @@ export async function reply(m, ask) {
   if (m.method === 'initialize') {
     const v = m.params?.protocolVersion;
     return ok({ protocolVersion: VERSIONS.includes(v) ? v : DEFAULT, capabilities: { tools: { listChanged: false } }, serverInfo: { name: NAME, title: 'Yo Lasso', version: '1' },
-      instructions: "During a Yo Lasso live call the user's phone screen is shared: look shows it now, watch over the last seconds, listen gives the transcript." });
+      instructions: "During a Yo Lasso live call the user's phone screen is shared: look shows it now, watch over the last seconds, listen gives the transcript, recall finds something from earlier in the call." });
   }
   if (m.method === 'ping') return ok({});
   if (m.method === 'tools/list') return ok({ tools: TOOLS });
@@ -86,7 +94,9 @@ function serve(port, keyFile) {
     r.on('error', no); r.setTimeout(30000, () => r.destroy(new Error('it took too long')));
   });
   const ask = async (tool, a) => {
-    const p = tool === 'watch' ? `/call/watch?seconds=${encodeURIComponent(+a.seconds || 10)}&count=${encodeURIComponent(+a.count || 4)}` : `/call/${tool}`;
+    const p = tool === 'watch' ? `/call/watch?seconds=${encodeURIComponent(+a.seconds || 10)}&count=${encodeURIComponent(+a.count || 3)}`
+      : tool === 'look' ? `/call/look?detail=${encodeURIComponent(a.detail === 'high' ? 'high' : 'low')}&band=${encodeURIComponent(['top', 'middle', 'bottom'].includes(a.band) ? a.band : '')}`
+      : tool === 'recall' ? `/call/recall?q=${encodeURIComponent(String(a.query ?? '').slice(0, 300))}` : `/call/${tool}`;
     return resultOf(tool, await get(p));
   };
   const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
