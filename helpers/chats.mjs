@@ -33,11 +33,12 @@ export const ALOUD = "(Your reply will be read aloud: answer first in 40 words a
 export const NOTE = /\(Your reply will be read aloud:[^)]*\)/g;
 // The note that goes with what you say in a live call (bridge.mjs --live, call.mjs), after your words and files. Not something you
 // said either, so it's never shown.
-export const LIVE_NOTE = "(Live call: they're talking hands-free and sharing their phone screen; a small frame is attached when they point at something or it changed a lot, else a note says what it shows. Keep replies short, they're spoken. Use the yolasso MCP tools look / watch / listen / recall to see more.)";
+export const LIVE_NOTE = "(Live call: they're talking hands-free and may be showing their phone screen or camera; a small frame is attached when they point at something or it changed a lot, else a note says what it shows. Keep replies short, they're spoken. Use the yolasso MCP tools look / watch / listen / recall to see more.)";
 // What happened in the call since its last message, from the phone (POST /send `note`): one line in the same brackets, after
 // LIVE_NOTE, so it's never shown either. `cut`: what they heard of your last reply before cutting it off; `cancelled`: they
 // said stop and Esc was pressed; `added`: these words came while you worked on their last message; `screen`: what their
-// screen says now (call.mjs screenNow). Pure.
+// screen says now (call.mjs screenNow); `seeing`: it's a camera they're showing, not the screen (camera-front, camera-back),
+// or nothing (voice). Pure.
 export const liveNote = (n = {}) => {
   const q = (s) => String(s ?? '').replace(/[()"\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
   const parts = [];
@@ -45,7 +46,9 @@ export const liveNote = (n = {}) => {
   if (typeof n.cut === 'string') parts.push(q(n.cut) ? `Your last reply was cut off after: '${q(n.cut)}'. They didn't hear the rest` : "They cut your last reply off before hearing any of it");
   if (n.continues) parts.push("They weren't done: this finishes what they were saying in their last message, before you answered it");
   else if (n.added) parts.push('They added this while you were still working on their last message');
-  if (q(n.screen)) parts.push(`On their screen now, read by the app: ${q(n.screen)}`);
+  const cam = { 'camera-front': 'front camera', 'camera-back': 'back camera' }[n.seeing];
+  if (cam && !q(n.screen)) parts.push(`They're showing you their ${cam}`);
+  if (q(n.screen)) parts.push(cam ? `Their ${cam} shows, read by the app: ${q(n.screen)}` : `On their screen now, read by the app: ${q(n.screen)}`);
   return parts.length ? `(Live call: ${parts.join('. ')}.)` : '';
 };
 export const LIVE = /\s*\(Live call: [^()]*\)/g;

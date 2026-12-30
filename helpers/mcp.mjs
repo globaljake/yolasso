@@ -41,13 +41,14 @@ export const resultOf = (tool, r, now = Date.now()) => {
   if (r.code !== 200) return text(`Yo Lasso answered ${r.code}.`, true);
   if (tool === 'look') {
     const at = +r.headers['x-frame-at'] || now, said = decodeURIComponent(r.headers['x-frame-note'] ?? '');
-    return { content: [{ type: 'image', data: r.body.toString('base64'), mimeType: 'image/jpeg' }, { type: 'text', text: `Their screen, ${ago(+r.headers['x-frame-seen'] || at, now)}${said ? `. It reads: ${said}` : ''}` }], isError: false };
+    const what = { 'camera-front': 'Their front camera', 'camera-back': 'Their back camera' }[r.headers['x-frame-source']] ?? 'Their screen';
+    return { content: [{ type: 'image', data: r.body.toString('base64'), mimeType: 'image/jpeg' }, { type: 'text', text: `${what}, ${ago(+r.headers['x-frame-seen'] || at, now)}${said ? `. It reads: ${said}` : ''}` }], isError: false };
   }
   const o = JSON.parse(r.body.toString('utf8'));
   if (tool === 'watch') {
     if (!o.frames?.length && !o.notes?.length) return text('Nothing was shared in that time.');
     const notes = (o.notes ?? []).map((n) => `${n.t} s: ${n.text}`).join('\n');
-    return { content: [...(notes ? [{ type: 'text', text: `What the screen said, in that time:\n${notes}` }] : []), ...(o.frames ?? []).flatMap((f) => [{ type: 'text', text: `${f.t} s into the call (${ago(f.at, now)}):` }, { type: 'image', data: f.data, mimeType: f.mime }])], isError: false };
+    return { content: [...(notes ? [{ type: 'text', text: `What the screen said, in that time:\n${notes}` }] : []), ...(o.frames ?? []).flatMap((f) => [{ type: 'text', text: `${f.t} s into the call (${ago(f.at, now)})${f.source === 'camera-front' ? ', front camera' : f.source === 'camera-back' ? ', back camera' : ''}:` }, { type: 'image', data: f.data, mimeType: f.mime }])], isError: false };
   }
   if (tool === 'recall') {
     if (!o.items?.length) return text('Nothing in this call matches that.');

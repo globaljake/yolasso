@@ -187,13 +187,14 @@ export function frame(buf, o = {}) {
   const c = newest(); if (!c) return { code: 409, ok: false, why: 'no-call' };
   if (lowDisk()) return { code: 507, ok: false, why: 'low-disk' };
   const now = Date.now(), hash = o.raw ?? crypto.createHash('sha1').update(buf).digest('hex'), last = c.ring.at(-1); alive(c); c.lastFrameAt = now;
-  if (last && last.hash === hash) { last.seen = now; return { code: 200, ok: true, saved: false }; }
+  if (last && last.hash === hash && sourceOf(last.source) === sourceOf(o.source)) { last.seen = now; return { code: 200, ok: true, saved: false }; }
   const at = Math.max(now, (last?.at ?? 0) + 1), file = path.join(c.dir, `${at}.jpg`);
   try { fs.writeFileSync(file, buf, { mode: 0o600 }); } catch { fs.rmSync(file, { force: true }); return { code: 507, ok: false, why: 'low-disk' }; }      // no half a picture left outside the ring
-  c.ring.push({ at, seen: now, size: buf.length, hash, file, ...(o.sharp > 0 && { sharp: +o.sharp }), ...(o.note && { note: o.note }) });
-  // the timeline (recall): a note when the screen says something new
+  const source = sourceOf(o.source);
+  c.ring.push({ at, seen: now, size: buf.length, hash, file, ...(source !== 'screen' && { source }), ...(o.sharp > 0 && { sharp: +o.sharp }), ...(o.note && { note: o.note }) });
+  // the timeline (recall): a note when the screen says something new (a camera's, marked as such)
   if (o.note && (o.note.text || o.note.labels?.length)) {
-    const prev = (c.notes ??= []).at(-1), said = [o.note.text, ...(o.note.labels ?? [])].join(' ');
+    const prev = (c.notes ??= []).at(-1), said = (source === 'screen' ? '' : `[${sourceWords(source).replace('their ', '')}] `) + [o.note.text, ...(o.note.labels ?? [])].join(' ');
     if (!prev || alike(prev.text, said) < 0.6) { c.notes.push({ at, t: Math.max(0, Math.round((at - c.start) / 1000)), text: said.slice(0, 500), frame: at }); if (c.notes.length > 600) c.notes.shift(); }
   }
   const { keep, drop } = trimRing(c.ring, now, L); c.ring = keep;
@@ -224,12 +225,15 @@ function seeProcess() {
 // A frame from the phone, read and cleaned first: a screen with a password, a card number or a balance on it is never kept
 // (the timeline says "[redacted: sensitive screen]"); a notification banner is blacked out before it's kept. Then frame().
 // `sharp`: from the phone (x-frame-sharpness).
-export async function frameIn(buf, { sharp = 0 } = {}) {
+// `source`: screen, camera-front or camera-back (sourceOf). A camera's picture is read too (a card held up is still a card),
+// but nothing in it is blacked out: there are no notification banners in a camera's view.
+export async function frameIn(buf, { sharp = 0, source = 'screen' } = {}) {
   const c = newest(); if (!c) return frame(buf);
+  source = sourceOf(source);
   const raw = crypto.createHash('sha1').update(buf).digest('hex'), last = c.ring.at(-1);
-  if (last && last.hash === raw) return frame(buf, { raw });      // the same picture: nothing to read again
+  if (last && last.hash === raw) return frame(buf, { raw, source });      // the same picture: nothing to read again
   const see = seer ?? (seer = seeProcess() ?? false);
-  if (!see) return frame(buf, { raw, sharp });
+  if (!see) return frame(buf, { raw, sharp, source });
   const go = seerQueue.then(async () => {
     const tmp = path.join(c.dir, `in-${crypto.randomBytes(4).toString('hex')}.jpg`), out = tmp.replace(/\.jpg$/, '-clean.jpg');
     try {
@@ -240,14 +244,20 @@ export async function frameIn(buf, { sharp = 0 } = {}) {
         if ((c.notes ??= []).at(-1)?.text !== REDACTED) c.notes.push({ at: Date.now(), t: Math.max(0, Math.round((Date.now() - c.start) / 1000)), text: REDACTED });
         return { code: 200, ok: true, saved: false, redacted: 'sensitive' };
       }
-      const clean = r?.redacted && fs.existsSync(out) ? fs.readFileSync(out) : buf;
-      return frame(clean, { raw, sharp, ...(r?.ok && { note: noteOf(r) }) });
+      const clean = source === 'screen' && r?.redacted && fs.existsSync(out) ? fs.readFileSync(out) : buf;
+      return frame(clean, { raw, sharp, source, ...(r?.ok && { note: noteOf(r) }) });
     } finally { fs.rmSync(tmp, { force: true }); fs.rmSync(out, { force: true }); }
   });
   seerQueue = go.catch(() => {});
   return go;
 }
 export const REDACTED = '[redacted: sensitive screen]';
+// Where a frame came from (the phone's x-frame-source, iPhone build 36 on): its screen, or its front or back camera. Anything
+// else (an older phone) is the screen. Pure.
+const SOURCES = new Set(['screen', 'camera-front', 'camera-back']);
+export const sourceOf = (s) => (SOURCES.has(s) ? s : 'screen');
+// A source in words: "their screen", "their back camera". Pure.
+export const sourceWords = (s) => ({ 'camera-front': 'their front camera', 'camera-back': 'their back camera' })[s] ?? 'their screen';
 
 // A finished call, from this run or calls.json.
 const done = (id) => record.calls.find((c) => c.id === id) ?? null;
@@ -362,12 +372,12 @@ export async function small(file, { short = SHORT, band = '' } = {}) {
 // for the frame at up to DETAIL on its short side (small text), `band` to crop to the top, middle or bottom. They keep what they show.
 export async function look({ detail = 'low', band = '' } = {}) {
   const c = newest(); if (!c) return null; const f = c.ring.at(-1); if (!f) return { at: 0 };
-  const jpeg = await small(f.file, band ? { band } : { short: detail === 'high' ? DETAIL : SHORT }); await keep(c, f); return { jpeg, at: f.at, seen: f.seen, note: f.note?.text ?? '' };
+  const jpeg = await small(f.file, band ? { band } : { short: detail === 'high' ? DETAIL : SHORT }); await keep(c, f); return { jpeg, at: f.at, seen: f.seen, note: f.note?.text ?? '', source: sourceOf(f.source) };
 }
 // watch: what changed over the last `seconds`, as the timeline's notes in that time and `count` (3 by default) small frames.
 export async function watch(seconds = 10, count = 3) {
   const c = newest(); if (!c) return null; const s = Math.min(600, Math.max(1, +seconds || 10)), n = Math.min(8, Math.max(1, Math.round(+count) || 3)), out = [], from = Date.now() - s * 1000;
-  for (const f of sample(c.ring, from, n)) { const jpeg = await small(f.file, { short: THUMB }); await keep(c, f); out.push({ t: Math.max(0, Math.round((f.at - c.start) / 1000)), at: f.at, jpeg, note: f.note?.text ?? '' }); }
+  for (const f of sample(c.ring, from, n)) { const jpeg = await small(f.file, { short: THUMB }); await keep(c, f); out.push({ t: Math.max(0, Math.round((f.at - c.start) / 1000)), at: f.at, jpeg, note: f.note?.text ?? '', source: sourceOf(f.source) }); }
   out.notes = (c.notes ?? []).filter((x) => x.at >= from).map(({ t, text }) => ({ t, text }));
   return out;
 }

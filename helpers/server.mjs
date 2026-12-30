@@ -288,13 +288,17 @@ const routes = {
     // In a live call: your words go in its transcript, and its newest frame goes along when it changed (call.mjs attachFor).
     const live = typeof m.call === 'string' && call.heard(m.call, m.words) ? m.call : '';
     // Round 3: the frame only when you point at something or the screen changed and its words say little; else its note.
-    if (live && ids.length < files.MOST) { const f = await call.attachFor(live, m.words).catch(() => null); if (f) ids = [...ids, f]; }
-    const screen = live ? call.screenNow(live) : '';
+    // `sees` (iPhone build 36 on): what the agent sees now, voice (nothing), screen, camera-front or camera-back. Voice only:
+    // no frame and no note of one, whatever was shown before.
+    const sees = live && typeof m.sees === 'string' ? m.sees : '', blind = sees === 'voice';
+    if (live && !blind && ids.length < files.MOST) { const f = await call.attachFor(live, m.words).catch(() => null); if (f) ids = [...ids, f]; }
+    const screen = live && !blind ? call.screenNow(live) : '';
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     // `location`: the phone can say where it is (iPhone build 29 on), with POST /location while this follows.
     // `note` (a live call's, iPhone build 34 on): what happened in the call since its last message (chats.mjs liveNote).
     const said = live && m.note && typeof m.note === 'object' ? { cut: typeof m.note.cut === 'string' ? m.note.cut.slice(0, 600) : undefined, cancelled: m.note.cancelled === true, added: m.note.added === true, continues: m.note.continues === true } : {};
-    const note = live && (Object.values(said).some((v) => v !== undefined && v !== false) || screen) ? { ...said, ...(screen && { screen }) } : null;
+    const seeing = sees && sees !== 'screen' ? sees : '';
+    const note = live && (Object.values(said).some((v) => v !== undefined && v !== false) || screen || seeing) ? { ...said, ...(screen && { screen }), ...(seeing && { seeing }) } : null;
     const child = spawn(process.execPath, [BRIDGE, m.terminal, m.words, ...(m.speak ? ['--speak'] : []), ...(m.location === true ? ['--location'] : []), ...(live ? ['--live'] : []), ...(note ? [`--note=${JSON.stringify(note)}`] : []), ...(ids.length ? [`--files=${ids.join(',')}`] : [])]);
     // A comment line every 15 s, so a long tool run doesn't look like a dead connection to the phone (or anything between).
     const beat = setInterval(() => { if (!res.destroyed) res.write(': ping\n\n'); }, PING_MS); beat.unref();
@@ -347,7 +351,8 @@ const routes = {
     });
     if (body === null) return no(413, 'too-big'); if (!body?.length) return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'no-frame' }));
     // read and cleaned before it's kept (call.mjs frameIn): sensitive screens never are, notification banners blacked out
-    const { code, ...r } = await call.frameIn(body, { sharp: +(req.headers['x-frame-sharpness'] ?? 0) || 0 }); send(res, code, 'application/json', JSON.stringify(r));
+    // `x-frame-source` (iPhone build 36 on): screen, camera-front or camera-back
+    const { code, ...r } = await call.frameIn(body, { sharp: +(req.headers['x-frame-sharpness'] ?? 0) || 0, source: String(req.headers['x-frame-source'] ?? '') }); send(res, code, 'application/json', JSON.stringify(r));
   },
   'GET /call/status': (q, res) => json(res, call.status(q('id'))),
   // What the agent says on the call that no message of yours is waiting for (a turn of its own, when background work is done):
@@ -379,12 +384,12 @@ const routes = {
     if (!(await mine(req, res))) return;
     const r = await call.look({ detail: q('detail'), band: q('band') }); if (!r) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
     if (!r.jpeg) return send(res, 404, 'application/json', JSON.stringify({ ok: false, why: 'no-frame' }));
-    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-frame-at': String(r.at), 'x-frame-seen': String(r.seen), 'x-frame-note': encodeURIComponent(r.note ?? '') }); res.end(r.jpeg);
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-frame-at': String(r.at), 'x-frame-seen': String(r.seen), 'x-frame-note': encodeURIComponent(r.note ?? ''), 'x-frame-source': r.source ?? 'screen' }); res.end(r.jpeg);
   },
   'GET /call/watch': async (q, res, req) => {
     if (!(await mine(req, res))) return;
     const r = await call.watch(q('seconds') || 10, q('count') || 3); if (!r) return send(res, 409, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
-    json(res, { ok: true, frames: r.map((f) => ({ t: f.t, at: f.at, mime: 'image/jpeg', data: f.jpeg.toString('base64'), note: f.note })), notes: r.notes ?? [] });
+    json(res, { ok: true, frames: r.map((f) => ({ t: f.t, at: f.at, mime: 'image/jpeg', data: f.jpeg.toString('base64'), note: f.note, source: f.source })), notes: r.notes ?? [] });
   },
   // recall(query), for the agent's tool: what was said and seen in the call that matches, and the best screen's picture.
   'GET /call/recall': async (q, res, req) => {

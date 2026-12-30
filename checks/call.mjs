@@ -61,6 +61,9 @@ try {
   assert.equal(liveNote({}), ''); assert.equal(liveNote(), '');
   assert.equal(liveNote({ cut: 'The timer "shows" (20)' }), "(Live call: Your last reply was cut off after: 'The timer shows 20'. They didn't hear the rest.)");
   assert.equal(liveNote({ cut: '' }), '(Live call: They cut your last reply off before hearing any of it.)');
+  assert.equal(liveNote({ seeing: 'camera-back' }), "(Live call: They're showing you their back camera.)");
+  assert.equal(liveNote({ seeing: 'camera-front', screen: 'Hello' }), '(Live call: Their front camera shows, read by the app: Hello.)');
+  assert.equal(liveNote({ seeing: 'voice' }), '', 'voice only: nothing to say');
   assert.match(liveNote({ added: true, continues: true }), /They weren't done: this finishes what they were saying/); assert.doesNotMatch(liveNote({ added: true, continues: true }), /while you were still working/, 'a continuation, not an addition');
   assert.match(liveNote({ cancelled: true, added: true }), /^\(Live call: They said stop while you worked: Esc was pressed[^()]*They added this while you were still working[^()]*\.\)$/);
   const noted = buildMessage({ words: 'no the other one', skill: true, app: 'claude-code', live: true, liveSkill: true, note: { cut: 'Sure, the' } });
@@ -193,6 +196,13 @@ try {
     await call.frameIn(jpeg(10, 10, 200, 3), { sharp: 10 }); seen.set(5, { ok: true, lines: [{ text: 'A long page of words about settings and accounts and more', x: 0, y: 0.5 }], labels: [] });
     await call.frameIn(jpeg(10, 10, 200, 5), { sharp: 1 });
     assert.equal(await call.attachFor(c3, 'and then what'), null, 'its words say enough: no frame');
+    // a camera's picture (iPhone build 36 on): read, never cleaned, and marked as the camera's
+    seen.set(6, { ok: true, lines: [{ text: 'Error 42 on the monitor', x: 0, y: 0.5 }], labels: [], banners: [{}], redacted: true });
+    assert.equal((await call.frameIn(jpeg(10, 10, 200, 6), { source: 'camera-back' })).saved, true);
+    const camFile = fs.readdirSync(d3).sort().at(-1); assert.equal(fs.readFileSync(path.join(d3, camFile)).at(-3), 6, 'a camera picture is kept as it came');
+    assert.equal((await call.look()).source, 'camera-back');
+    assert.match((await call.recall('monitor')).items[0].text, /^\[back camera\] Error 42/);
+    assert.equal(call.sourceOf('camera-front'), 'camera-front'); assert.equal(call.sourceOf('x'), 'screen'); assert.equal(call.sourceOf(undefined), 'screen');
     const p3 = await call.attachFor(c3, 'what is this'); assert.ok(p3, 'pointing: a frame');
     assert.equal(fs.readFileSync(files.meta(p3).file).at(-3), 3, 'the sharpest of the last few seconds');
     await call.frameIn(jpeg(10, 10, 200, 6)); const k0 = call.keptCount(c3); await Promise.all([call.look(), call.look(), call.look()]);
