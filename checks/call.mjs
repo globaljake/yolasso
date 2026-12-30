@@ -206,7 +206,7 @@ try {
     const p3 = await call.attachFor(c3, 'what is this'); assert.ok(p3, 'pointing: a frame');
     assert.equal(fs.readFileSync(files.meta(p3).file).at(-3), 3, 'the sharpest of the last few seconds');
     await call.frameIn(jpeg(10, 10, 200, 6)); const k0 = call.keptCount(c3); await Promise.all([call.look(), call.look(), call.look()]);
-    assert.equal(call.keptCount(c3), k0 + 1, 'three looks at once keep it once'); call.end(c3);
+    assert.equal(call.keptCount(c3), k0 + 1, 'three looks at once keep it once'); assert.deepEqual(call.end(c3).saw.sort(), ['camera', 'screen'], 'the card says what the call showed');
     call.setSeer(null);
   }
   call.stopAll();

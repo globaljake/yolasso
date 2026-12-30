@@ -81,7 +81,7 @@ export const jpegSize = (b) => {
 // or null when it's gone (those are left out).
 export const cardOf = (c, fileOf = (id) => ({ id })) => ({
   kind: 'call', text: `Live call · ${Math.max(1, Math.round(c.seconds / 60))} min`, at: c.start,
-  call: { id: c.id, seconds: c.seconds, frames: c.frames.flatMap((f) => { const m = fileOf(f.id); return m ? [{ ...m, t: f.t }] : []; }), lines: c.lines.map(({ who, text }) => ({ who, text })) },
+  call: { id: c.id, seconds: c.seconds, ...(c.saw && { saw: c.saw }), frames: c.frames.flatMap((f) => { const m = fileOf(f.id); return m ? [{ ...m, t: f.t }] : []; }), lines: c.lines.map(({ who, text }) => ({ who, text })) },
 });
 // The conversation with finished calls folded in: what was said during a call ([start, end + SLACK]) is in its card, so it goes;
 // each card goes where its call began. Only calls that end after the first line shown here, so an old call doesn't come back at
@@ -101,7 +101,7 @@ export const fold = (items, calls) => {
   return [...out, ...shown.slice(next).map((c) => c.card)];
 };
 // What's written down of a call when it ends.
-const summaryOf = (c) => ({ id: c.id, terminal: c.terminal, name: c.name, start: c.start, end: c.end, seconds: Math.round((c.end - c.start) / 1000), endedWhy: c.endedWhy, frames: c.kept.map(({ id, t }) => ({ id, t })), lines: c.lines });
+const summaryOf = (c) => ({ id: c.id, terminal: c.terminal, name: c.name, start: c.start, end: c.end, seconds: Math.round((c.end - c.start) / 1000), endedWhy: c.endedWhy, frames: c.kept.map(({ id, t }) => ({ id, t })), saw: [...(c.saw ?? [])], lines: c.lines });
 
 // ---- the screen, in words (Round 3) -----------------------------------------------------------------------------
 
@@ -191,6 +191,7 @@ export function frame(buf, o = {}) {
   const at = Math.max(now, (last?.at ?? 0) + 1), file = path.join(c.dir, `${at}.jpg`);
   try { fs.writeFileSync(file, buf, { mode: 0o600 }); } catch { fs.rmSync(file, { force: true }); return { code: 507, ok: false, why: 'low-disk' }; }      // no half a picture left outside the ring
   const source = sourceOf(o.source);
+  (c.saw ??= new Set()).add(source === 'screen' ? 'screen' : 'camera');      // the card says what the call showed
   c.ring.push({ at, seen: now, size: buf.length, hash, file, ...(source !== 'screen' && { source }), ...(o.sharp > 0 && { sharp: +o.sharp }), ...(o.note && { note: o.note }) });
   // the timeline (recall): a note when the screen says something new (a camera's, marked as such)
   if (o.note && (o.note.text || o.note.labels?.length)) {

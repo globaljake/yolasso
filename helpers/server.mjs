@@ -377,7 +377,7 @@ const routes = {
   'POST /call/end': async (q, res, req) => {
     let m; try { m = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'application/json', JSON.stringify({ ok: false, why: 'bad request' })); }
     const s = typeof m?.id === 'string' && call.end(m.id, 'ended'); if (!s) return send(res, 404, 'application/json', JSON.stringify({ ok: false, why: 'no-call' }));
-    json(res, { ok: true, seconds: s.seconds, frames: s.frames.flatMap((f) => { const l = linkedId(f.id); return l ? [{ ...l, t: f.t }] : []; }), lines: s.lines.map(({ who, text, at }) => ({ who, text, at })) });
+    json(res, { ok: true, seconds: s.seconds, saw: s.saw ?? [], frames: s.frames.flatMap((f) => { const l = linkedId(f.id); return l ? [{ ...l, t: f.t }] : []; }), lines: s.lines.map(({ who, text, at }) => ({ who, text, at })) });
   },
   // For the agent's tools (mcp.mjs): what it sees is kept (call.mjs).
   'GET /call/look': async (q, res, req) => {
